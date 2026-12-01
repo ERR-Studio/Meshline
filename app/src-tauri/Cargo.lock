@@ -3364,11 +3364,14 @@ dependencies = [
 name = "meshline-storage"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "blake3",
  "meshline-core",
  "meshline-incentive",
+ "meshline-transport",
  "reed-solomon-simd",
  "thiserror 2.0.21",
+ "tokio",
  "twox-hash",
 ]
 

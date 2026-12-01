@@ -55,6 +55,14 @@ fn multi_shard_objects_round_trip() {
 }
 
 #[test]
+fn object_sizes_that_plan_an_odd_shard_length_still_write() {
+    // 1 MiB 配 6 个数据块，自然分片长度是 174763（奇数）；编码库要求 2 的倍数。
+    assert_round_trip(1024 * 1024, 6, 3);
+    assert_round_trip(1024 * 1024 + 1, 6, 3);
+    assert_round_trip(999_983, 6, 3);
+}
+
+#[test]
 fn a_large_object_round_trips() {
     assert_round_trip(2 * 1024 * 1024, 10, 4);
 }

@@ -33,6 +33,7 @@ pub mod lifecycle;
 pub mod manifest;
 pub mod migration;
 pub mod placement;
+pub mod planner;
 pub mod policy;
 pub mod read_path;
 pub mod reed_solomon;

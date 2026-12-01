@@ -101,6 +101,27 @@ fn a_full_node_is_skipped_entirely() {
 }
 
 #[test]
+fn a_three_stripe_object_cannot_pretend_each_stripe_has_its_own_budget() {
+    let shard_bytes = 1024;
+    // 7 个节点，每个只装得下 2 片：合计 14 个槽位，够一条 4+3 条带，不够三条要的 21 片。
+    let one_stripe_each: Vec<NodeCapacity> = (1..=7)
+        .map(|index| NodeCapacity::new(node(index), 2 * shard_bytes as u64))
+        .collect();
+
+    assert!(placement::plan(policy(4, 3), shard_bytes, 1, &one_stripe_each, 7).is_ok());
+    let error = placement::plan(policy(4, 3), shard_bytes, 3, &one_stripe_each, 7).err();
+    assert!(
+        matches!(error, Some(StorageError::Placement { .. })),
+        "three stripes need 21 shards, the nodes hold 14, got {error:?}"
+    );
+
+    let roomy: Vec<NodeCapacity> = (1..=7)
+        .map(|index| NodeCapacity::new(node(index), 5 * shard_bytes as u64))
+        .collect();
+    assert!(placement::plan(policy(4, 3), shard_bytes, 3, &roomy, 7).is_ok());
+}
+
+#[test]
 fn exhausted_capacity_fails_instead_of_overloading() {
     let tight: Vec<NodeCapacity> = (1..=2)
         .map(|index| NodeCapacity::new(node(index), 1024))

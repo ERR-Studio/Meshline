@@ -86,16 +86,16 @@ pub fn plan(
 
     for layout in &manifest.stripes {
         let sample = read_path::sample_stripe(store, manifest, layout)?;
-        let have = u16::try_from(sample.shards.len()).map_err(|_| StorageError::Internal {
-            reason: "live shard count does not fit in a 16-bit index",
-        })?;
-        if usize::from(have) >= layout.slots.len() {
+        let have = sample.shards.len();
+        if have >= layout.slots.len() {
             continue;
         }
-        if have < manifest.threshold() {
+        let need = manifest.threshold();
+        if have < usize::from(need) {
+            // 小于门槛时计数必然小于 k ≤ 65535，压成 u16 是安全的；健康分组可以有 65536 片。
             return Err(StorageError::ThresholdNotMet {
-                have,
-                need: manifest.threshold(),
+                have: have as u16,
+                need,
             });
         }
 

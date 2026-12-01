@@ -99,12 +99,15 @@ pub fn recover_ciphertext(
     let mut bytes = Vec::new();
     for layout in &manifest.stripes {
         let sample = sample_stripe(store, manifest, layout)?;
-        let have = u16::try_from(sample.shards.len()).map_err(|_| StorageError::Internal {
-            reason: "live shard count does not fit in a 16-bit index",
-        })?;
+        let have = sample.shards.len();
         let need = manifest.threshold();
-        if have < need {
-            return Err(StorageError::ThresholdNotMet { have, need });
+        if have < usize::from(need) {
+            // 这里一定装得下：小于门槛就意味着小于 k ≤ 65535。分片总数可以是 65536，所以
+            // 健康时的计数不能先压成 u16。
+            return Err(StorageError::ThresholdNotMet {
+                have: have as u16,
+                need,
+            });
         }
         bytes.extend(coder.reconstruct(manifest.policy, layout.shape(), &sample.shards)?);
     }

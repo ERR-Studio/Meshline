@@ -61,7 +61,13 @@ pub fn plan_with_limit(
 
     let per_stripe = ciphertext_len.div_ceil(data * u64::from(count)).max(1);
     let floor = (MIN_SHARD_BYTES as u64).min(max_shard);
-    let shard_size = per_stripe.clamp(floor, max_shard) as usize;
+    // 编码库要求分片长度是 2 的倍数；1 MiB 配 6 数据块就会算出 174763 这种奇数长度，
+    // 直接交给它会被整组拒绝。向上取偶，再压回上限。
+    let ceiling = max_shard - max_shard % 2;
+    let shard_size = per_stripe
+        .clamp(floor, max_shard)
+        .next_multiple_of(2)
+        .min(ceiling.max(2)) as usize;
 
     Ok(StripePlan { count, shard_size })
 }
@@ -121,6 +127,23 @@ mod tests {
         // 上限 4 KiB 低于 ADR 的 64 KiB 下限，此时下限跟着上限走。
         assert_eq!(plan.shard_size, limit);
         assert!(plan.capacity(policy(4, 3)) * usize::from(plan.count) >= bytes as usize);
+    }
+
+    #[test]
+    fn planned_shard_sizes_are_always_even() {
+        let p = policy(6, 3);
+        // 1 MiB / 6 = 174763（奇数），必须被抬成偶数再交给编码库。
+        let planned = plan(1024 * 1024, p).expect("plan");
+        assert_eq!(planned.shard_size % 2, 0);
+        assert!(planned.shard_size >= (1024 * 1024_usize).div_ceil(6));
+
+        for len in [1u64, 3, 7, 1023, 1024 * 1024, 1024 * 1024 - 1] {
+            for (k, m) in [(4u16, 3u16), (6, 3), (10, 4), (32, 9)] {
+                let planned = plan(len, policy(k, m)).expect("plan");
+                assert_eq!(planned.shard_size % 2, 0, "len {len} k {k}");
+                assert!(planned.shard_size <= MAX_SHARD_BYTES);
+            }
+        }
     }
 
     #[test]

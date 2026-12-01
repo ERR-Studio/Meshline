@@ -8,6 +8,11 @@
 //!
 //! Two ceilings bound the pool as a whole: whatever the pool account actually holds, and the
 //! monthly redemption cap the treasury enforces through `QuotaBudget`.
+//!
+//! **Property:** a quota can only ever pay a fee sink or a rent escrow, never anything refundable.
+//! The message escrow is excluded for exactly that reason — it returns to the sender at its time to
+//! live, so pool money paid into it could come back to the holder as a refund, which would make a
+//! non-transferable quota redeemable.
 
 use frame_support::{
     ensure,

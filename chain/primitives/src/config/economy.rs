@@ -57,6 +57,11 @@ pub struct EconomyConfig {
     ///
     /// It is a quota, not a balance: it pays the holder's own message fees and storage rent, flows
     /// from the treasury's quota pool straight to the operators, cannot be transferred, and lapses.
+    ///
+    /// **Property:** a quota can only ever pay a fee sink or a rent escrow, never anything
+    /// refundable. That is why the message escrow is outside it even though the escrow is part of the
+    /// cost of sending: escrow returns to the sender, so pool-funded escrow would be a redemption
+    /// path for a quota that is meant never to be held. Any new charge type has to keep this shape.
     pub activation_quota: u128,
     /// How long the activation bond stays locked (ADR-0002 §4 rule 4: 90 days).
     pub activation_lock_secs: u64,

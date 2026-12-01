@@ -149,9 +149,13 @@ impl<T: crate::Config> Pallet<T> {
                 frame_support::traits::tokens::Preservation::Expendable,
             );
         }
+        // A folded tranche is paid in the next pot, once: this is what "fold into the later tiers"
+        // means in practice, and it is why the fold is state rather than a comment.
+        let folded = FoldedRemainder::<T>::take();
         let pot = cfg
             .operator_pot(emission)
             .saturating_add(live_carry)
+            .saturating_add(folded)
             .min(available.saturating_sub(validator));
         let shares = Self::eligible_shares(epoch, &cfg);
         let capacities: alloc::vec::Vec<u128> = shares.iter().map(|s| s.capacity).collect();
@@ -197,17 +201,21 @@ impl<T: crate::Config> Pallet<T> {
 
     fn eligible_shares(epoch: u32, cfg: &EmissionConfig) -> alloc::vec::Vec<Share<T::AccountId>> {
         let mut shares = alloc::vec::Vec::new();
-        for who in RewardProviders::<T>::get().iter() {
-            if !Self::is_eligible(who, epoch, cfg) {
+        // Both lists: the audited one holds every storage operator regardless of reward-list
+        // pressure, and the reward list adds relay-only operators. Neither can crowd the other out.
+        let candidates = crate::Providers::<T>::get()
+            .into_iter()
+            .chain(RewardProviders::<T>::get());
+        let mut seen: alloc::vec::Vec<T::AccountId> = alloc::vec::Vec::new();
+        for who in candidates {
+            if seen.contains(&who) || !Self::is_eligible(&who, epoch, cfg) {
                 continue;
             }
-            let bond = Bonds::<T>::get(who);
-            let capacity = Self::verified_capacity(who, &bond, epoch, cfg);
+            seen.push(who.clone());
+            let bond = Bonds::<T>::get(&who);
+            let capacity = Self::verified_capacity(&who, &bond, epoch, cfg);
             if capacity > 0 {
-                shares.push(Share {
-                    who: who.clone(),
-                    capacity,
-                });
+                shares.push(Share { who, capacity });
             }
         }
         shares

@@ -151,26 +151,36 @@ fn carry_is_never_split_with_the_validators() {
 }
 
 #[test]
-fn an_aged_carry_folds_into_the_later_tiers() {
+fn an_aged_carry_is_folded_into_the_next_pot() {
     new_test_ext(&[1]).execute_with(|| {
         pot(1_000_000 * COIN);
+        // Fund well above what the curve pays, so the assertion is about folding rather than about
+        // the pool balance capping the pot.
+        assert_ok!(<Balances as Mutate<u64>>::mint_into(
+            &RewardPool::get(),
+            8_000_000 * COIN
+        ));
         let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
         let (first, since) = EmissionCarry::<Test>::get();
         assert_eq!(first, 850_000 * COIN);
         assert_eq!(since, 0);
-        // Past the carry window the tranche stops being carried and is folded: it is recorded, and it
-        // stays in the pool where later epochs' emission pays it.
+        // Past the carry window the tranche stops being carried, is recorded as folded, and is paid
+        // into this epoch's operator pot in the same call — ADR-0003 §2's "fold into the later tiers".
         let cfg = Emission::<Test>::get();
         let _ = crate::Pallet::<Test>::distribute_emission(cfg.max_carry_epochs, 2);
-        assert_eq!(crate::FoldedRemainder::<Test>::get(), first);
         let (carried, since) = EmissionCarry::<Test>::get();
+        assert!(
+            carried > first,
+            "the folded tranche is added to the fresh pot, not dropped"
+        );
         assert_eq!(
             since, cfg.max_carry_epochs,
             "a fresh tranche starts its own clock"
         );
-        assert!(
-            carried < 2 * first,
-            "the folded tranche is not added back into the pot"
+        assert_eq!(
+            crate::FoldedRemainder::<Test>::get(),
+            0,
+            "the fold is paid in the pot, not left on the shelf"
         );
     });
 }

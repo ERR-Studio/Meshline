@@ -241,6 +241,8 @@ pub mod pallet {
         RentalExists,
         /// An escrow already exists for that envelope.
         EnvelopeExists,
+        /// The receipt claims more ciphertext bytes than the envelope was funded for.
+        BytesExceedEnvelope,
         /// This identity already holds a quota; it is granted once.
         QuotaExists,
         /// A quota of zero would be pointless.

@@ -47,10 +47,10 @@ pub fn epoch_close() -> Weight {
 
 /// Weight of paying one epoch's emission.
 ///
-/// Per reward-provider entry: the bond, the service clock, the dataset, the settled relay bytes and
-/// the absence list (five reads), plus a transfer for each operator that is paid. All of it runs for
-/// up to `MAX_PROVIDERS` entries, so the bound covers five reads each and a full set of transfers
-/// rather than one read and sixty-four.
+/// Per candidate entry the sweep reads the revocation flag, the bond (twice), the service clock, the
+/// absence list, the dataset and the settled relay bytes — seven reads — plus the economy read behind
+/// `bond_value`. It runs for up to two bounded lists of 512, and pays every operator that qualifies,
+/// so the bound is sized for eight reads per candidate and a full set of transfers.
 pub fn emission() -> Weight {
-    weight(READ * 512 * 5 + WRITE * 512 + TRANSFER * 512, 2_048)
+    weight(READ * 512 * 8 * 2 + WRITE * 512 + TRANSFER * 512, 4_096)
 }

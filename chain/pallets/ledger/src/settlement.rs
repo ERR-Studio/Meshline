@@ -84,6 +84,9 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
         let mut escrow = Messages::<T>::get(envelope).ok_or(Error::<T>::UnknownEnvelope)?;
         ensure!(!escrow.closed, Error::<T>::EscrowClosed);
         ensure!(escrow.payer != *provider, Error::<T>::SelfPayment);
+        // A receipt cannot vouch for more ciphertext than the payer funded: without this the claimed
+        // bytes are an unbound number, and anything weighted by them (the reward pool) is farmable.
+        ensure!(bytes <= escrow.bytes, Error::<T>::BytesExceedEnvelope);
         ensure!(
             receipt::recipient_commitment(recipient_key) == escrow.recipient,
             Error::<T>::RecipientMismatch

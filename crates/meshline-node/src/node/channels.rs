@@ -16,6 +16,8 @@ pub(crate) struct SubscribedChannel {
     pub(crate) owner: IdentityId,
     /// 订阅者看到的频道名。
     pub(crate) name: Option<String>,
+    /// 本端停在第几代钥匙上（来自最近一份被接受的分发信封）。
+    pub(crate) epoch: u32,
 }
 
 /// 一个频道的对外快照。
@@ -32,6 +34,9 @@ pub struct ChannelView {
     /// 本端这次进程里有没有它的钥匙。没有的时候频道照旧在列表里、历史照旧读得到，但收发不了：
     /// 订阅者要重新订阅，所有者要用同一个名字重新建一次。
     pub locked: bool,
+    /// 本端停在第几代钥匙上。所有者重建一次频道，这里就多一格：订阅者只有重新收到一份分发
+    /// 信封才能跟上，界面据此说清楚「钥匙换了」。
+    pub epoch: u32,
 }
 
 impl Node {
@@ -47,6 +52,7 @@ impl Node {
                 owner: me,
                 subscribers: Some(held.conversation.subscribers().copied().collect()),
                 locked: false,
+                epoch: held.channel.epoch(),
             })
             .chain(
                 // 有记录、没有钥匙的：重启之后所有者的频道就是这样。
@@ -71,6 +77,7 @@ impl Node {
                 owner: subscribed.owner,
                 subscribers: None,
                 locked: false,
+                epoch: subscribed.epoch,
             })
             .chain(
                 // 有记录、没有钥匙的：重启之后订阅者的频道就是这样。
@@ -93,6 +100,7 @@ impl Node {
                 owner: self.identity(),
                 subscribers: Some(held.conversation.subscribers().copied().collect()),
                 locked: false,
+                epoch: held.channel.epoch(),
             });
         }
         if let Some(subscribed) = self.subscriptions.lock().await.get(&id) {
@@ -102,6 +110,7 @@ impl Node {
                 owner: subscribed.owner,
                 subscribers: None,
                 locked: false,
+                epoch: subscribed.epoch,
             });
         }
         self.channel_records
@@ -120,5 +129,6 @@ fn locked_view(id: ChannelId, record: &ChannelRecord) -> ChannelView {
         owner: record.owner,
         subscribers: None,
         locked: true,
+        epoch: record.epoch,
     }
 }

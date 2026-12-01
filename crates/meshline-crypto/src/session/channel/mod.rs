@@ -43,6 +43,18 @@ pub use publish::{ChannelPublisher, PublishPermit};
 ///
 /// 频道可以被反复发布：每次发布由 [`Channel::publisher`] 铸一张一次性凭证，序号由频道自己的
 /// 发布序列发放，因此多张凭证、多个句柄混用也不会重号。
+///
+/// # 纪元（epoch）与重建
+///
+/// 纪元标识**第几代频道钥匙**：新建是 0，所有者用同一个名字重建频道时（[`Channel::recreate`]）
+/// 频道标识不变、纪元前进一格、钥匙重新生成。纪元随每份分发信封与每条频道消息走线，因此接收端
+/// 分得出「新一代的分发」与「重发的旧分发」：后者会被丢掉，不能盖掉前面的那把钥匙。
+///
+/// **重建不是阶梯上的一步。** 阶梯（ADR-0010 第 2 节）只保证持有 `K_e` 的订阅者能自己沿
+/// `step` 推出 `K_{e+1}`；重建给出的是重新生成的一把，推不出来。所以要跟上一次重建，订阅者必须
+/// **重新收到一份分发信封**（[`Channel::grant`]）。收不到的话，它手里仍是上一代的钥匙：此后这个
+/// 频道上的每条消息都在新钥匙下封、并且带着新纪元，订阅者既解不开，也会因为纪元不符被
+/// [`ChannelPost::read`] 拒掉——直到新的分发到达为止。
 pub struct Channel {
     id: ChannelId,
     owner: IdentityId,
@@ -58,10 +70,30 @@ impl Channel {
     ///
     /// 随机源不可用时返回错误。
     pub fn create(owner: &IdentityPublic, name: &str) -> Result<Self> {
+        Self::at_epoch(owner, name, 0)
+    }
+
+    /// 用同一个名字重建频道：标识不变，纪元前进一格，钥匙重新生成。
+    ///
+    /// `previous_epoch` 是这个频道此前停在哪一代——所有者从自己的记录里取，没记过就是 0（旧版本
+    /// 的频道记录没有纪元，它们都属于第 0 代）。重建换掉整把钥匙，而不是沿阶梯推一格，所以订阅者
+    /// 必须重新收到一份分发信封；见 [`Channel`] 的说明。
+    ///
+    /// # Errors
+    ///
+    /// 上一纪元已是 `u32::MAX`（[`CryptoError::EpochExhausted`]）或随机源不可用时返回错误。
+    pub fn recreate(owner: &IdentityPublic, name: &str, previous_epoch: u32) -> Result<Self> {
+        let epoch = previous_epoch
+            .checked_add(1)
+            .ok_or(CryptoError::EpochExhausted)?;
+        Self::at_epoch(owner, name, epoch)
+    }
+
+    fn at_epoch(owner: &IdentityPublic, name: &str, epoch: u32) -> Result<Self> {
         Ok(Self {
             id: ChannelId::derive(owner, name),
             owner: owner.id(),
-            epoch: 0,
+            epoch,
             key: ChannelKey::generate()?,
             published: Cell::new(0),
         })

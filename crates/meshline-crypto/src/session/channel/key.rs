@@ -1,5 +1,6 @@
 //! 频道密钥：只有所有者持有，经所有者签名的信封分发。
 
+use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{error::Result, seed::random};
@@ -28,6 +29,15 @@ impl ChannelKey {
     #[must_use]
     pub const fn to_bytes(&self) -> [u8; 32] {
         self.0
+    }
+
+    /// 两把钥匙是否携带同一份材料。
+    ///
+    /// 接收端用它分辨「同一个纪元的重复分发」与「同一个纪元的两把不同钥匙」：前者可以丢掉，
+    /// 后者互相排不出先后，只能保留先到的那把。定长比较，不在第一个不同的字节处提前返回。
+    #[must_use]
+    pub fn matches(&self, other: &Self) -> bool {
+        self.0.ct_eq(&other.0).into()
     }
 }
 

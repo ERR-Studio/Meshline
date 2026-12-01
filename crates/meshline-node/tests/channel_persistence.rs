@@ -108,6 +108,11 @@ async fn an_owner_recreating_the_same_name_recovers_the_channel_and_its_history(
             .create_channel("changelog", vec![pair.b.identity()])
             .await
             .expect("the owner creates the channel with a subscriber");
+        assert_eq!(
+            pair.a.channel_view(channel).await.expect("the view").epoch,
+            0,
+            "新建的频道在第 0 代"
+        );
         pair.a
             .publish(channel, b"first entry")
             .await
@@ -140,6 +145,15 @@ async fn an_owner_recreating_the_same_name_recovers_the_channel_and_its_history(
             .await
             .expect("the owner re-creates the channel");
         assert_eq!(same, channel, "标识是派生的，重建不换频道");
+        assert_eq!(
+            restarted
+                .channel_view(channel)
+                .await
+                .expect("the view")
+                .epoch,
+            1,
+            "重建抬高纪元：盘上的记录接得上，不回到第 0 代"
+        );
         let listed = restarted
             .conversations()
             .await

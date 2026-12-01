@@ -6,12 +6,13 @@
 //! [`crate::Node::subscriptions`] 里。
 
 use meshline_core::{IdentityId, NodeId};
-use meshline_crypto::ChannelId;
+use meshline_crypto::{ChannelGrant, ChannelId};
 use meshline_message::Conversation;
 
 use crate::error::NodeError;
 use crate::hex;
 use crate::node::Node;
+use crate::node::channels::SubscribedChannel;
 use crate::wire::NodeFrame;
 
 impl Node {
@@ -85,5 +86,50 @@ impl Node {
         };
         self.send_frame(contact.node, NodeFrame::Grant(grant.to_bytes()?))
             .await
+    }
+
+    /// 收下一份频道分发信封。发件人必须是这个频道的所有者。
+    pub(crate) async fn install_grant(&self, from: NodeId, bytes: &[u8]) -> Result<(), NodeError> {
+        let grant = ChannelGrant::from_bytes(bytes)?;
+        let owner = self
+            .contacts
+            .lock()
+            .await
+            .contacts()
+            .iter()
+            .find(|contact| contact.node == from)
+            .map(|contact| *contact.offer.identity())
+            .ok_or_else(|| NodeError::UnknownContact {
+                identity: from.to_string(),
+            })?;
+        // 分发信封因为传输层重发会到两次，但同一个频道也会**换钥匙**：所有者重建一次，标识不变、
+        // 纪元前进，订阅者要跟上新的那把。消息层按纪元做出取舍，这里只跟着它的结论走：重发的旧
+        // 信封被拒时，记录上的纪元不能倒退。
+        let mut service = self.message.lock().await;
+        let update = service.install_channel_grant(&owner, &grant)?;
+        drop(service);
+        if update.kept_previous() {
+            return Ok(());
+        }
+        let record = crate::node::channel_store::ChannelRecord {
+            owner: owner.id(),
+            name: None,
+            role: crate::node::channel_store::ChannelRole::Subscriber,
+            epoch: grant.epoch(),
+        };
+        crate::node::channel_store::save(&self.channels_dir, grant.channel(), &record)?;
+        self.channel_records
+            .lock()
+            .await
+            .insert(grant.channel(), record);
+        self.subscriptions.lock().await.insert(
+            grant.channel(),
+            SubscribedChannel {
+                owner: owner.id(),
+                name: None,
+                epoch: grant.epoch(),
+            },
+        );
+        Ok(())
     }
 }

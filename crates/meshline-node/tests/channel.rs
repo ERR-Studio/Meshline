@@ -71,3 +71,49 @@ async fn a_published_channel_message_reaches_the_subscriber_and_the_subscriber_c
     .await
     .expect("bounded");
 }
+
+#[tokio::test]
+async fn a_rebuilt_channel_reaches_its_subscriber_on_the_new_epoch() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let pair = Pair::start().await;
+        session(&pair.a, &pair.b).await;
+
+        let channel = pair
+            .a
+            .create_channel("release notes", vec![pair.b.identity()])
+            .await
+            .expect("the owner creates the channel");
+        eventually("b to hold the first epoch", || async {
+            let view = pair.b.channel_view(channel).await?;
+            (!view.locked && view.epoch == 0).then_some(())
+        })
+        .await;
+
+        // 同一个名字再建一次：标识不变，纪元抬高一格，钥匙重新分发。
+        let rebuilt = pair
+            .a
+            .create_channel("release notes", vec![pair.b.identity()])
+            .await
+            .expect("the owner rebuilds the channel");
+        assert_eq!(rebuilt, channel, "重建不换频道标识");
+        eventually("b to follow the rebuild", || async {
+            let view = pair.b.channel_view(channel).await?;
+            (view.epoch == 1).then_some(())
+        })
+        .await;
+
+        // 跟上之后，重建那一代封出来的消息读得到：旧信封没有把新钥匙盖回去。
+        let id = pair
+            .a
+            .publish(channel, b"release notes: v2 ships tomorrow")
+            .await
+            .expect("publish");
+        let received = eventually("b to hold the publication", || async {
+            pair.b.received_message(&id).await
+        })
+        .await;
+        assert_eq!(received.body(), b"release notes: v2 ships tomorrow");
+    })
+    .await
+    .expect("bounded");
+}

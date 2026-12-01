@@ -5,18 +5,21 @@
 use std::collections::BTreeMap;
 
 use meshline_core::{IdentityId, MessageId, NodeId};
-use meshline_crypto::{Channel as PublisherChannel, ChannelGrant, ChannelId};
+use meshline_crypto::{Channel as PublisherChannel, ChannelId};
 use meshline_message::{ChannelOutlet, Conversation};
 
 use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::hex;
-use crate::node::channels::SubscribedChannel;
 use crate::node::{HeldChannel, Node, message_id, now_ms};
 use crate::wire::{MessagePort, NodeFrame};
 
 impl Node {
     /// 建一个频道，并把频道密钥的分发信封逐个发给订阅者。
+    ///
+    /// 标识由（所有者公钥，名字）派生，所以同名再建一次不是新建，而是**重建**同一个频道：纪元
+    /// 接着本端记录里的那一代往前推一格，钥匙重新生成。纪元随分发信封走线，订阅者据此分辨新
+    /// 一代的分发与重发的旧信封。
     ///
     /// 分发信封本身已经是封给订阅者设备的密文，因此它直接走通道。
     ///
@@ -29,7 +32,12 @@ impl Node {
         subscribers: Vec<IdentityId>,
     ) -> Result<ChannelId, NodeError> {
         let owner = self.keystore.identity();
-        let channel = PublisherChannel::create(owner.public(), name)?;
+        let id = ChannelId::derive(owner.public(), name);
+        let previous = self.previous_channel_epoch(id).await;
+        let channel = match previous {
+            Some(epoch) => PublisherChannel::recreate(owner.public(), name, epoch)?,
+            None => PublisherChannel::create(owner.public(), name)?,
+        };
         let conversation = Conversation::channel(owner.id(), subscribers.iter().copied());
         for subscriber in &subscribers {
             let contact = self.contact_or_err(*subscriber).await?;
@@ -46,7 +54,7 @@ impl Node {
             self.send_frame(contact.node, NodeFrame::Grant(grant.to_bytes()?))
                 .await?;
         }
-        let id = channel.id();
+        let epoch = channel.epoch();
         self.channels.lock().await.insert(
             id,
             HeldChannel {
@@ -60,10 +68,29 @@ impl Node {
             owner: owner.id(),
             name: Some(name.to_owned()),
             role: crate::node::channel_store::ChannelRole::Owner,
+            epoch,
         };
         crate::node::channel_store::save(&self.channels_dir, id, &record)?;
         self.channel_records.lock().await.insert(id, record);
         Ok(id)
+    }
+
+    /// 这个频道在本端停在第几代钥匙上：进程里握着的频道优先，其次才是盘上的记录。
+    async fn previous_channel_epoch(&self, id: ChannelId) -> Option<u32> {
+        let held = self
+            .channels
+            .lock()
+            .await
+            .get(&id)
+            .map(|held| held.channel.epoch());
+        if held.is_some() {
+            return held;
+        }
+        self.channel_records
+            .lock()
+            .await
+            .get(&id)
+            .map(|record| record.epoch)
     }
 
     /// 以所有者身份在一个频道上发布一条消息。
@@ -140,44 +167,5 @@ impl Node {
     #[must_use]
     pub async fn subscriptions(&self) -> Vec<ChannelId> {
         self.subscriptions.lock().await.keys().copied().collect()
-    }
-
-    /// 收下一份频道分发信封。发件人必须是这个频道的所有者。
-    pub(crate) async fn install_grant(&self, from: NodeId, bytes: &[u8]) -> Result<(), NodeError> {
-        let grant = ChannelGrant::from_bytes(bytes)?;
-        let owner = self
-            .contacts
-            .lock()
-            .await
-            .contacts()
-            .iter()
-            .find(|contact| contact.node == from)
-            .map(|contact| *contact.offer.identity())
-            .ok_or_else(|| NodeError::UnknownContact {
-                identity: from.to_string(),
-            })?;
-        // 分发信封因为传输层重发会到两次，但同一个频道也会**换钥匙**：所有者重新建一次频道时标识
-        // 不变、纪元前进，订阅者要跟上新的那把。所以这里不跳过，交给消息层按纪元取新的。
-        let mut service = self.message.lock().await;
-        service.install_channel_grant(&owner, &grant)?;
-        drop(service);
-        let record = crate::node::channel_store::ChannelRecord {
-            owner: owner.id(),
-            name: None,
-            role: crate::node::channel_store::ChannelRole::Subscriber,
-        };
-        crate::node::channel_store::save(&self.channels_dir, grant.channel(), &record)?;
-        self.channel_records
-            .lock()
-            .await
-            .insert(grant.channel(), record);
-        self.subscriptions.lock().await.insert(
-            grant.channel(),
-            SubscribedChannel {
-                owner: owner.id(),
-                name: None,
-            },
-        );
-        Ok(())
     }
 }

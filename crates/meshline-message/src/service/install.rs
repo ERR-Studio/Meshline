@@ -10,6 +10,7 @@ use meshline_crypto::{
 };
 
 use crate::error::MessageError;
+use crate::inbox::ChannelKeyUpdate;
 
 use super::MessageService;
 use super::SealSlots;
@@ -94,6 +95,9 @@ impl MessageService {
 
     /// 登记订阅者从分发信封里取回的频道密钥。
     ///
+    /// 返回这次登记做了什么：重发的旧信封（[`ChannelKeyUpdate::Stale`]）与同纪元的两把不同
+    /// 钥匙（[`ChannelKeyUpdate::Conflicting`]）都被拒绝，本端留在原来那一代。
+    ///
     /// # Errors
     ///
     /// 信封不是发给本设备的、签名不符或解封失败时返回错误。
@@ -101,21 +105,25 @@ impl MessageService {
         &mut self,
         owner: &IdentityPublic,
         grant: &ChannelGrant,
-    ) -> Result<(), MessageError> {
+    ) -> Result<ChannelKeyUpdate, MessageError> {
         let key = grant.open(&self.device, owner)?;
-        self.install_channel_key(*owner, grant.channel(), key, grant.epoch());
-        Ok(())
+        Ok(self.install_channel_key(*owner, grant.channel(), key, grant.epoch()))
     }
 
     /// 直接在端侧登记一把频道密钥（所有者侧或已确认的订阅者侧）。
+    ///
+    /// 需要更新的一代才真的换掉手里的钥匙；返回这次登记做了什么。
     pub fn install_channel_key(
         &mut self,
         owner: IdentityPublic,
         channel: ChannelId,
         key: ChannelKey,
         epoch: u32,
-    ) {
-        self.channel_owners.insert(channel, owner);
-        self.inbox.install_channel_key(channel, key, epoch);
+    ) -> ChannelKeyUpdate {
+        let update = self.inbox.install_channel_key(channel, key, epoch);
+        if !update.kept_previous() {
+            self.channel_owners.insert(channel, owner);
+        }
+        update
     }
 }

@@ -177,9 +177,10 @@ impl Node {
         });
 
         node.announce_startup();
-        node.spawn_serve().await;
-        // 重启之后把每个群接回消息服务：成员门、本端的新链、成员手上的链。
+        // 先装成员门，再开始收消息：门是「这个会话里谁能发」的唯一依据，收件端的检查是失败即拒，
+        // 所以顺序反过来的话，启动窗口里到达的群消息会被拒（不会放行，但会丢）。
         node.restore_groups().await;
+        node.spawn_serve().await;
         Ok(node)
     }
 }

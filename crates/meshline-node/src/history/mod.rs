@@ -52,6 +52,12 @@ pub const MAX_PAGE: usize = 200;
 pub(super) struct Log {
     pub(super) records: Vec<Record>,
     pub(super) next_seq: u64,
+    /// 最后一条记录写进了文件，但那次 fsync（或目录 fsync）失败了。
+    ///
+    /// 这条记录留在 `records` 里是为了「同一句话不记成两条」，但它**不能**满足按编号幂等的检查：
+    /// 那样重试会直接从内存里回一个成功，而盘上那条还在页缓存里——回出去的确认就是假的。带这个
+    /// 标记时，下一次追加走一次整份重写（原子发布），把它连同目录项真正落盘。
+    pub(super) unsynced: bool,
 }
 
 /// 落盘的历史。
@@ -114,7 +120,14 @@ impl History {
                 .map(Record::seq)
                 .max()
                 .map_or(1, |seq| seq + 1);
-            logs.insert(key.clone(), Log { records, next_seq });
+            logs.insert(
+                key.clone(),
+                Log {
+                    records,
+                    next_seq,
+                    unsynced: false,
+                },
+            );
         }
         let log = logs.get_mut(&key).ok_or(NodeError::Malformed {
             what: "the history log disappeared from under its own lock",

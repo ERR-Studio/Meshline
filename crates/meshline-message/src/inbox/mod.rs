@@ -83,7 +83,15 @@ impl Inbox {
     }
 
     /// 登记频道密钥。
+    ///
+    /// 按纪元只前进：所有者重建频道时标识不变、纪元加一，而重发的旧分发信封可能后到。让旧的覆盖
+    /// 新的，之后所有在新钥匙下封出来的消息都解不开——所以更低的纪元直接忽略，同一个纪元当重复。
     pub(crate) fn install_channel_key(&mut self, channel: ChannelId, key: ChannelKey, epoch: u32) {
+        if let Some(installed) = self.channel_epochs.get(&channel) {
+            if epoch <= *installed {
+                return;
+            }
+        }
         self.channels.insert(channel, key);
         self.channel_epochs.insert(channel, epoch);
     }
@@ -135,5 +143,31 @@ impl Inbox {
     /// 存一条已受理的消息。
     pub(crate) fn store(&mut self, message: ReceivedMessage) {
         self.received.insert(message.id(), message);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_channel_key_never_rolls_the_epoch_back() {
+        // 所有者重建频道时标识不变、纪元加一；重发的旧分发信封可能后到。让旧的覆盖新的，之后在
+        // 新钥匙下封出来的消息就全都解不开了。
+        let channel = ChannelId::from_bytes([7; 32]);
+        let mut inbox = Inbox::default();
+        let newer = ChannelKey::generate().expect("a key");
+        let older = ChannelKey::generate().expect("a key");
+        inbox.install_channel_key(channel, newer, 2);
+        inbox.install_channel_key(channel, older, 1);
+        assert_eq!(
+            inbox.channel_key(&channel).map(|(_, epoch)| epoch),
+            Some(2),
+            "a lower epoch is ignored"
+        );
+        // 同一个纪元是重复，不是降级：也不该换掉已经装好的那把。
+        let duplicate = ChannelKey::generate().expect("a key");
+        inbox.install_channel_key(channel, duplicate, 2);
+        assert_eq!(inbox.channel_key(&channel).map(|(_, epoch)| epoch), Some(2));
     }
 }

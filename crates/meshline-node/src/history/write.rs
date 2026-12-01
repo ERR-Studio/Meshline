@@ -22,11 +22,18 @@ impl History {
     /// 日志读不出来、写不进去或淘汰重写失败时返回错误。
     pub fn append(&self, conversation: ConversationRef, draft: Draft) -> Result<u64, NodeError> {
         self.with_log(conversation, |history, key, log| {
-            if let Some(seq) = log.records.iter().find_map(|record| match record {
-                Record::Message { seq, id, .. } if *id == draft.id => Some(*seq),
-                Record::Message { .. } | Record::Hide { .. } | Record::State { .. } => None,
-            }) {
-                return Ok(seq);
+            if !log.unsynced {
+                if let Some(seq) = log.records.iter().find_map(|record| match record {
+                    Record::Message { seq, id, .. } if *id == draft.id => Some(*seq),
+                    Record::Message { .. } | Record::Hide { .. } | Record::State { .. } => None,
+                }) {
+                    return Ok(seq);
+                }
+            } else {
+                // 上一次没落盘：先把整份日志原子重写一遍（含那条只在页缓存里的记录），再往下走。
+                // 失败就继续待在这里，这次追加照样报错。
+                log::rewrite(&history.path_of(conversation), &log.records)?;
+                log.unsynced = false;
             }
             let seq = log.next_seq;
             let record = Record::Message {
@@ -39,11 +46,11 @@ impl History {
                 body: draft.body,
             };
             if let Err(error) = log::append(&history.path_of(conversation), &record) {
-                // 帧可能已经写进文件了（失败的是 fsync）：留一条内存记录，重试时按编号幂等，
-                // 不会把同一句话记成两条。调用方仍然拿到错误，所以没有回确认——「说过的话」与
-                // 「落过盘的话」在这里分开。
+                // 帧可能已经写进文件了（失败的是 fsync）：留一条内存记录免得记成两条，但打上
+                // 「没落盘」的标记——重试要重新落盘一次才算数。调用方这次拿到错误，所以没有回确认。
                 log.records.push(record);
                 log.next_seq = seq + 1;
+                log.unsynced = true;
                 return Err(error);
             }
             log.records.push(record);

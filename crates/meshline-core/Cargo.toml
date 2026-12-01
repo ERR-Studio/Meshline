@@ -5,8 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+default = ["std"]
+# 关掉 std 时本 crate 走 no_std + alloc：Substrate runtime 与 `meshline-crypto` 的
+# 哈希 / Merkle 层需要同一批标识与错误类型。
+std = ["thiserror/std"]
+
 [dependencies]
-thiserror.workspace = true
+thiserror = { version = "2", default-features = false }
 
 [lints]
 workspace = true

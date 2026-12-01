@@ -6,6 +6,10 @@
 //! 本 crate 是依赖图的叶子，不依赖任何其他 meshline crate；也因此它是消息服务与存储服务
 //! 之间唯一允许出现的接缝（见 [`service`]）。
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
 pub mod error;
 pub mod id;
 pub mod service;

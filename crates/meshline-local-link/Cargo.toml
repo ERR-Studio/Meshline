@@ -5,8 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# 真实 OS 绑定按链路分别编译：没有对应协议栈的平台可以关掉。默认全开，CI 因此编译并测试它们。
+default = ["bluetooth", "wifi-direct", "lora"]
+bluetooth = []
+wifi-direct = []
+lora = []
+
 [dependencies]
 async-trait.workspace = true
+tokio.workspace = true
 meshline-core = { path = "../meshline-core" }
 meshline-transport = { path = "../meshline-transport" }
 
@@ -14,4 +22,4 @@ meshline-transport = { path = "../meshline-transport" }
 workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

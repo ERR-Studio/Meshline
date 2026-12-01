@@ -18,9 +18,12 @@ ignore = [
   # zstd-safe is a build-dependency of substrate-wasm-builder only: it is never linked into the
   # runtime or the node, so the affected decompression path is not in a shipped binary.
   { id = "RUSTSEC-2026-0403", reason = "build-time wasm compression only, not linked into the chain" },
-  # curve25519-dalek's AVX-512 backend is opt-in through a cfg flag that nothing in this workspace
-  # sets, so the affected code path is not compiled; ed25519 here verifies public signatures only.
-  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend is not enabled in this build; ed25519 verifies public data" },
+  # The advisory gates curve25519-dalek 4.0.0-4.1.3 on a *nightly* compile that also selects the
+  # avx512ifma/avx512vl backend at run time. The workspace pins stable 1.99.0 (rust-toolchain.toml),
+  # and neither this job nor the root one uses nightly, so the affected backend is not compiled in.
+  # Re-review this ignore if the toolchain moves to nightly or the target flags change: the exposure
+  # is not absent in general, it is absent under this pin.
+  { id = "RUSTSEC-2026-0620", reason = "requires a nightly toolchain with runtime AVX-512 selection; the workspace pins stable 1.99.0" },
   # crypto-bigint arrives with frame-support's ecdsa/k256 support, which this chain does not use for
   # any settlement path; the constant-time issue needs secret scalars in that backend.
   { id = "RUSTSEC-2026-0387", reason = "ecdsa support from frame-support is unused by this chain's settlement" },

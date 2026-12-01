@@ -1,0 +1,198 @@
+//! Bonding, the sybil gate, and the activation subsidy (ADR-0002 §4).
+//!
+//! A bond is a *hold*, not a transfer: the funds stay owned by the operator, and the pallet can
+//! release them or slash them. Nothing here pays for capacity that has not been paid for.
+
+use frame_support::{
+    ensure,
+    pallet_prelude::DispatchResult,
+    traits::{
+        fungible::{InspectHold, Mutate, MutateHold},
+        tokens::Precision,
+        Get, Time,
+    },
+};
+
+use crate::{
+    types::Bond, ActivationFunder, Bonds, Error, Event, HoldReason, Pallet, Revoked, UnbondAt,
+};
+
+impl<T: crate::Config> Pallet<T> {
+    /// Bond for `slots` relay circuits.
+    pub(crate) fn add_relay_bond(who: &T::AccountId, slots: u32) -> DispatchResult {
+        ensure!(slots > 0, Error::<T>::BondTooSmall);
+        let amount = Self::economy().relay_bond(slots);
+        let mut bond = Bonds::<T>::get(who);
+        Self::hold_bond(who, amount)?;
+        bond.relay_slots = bond.relay_slots.saturating_add(slots);
+        Bonds::<T>::insert(who, bond);
+        Self::register_provider(who)?;
+        Self::deposit_event(Event::Bonded {
+            who: who.clone(),
+            relay_slots: slots,
+            storage_gib: 0,
+            amount,
+        });
+        Ok(())
+    }
+
+    /// Bond for `gib` GiB of storage capacity.
+    pub(crate) fn add_storage_bond(who: &T::AccountId, gib: u32) -> DispatchResult {
+        ensure!(gib > 0, Error::<T>::BondTooSmall);
+        let amount = Self::economy().storage_bond(gib);
+        let mut bond = Bonds::<T>::get(who);
+        Self::hold_bond(who, amount)?;
+        bond.storage_gib = bond.storage_gib.saturating_add(gib);
+        Bonds::<T>::insert(who, bond);
+        Self::register_provider(who)?;
+        Self::deposit_event(Event::Bonded {
+            who: who.clone(),
+            relay_slots: 0,
+            storage_gib: gib,
+            amount,
+        });
+        Ok(())
+    }
+
+    /// Post the activation bond and collect the treasury's subsidy.
+    ///
+    /// A new identity must tie up `bond_activation` to be eligible, which is what makes a sybil
+    /// identity cost more than the subsidy it can collect (ADR-0002 §4 rule 4).
+    pub(crate) fn activate(who: &T::AccountId) -> DispatchResult {
+        let mut bond = Bonds::<T>::get(who);
+        ensure!(!bond.activated, Error::<T>::AlreadyActivated);
+        let economy = Self::economy();
+        Self::hold_bond(who, economy.bond_activation)?;
+        bond.activated = true;
+        Bonds::<T>::insert(who, bond);
+        Self::register_provider(who)?;
+        let subsidy = economy.activation_subsidy;
+        T::Subsidies::fund_activation(who, subsidy).map_err(|_| Error::<T>::SubsidyUnavailable)?;
+        Self::deposit_event(Event::Activated {
+            who: who.clone(),
+            subsidy,
+        });
+        Ok(())
+    }
+
+    /// Start the unbond cooldown.
+    pub(crate) fn begin_unbond(who: &T::AccountId) -> DispatchResult {
+        ensure!(
+            !Bonds::<T>::get(who).is_empty(),
+            Error::<T>::NothingToUnbond
+        );
+        let at = Self::now_secs().saturating_add(Self::economy().unbond_cooldown_secs);
+        UnbondAt::<T>::insert(who, at);
+        Self::deposit_event(Event::UnbondScheduled {
+            who: who.clone(),
+            at,
+        });
+        Ok(())
+    }
+
+    /// Release a bond whose cooldown has elapsed.
+    pub(crate) fn withdraw(who: &T::AccountId) -> DispatchResult {
+        let at = UnbondAt::<T>::get(who).ok_or(Error::<T>::NothingToUnbond)?;
+        ensure!(Self::now_secs() >= at, Error::<T>::UnbondTooEarly);
+        let bond = Bonds::<T>::get(who);
+        let amount = Self::bond_value(&bond);
+        <T::Currency as MutateHold<T::AccountId>>::release(
+            &Self::hold_reason(),
+            who,
+            amount,
+            Precision::BestEffort,
+        )?;
+        Bonds::<T>::remove(who);
+        UnbondAt::<T>::remove(who);
+        Self::deposit_event(Event::Unbonded {
+            who: who.clone(),
+            amount,
+        });
+        Ok(())
+    }
+
+    /// Take part of a bond as a penalty, sending it to the treasury account.
+    ///
+    /// Returns what was actually taken, which may be less than asked when the hold is smaller.
+    pub(crate) fn slash(who: &T::AccountId, amount: u128) -> u128 {
+        let released = <T::Currency as MutateHold<T::AccountId>>::release(
+            &Self::hold_reason(),
+            who,
+            amount,
+            Precision::BestEffort,
+        )
+        .unwrap_or(0);
+        if released > 0 {
+            let _ = <T::Currency as Mutate<T::AccountId>>::transfer(
+                who,
+                &T::TreasuryAccount::get(),
+                released,
+                frame_support::traits::tokens::Preservation::Expendable,
+            );
+        }
+        released
+    }
+
+    /// Money currently held for this account's bond.
+    #[must_use]
+    pub fn bond_value(bond: &Bond) -> u128 {
+        let economy = Self::economy();
+        economy.relay_bond(bond.relay_slots)
+            + economy.storage_bond(bond.storage_gib)
+            + if bond.activated {
+                economy.bond_activation
+            } else {
+                0
+            }
+    }
+
+    /// Refuse to earn when the account's capacity was revoked or never bonded.
+    pub(crate) fn ensure_relay_capacity(who: &T::AccountId) -> DispatchResult {
+        ensure!(
+            !Revoked::<T>::contains_key(who),
+            Error::<T>::CapacityRevoked
+        );
+        ensure!(
+            Bonds::<T>::get(who).relay_slots > 0,
+            Error::<T>::NoRelaySlot
+        );
+        Ok(())
+    }
+
+    /// Refuse to serve storage above the declared, bonded capacity.
+    pub(crate) fn ensure_storage_capacity(who: &T::AccountId, gib: u32) -> DispatchResult {
+        ensure!(
+            !Revoked::<T>::contains_key(who),
+            Error::<T>::CapacityRevoked
+        );
+        ensure!(
+            Bonds::<T>::get(who).storage_gib >= gib,
+            Error::<T>::BondTooSmall
+        );
+        Ok(())
+    }
+
+    fn hold_reason() -> T::RuntimeHoldReason {
+        HoldReason::ContributionBond.into()
+    }
+
+    fn hold_bond(who: &T::AccountId, amount: u128) -> DispatchResult {
+        <T::Currency as MutateHold<T::AccountId>>::hold(&Self::hold_reason(), who, amount)
+    }
+
+    fn register_provider(who: &T::AccountId) -> DispatchResult {
+        crate::Pallet::<T>::add_provider(who)
+    }
+
+    fn now_secs() -> u64 {
+        T::Time::now() / 1_000
+    }
+}
+
+impl<T: crate::Config> Pallet<T> {
+    /// Balance currently held for `who`.
+    #[must_use]
+    pub fn held(who: &T::AccountId) -> u128 {
+        <T::Currency as InspectHold<T::AccountId>>::balance_on_hold(&Self::hold_reason(), who)
+    }
+}

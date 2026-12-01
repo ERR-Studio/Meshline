@@ -10,8 +10,16 @@ pub mod contribution;
 pub mod error;
 pub mod issuance;
 pub mod ledger;
+pub mod receipt;
+pub mod submit;
+pub mod work;
 
 pub use contribution::{ContributionEvent, ContributionKind, ContributionSink};
 pub use error::IncentiveError;
 pub use issuance::Issuance;
 pub use ledger::{ChainClient, ChainReceipt, TombstoneTarget};
+pub use receipt::{PendingReceipt, ReceiptQueue};
+pub use submit::{
+    FlushOutcome, InMemoryChain, OfflineChain, ReceiptSubmitter, WorkSubmitter, flush,
+};
+pub use work::{WorkId, WorkRecord};

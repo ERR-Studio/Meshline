@@ -1,0 +1,90 @@
+# Meshline incentive chain — a separate Cargo workspace.
+#
+# The root manifest `exclude`s this directory so the root `cargo build` still produces exactly
+# one executable (`meshline-node`), which keeps `C-ROLE-1` / `C-ROLE-2` literally true: a
+# validator is chain software, not a Meshline node role. See ADR-0008.
+#
+# Every polkadot-sdk crate below is pinned with `=` to the release train published as
+# `polkadot-sdk 2611.0.0`. The train is recorded, with the command that re-derives it, in
+# `chain/VERSIONS.md`. Never float on a branch or on git master: an unpinned FRAME dependency
+# changes extrinsic encoding and weight semantics under the runtime between builds.
+
+[workspace]
+resolver = "2"
+members = [
+    "primitives",
+    "pallets/ledger",
+    "pallets/contribution",
+    "pallets/foundation-treasury",
+    "runtime",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[workspace.dependencies]
+# --- polkadot-sdk train `2611.0.0` (see chain/VERSIONS.md) ---
+frame-support = { version = "=50.0.0", default-features = false }
+frame-system = { version = "=50.0.0", default-features = false }
+frame-executive = { version = "=50.0.0", default-features = false }
+frame-benchmarking = { version = "=51.0.0", default-features = false }
+frame-try-runtime = { version = "=0.56.0", default-features = false }
+pallet-balances = { version = "=52.0.0", default-features = false }
+pallet-transaction-payment = { version = "=51.0.0", default-features = false }
+pallet-timestamp = { version = "=50.0.0", default-features = false }
+pallet-aura = { version = "=50.0.0", default-features = false }
+pallet-grandpa = { version = "=51.0.0", default-features = false }
+pallet-sudo = { version = "=51.0.0", default-features = false }
+pallet-authorship = { version = "=50.0.0", default-features = false }
+pallet-session = { version = "=51.0.0", default-features = false }
+sp-api = { version = "=45.0.0", default-features = false }
+sp-block-builder = { version = "=45.0.0", default-features = false }
+sp-blockchain = { version = "=48.0.0", default-features = false }
+sp-consensus-aura = { version = "=0.51.0", default-features = false }
+sp-consensus-grandpa = { version = "=32.0.0", default-features = false }
+sp-core = { version = "=44.0.0", default-features = false }
+sp-genesis-builder = { version = "=0.26.0", default-features = false }
+sp-inherents = { version = "=45.0.0", default-features = false }
+sp-io = { version = "=50.0.0", default-features = false }
+sp-keyring = { version = "=50.0.0", default-features = false }
+sp-offchain = { version = "=45.0.0", default-features = false }
+sp-runtime = { version = "=50.0.0", default-features = false }
+sp-session = { version = "=47.0.0", default-features = false }
+sp-timestamp = { version = "=45.0.0", default-features = false }
+sp-transaction-pool = { version = "=45.0.0", default-features = false }
+sp-version = { version = "=48.0.0", default-features = false }
+sp-weights = { version = "=37.1.0", default-features = false }
+substrate-wasm-builder = { version = "=36.0.0" }
+substrate-build-script-utils = { version = "=11.0.3" }
+sc-cli = { version = "=0.65.0" }
+sc-service = { version = "=0.64.0" }
+sc-executor = { version = "=0.52.0" }
+sc-consensus-aura = { version = "=0.62.0" }
+sc-consensus-grandpa = { version = "=0.47.0" }
+sc-basic-authorship = { version = "=0.59.0" }
+
+# --- third party ---
+blake3 = { version = "=1.8.9", default-features = false, features = ["pure"] }
+serde = { version = "1", default-features = false, features = ["derive"] }
+codec = { package = "parity-scale-codec", version = "=3.7.5", default-features = false, features = ["derive", "max-encoded-len"] }
+scale-info = { version = "=2.11.6", default-features = false, features = ["derive"] }
+
+# --- workspace crates ---
+meshline-chain-primitives = { path = "primitives", default-features = false }
+pallet-meshline-ledger = { path = "pallets/ledger", default-features = false }
+pallet-contribution = { path = "pallets/contribution", default-features = false }
+pallet-foundation-treasury = { path = "pallets/foundation-treasury", default-features = false }
+meshline-chain-runtime = { path = "runtime", default-features = false }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+print_stdout = "deny"
+todo = "deny"
+unwrap_used = "warn"

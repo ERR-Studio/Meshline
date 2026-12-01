@@ -1,0 +1,22 @@
+[package]
+name = "meshline-chain-primitives"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+blake3.workspace = true
+codec.workspace = true
+serde.workspace = true
+scale-info.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[features]
+default = ["std"]
+std = ["blake3/std", "codec/std", "scale-info/std", "serde/std"]
+
+[lints]
+workspace = true

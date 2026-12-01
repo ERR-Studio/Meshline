@@ -1,5 +1,9 @@
 [workspace]
 resolver = "2"
+# The incentive chain is its own workspace (see chain/VERSIONS.md and ADR-0008). Excluding it keeps
+# `C-ROLE-1` / `C-ROLE-2` literal: a root `cargo build` still produces exactly one executable,
+# `meshline-node`. A validator is chain software, not a Meshline node role.
+exclude = ["chain"]
 members = [
     "crates/meshline-core",
     "crates/meshline-crypto",

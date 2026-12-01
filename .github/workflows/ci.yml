@@ -48,3 +48,52 @@ jobs:
 
       - name: cargo deny check
         run: cargo deny check
+
+  chain:
+    # The incentive chain is a separate workspace (chain/VERSIONS.md, ADR-0008). It gets its own job
+    # so the root job above stays fast: FRAME compiles ~400 crates and building the runtime's wasm
+    # blob is the most expensive thing in this repository.
+    name: chain (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      # Substrate wasm builds are memory-hungry; two jobs keep a standard 4 vCPU runner honest.
+      CARGO_BUILD_JOBS: 2
+      # The wasm blob is built by the release job; the gates only need the native runtime.
+      SKIP_WASM_BUILD: 1
+    defaults:
+      run:
+        working-directory: chain
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install pinned toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+          targets: wasm32v1-none
+
+      # Chain-specific cache key: the FRAME dependency graph is huge and changes independently of
+      # the root workspace, so it gets its own cache rather than evicting the root one.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: chain -> target
+          key: chain-${{ hashFiles('chain/Cargo.lock') }}
+          cache-on-failure: true
+
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+
+      - name: cargo clippy -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.2
+
+      - name: cargo deny check
+        run: cargo deny check --config chain/deny.toml

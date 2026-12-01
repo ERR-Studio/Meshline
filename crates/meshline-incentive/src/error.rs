@@ -9,6 +9,10 @@ pub enum IncentiveError {
         /// 拒绝原因，只能是静态描述，不得包含通信关系字段。
         reason: &'static str,
     },
+    /// The local 72-hour window for this receipt has already closed, so the chain would refuse it
+    /// anyway (ADR-0002 §5).
+    #[error("receipt window closed: the chain would refuse a receipt this old")]
+    ReceiptWindowClosed,
     /// 链客户端尚未接线。
     #[error("chain client is not wired up yet: pending {pending}")]
     NotImplemented {

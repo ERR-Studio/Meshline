@@ -1,0 +1,36 @@
+[package]
+name = "pallet-foundation-treasury"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+codec.workspace = true
+scale-info.workspace = true
+frame-support.workspace = true
+frame-system.workspace = true
+sp-runtime.workspace = true
+sp-io.workspace = true
+meshline-chain-primitives.workspace = true
+pallet-contribution.workspace = true
+
+[dev-dependencies]
+pallet-balances = { workspace = true, features = ["std"] }
+pallet-timestamp = { workspace = true, features = ["std"] }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "frame-support/std",
+    "frame-system/std",
+    "sp-runtime/std",
+    "sp-io/std",
+    "meshline-chain-primitives/std",
+    "pallet-contribution/std",
+]
+
+[lints]
+workspace = true

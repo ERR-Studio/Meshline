@@ -71,14 +71,22 @@ impl Node {
             self.send_frame(contact.node, NodeFrame::Grant(grant.to_bytes()?))
                 .await?;
         }
-        self.channels.lock().await.insert(
-            id,
-            HeldChannel {
-                channel,
-                conversation,
-                name: name.to_owned(),
-            },
-        );
+        // 插进来的一代不能比手里的一代旧：两个同名的建频道可以并行（分配是串行的，插入不是），
+        // 先分配的那次可能后插入。让它盖掉新一代，本端就会在旧纪元上发布，而订阅者已经停在新一代。
+        let mut channels = self.channels.lock().await;
+        let stale = channels
+            .get(&id)
+            .is_some_and(|held| held.channel.epoch() > channel.epoch());
+        if !stale {
+            channels.insert(
+                id,
+                HeldChannel {
+                    channel,
+                    conversation,
+                    name: name.to_owned(),
+                },
+            );
+        }
         Ok(id)
     }
 

@@ -76,12 +76,14 @@ impl MetadataSealer for Sealer<'_> {
             offset,
             &gap[..usize::from(offset)],
         )?;
-        let (bucket_class, total) = bucket::bucket_for(envelope::HEADER_LEN + inner.len() + 16)?;
-        let tag = recipient_tag(self.secret, self.recipient.id());
+        // 档位只由正文长度决定，不随本次随机偏移变化：同一长度永远同一外层长度。
+        let (bucket_class, total) = envelope::bucket_for_payload(payload.len())?;
+        let hour = bucket::timestamp_bucket(fields.sent_at_ms);
+        let tag = recipient_tag(self.secret, self.recipient.id(), hour);
         let mut header = Header {
             bucket_class: bucket_class as u8,
             tag,
-            timestamp_bucket: bucket::timestamp_bucket(fields.sent_at_ms),
+            timestamp_bucket: hour,
             wrap_nonce: random::<WRAP_NONCE_LEN>()?,
             wrapped_key: Vec::new(),
         };

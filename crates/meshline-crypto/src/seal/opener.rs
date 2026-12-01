@@ -49,7 +49,9 @@ impl MetadataOpener for Opener<'_> {
         if sealed.len() != expected_total {
             return Err(CryptoError::DecryptionFailed);
         }
-        if !hash::ct_eq(&recipient_tag(self.secret, self.device.id()), &header.tag) {
+        // 标签按外层写的小时桶派生，收件人无需额外通道就能算出应得的值。
+        let expected_tag = recipient_tag(self.secret, self.device.id(), header.timestamp_bucket);
+        if !hash::ct_eq(&expected_tag, &header.tag) {
             return Err(CryptoError::DecryptionFailed);
         }
         let content_key = Zeroizing::new(

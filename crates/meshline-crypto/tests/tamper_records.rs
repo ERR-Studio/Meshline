@@ -5,7 +5,9 @@
 mod common;
 
 use common::{Fixture, stranger};
-use meshline_crypto::device::{DeviceAuthorization, revocation::Revocation};
+use meshline_crypto::device::{
+    DeviceAuthorization, DeviceRegistry, DeviceStatus, revocation::Revocation,
+};
 use meshline_crypto::{ContactOffer, CryptoError, PrekeyBundle};
 
 const NOW: u64 = 1_700_000_000_000;
@@ -164,4 +166,37 @@ fn identity_text_tampering_is_refused() {
             .parse::<meshline_crypto::Fingerprint>()
             .is_err()
     );
+}
+
+#[test]
+fn a_rejected_record_does_not_bind_the_registry_identity() {
+    let alice = Fixture::with_seed(2);
+    let bob = Fixture::with_seed(3);
+    let mut registry = DeviceRegistry::new();
+    // 吊销一台从未被授权过的设备：记录签名有效，登记簿拒绝。
+    let revocation = Revocation::issue(&alice.identity, alice.laptop.public().descriptor(), 1, NOW)
+        .expect("sign");
+    assert!(matches!(
+        registry.revoke(&revocation, alice.identity.public()),
+        Err(CryptoError::UnknownDevice { .. })
+    ));
+    assert_eq!(registry.identity(), None, "被拒的记录不得绑定身份");
+
+    // 身份没被占位，bob 的第一条授权照样成立。
+    let record = DeviceAuthorization::issue_with_nonce(
+        &bob.identity,
+        bob.phone.public().descriptor(),
+        "phone",
+        1,
+        NOW,
+        [7u8; 16],
+    )
+    .expect("label fits");
+    assert_eq!(
+        registry
+            .authorize(&record, bob.identity.public(), NOW)
+            .expect("bob authorizes"),
+        DeviceStatus::Authorized
+    );
+    assert_eq!(registry.identity(), Some(bob.identity.id()));
 }

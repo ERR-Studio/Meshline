@@ -186,3 +186,19 @@ fn every_check_symbol_including_the_special_ones_parses_back() {
     }
     assert!(!seen.is_empty(), "应当至少出现一个特殊检查符");
 }
+
+#[test]
+fn a_non_ascii_character_cannot_stand_in_for_a_check_symbol() {
+    // 检查符按 `ch as u8` 比对时，`U+0135` 会被截成 `'5'`；非 ASCII 一律拒绝。
+    let (_, offer) = fixture();
+    let code = ShortCode::of(&offer);
+    let text = code.as_str();
+    let (data, check) = text.split_at(7);
+    let smuggled = char::from_u32(0x100 | u32::from(check.as_bytes()[0])).expect("valid char");
+    let forged = format!("{data}{smuggled}");
+    assert!(
+        ShortCode::parse(&forged).is_err(),
+        "非 ASCII 字符不得截断成检查字符"
+    );
+    assert_eq!(ShortCode::parse(text).expect("原短码"), code);
+}

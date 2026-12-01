@@ -12,7 +12,7 @@ mod common;
 
 use common::{Fixture, stranger};
 use meshline_crypto::seal::bucket::{BUCKETS, spills_to_storage};
-use meshline_crypto::seal::envelope::{HEADER_LEN, MAX_PAYLOAD_OFFSET};
+use meshline_crypto::seal::envelope::{HEADER_LEN, MAX_PAYLOAD_OFFSET, bucket_for_payload};
 use meshline_crypto::seal::{MetadataOpener, MetadataSealer, payload_capacity};
 use meshline_crypto::session::PeerTrust;
 use meshline_crypto::{EnvelopeFields, Opener, PrekeyBundle, Sealer, SessionHello, SharedSecret};
@@ -118,13 +118,11 @@ fn length_depends_only_on_the_bucket_index() {
     let pair = pair();
     for (class, size) in BUCKETS.iter().enumerate() {
         let capacity = payload_capacity(class).expect("class exists");
-        // 上一档的容量按「最坏偏移」算，所以稳定的下界要再加上最大偏移量。
+        // 档位只由正文长度决定，边界是干净的：上一档容量 + 1 就进本档。
         let floor = if class == 0 {
             1
         } else {
-            payload_capacity(class - 1).expect("previous class exists")
-                + 1
-                + usize::from(MAX_PAYLOAD_OFFSET)
+            payload_capacity(class - 1).expect("previous class exists") + 1
         };
         for payload_len in [floor, (floor + capacity) / 2, capacity] {
             let sealed = seal(&pair, NOW, &vec![0x5a; payload_len]);
@@ -162,7 +160,7 @@ fn the_eighth_class_is_the_storage_path() {
     let pair = pair();
     let capacity = payload_capacity(BUCKETS.len() - 1).expect("class exists");
     assert!(spills_to_storage(*BUCKETS.last().expect("non-empty") + 1));
-    let oversized = vec![0u8; capacity + 1 + usize::from(MAX_PAYLOAD_OFFSET)];
+    let oversized = vec![0u8; capacity + 1];
     assert!(
         Sealer::new(
             pair.alice.identity.public(),
@@ -275,11 +273,12 @@ fn the_payload_offset_and_padding_span_the_whole_bucket() {
     // 同一档内正文长度从 1 到容量，外层长度必须恒为 1 KiB：差额全部由填充吸收。
     let mut sampled = 0;
     for step in 0..=24 {
-        let payload_len = 1 + capacity * step / 24;
+        let payload_len = 1 + (capacity - 1) * step / 24;
         let sealed = seal(&pair, NOW, &vec![0x33; payload_len]);
         assert_eq!(sealed.len(), 1024, "正文 {} 字节", payload_len);
         let opened = opener(&pair).open(&sealed).expect("open");
         assert_eq!(opened.payload().len(), payload_len);
+        assert!(opened.padding_offset() <= MAX_PAYLOAD_OFFSET);
         sampled += 1;
     }
     assert_eq!(sampled, 25);
@@ -299,4 +298,49 @@ fn the_payload_offset_and_padding_span_the_whole_bucket() {
     );
     assert!(*offsets.iter().next().expect("non-empty") <= 4);
     assert!(*offsets.iter().next_back().expect("non-empty") >= 60);
+}
+
+#[test]
+fn the_outer_tag_rotates_with_the_hour() {
+    // ADR-0009 §1：外层邮箱键按小时轮换，跨小时不可关联。
+    let pair = pair();
+    const HOUR_MS: u64 = 3_600_000;
+    let first = seal(&pair, NOW, b"same");
+    let same_hour = seal(&pair, NOW + 60_000, b"same");
+    let next_hour = seal(&pair, NOW + HOUR_MS, b"same");
+
+    // 外层头布局固定：版本 1 + 档位 1 + 标签 8 + 时间桶 4 ……，标签落在 [2..10]。
+    assert_eq!(first[2..10], same_hour[2..10]);
+    assert_ne!(
+        first[2..10],
+        next_hour[2..10],
+        "跨小时的信封外层标签必须不同"
+    );
+
+    for sealed in [&first, &same_hour, &next_hour] {
+        let opened = opener(&pair).open(sealed).expect("所有小时桶都应能解开");
+        assert_eq!(opened.payload(), b"same");
+    }
+}
+
+#[test]
+fn the_bucket_is_a_function_of_the_payload_length() {
+    // 随机偏移只改变填充分布，不能改变档位：否则同一长度的信封会时而 1 KiB、时而 4 KiB。
+    for class in 0..4 {
+        let capacity = payload_capacity(class).expect("known class");
+        assert_eq!(
+            bucket_for_payload(capacity).expect("fits"),
+            (class, BUCKETS[class])
+        );
+        assert_eq!(
+            bucket_for_payload(capacity + 1).expect("fits next"),
+            (class + 1, BUCKETS[class + 1])
+        );
+    }
+    let pair = pair();
+    let capacity = payload_capacity(0).expect("smallest bucket exists");
+    for _ in 0..24 {
+        let sealed = seal(&pair, NOW, &vec![0x5a; capacity]);
+        assert_eq!(sealed.len(), BUCKETS[0]);
+    }
 }

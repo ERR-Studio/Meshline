@@ -110,6 +110,10 @@ pub(crate) fn check_char(values: &[u8]) -> char {
 
 /// 归一化一个检查字符：大小写不敏感，且必须是 37 符号表里的字符。
 pub(crate) fn normalize_check_char(ch: char) -> Option<char> {
+    // 先卡 ASCII：`ch as u8` 会把 `U+0135` 之类的字符截成 `'5'`，从而冒充检查字符。
+    if !ch.is_ascii() {
+        return None;
+    }
     let upper = ch.to_ascii_uppercase();
     if CHECK.contains(&(upper as u8)) {
         Some(upper)

@@ -4,13 +4,22 @@ use alloc::vec::Vec;
 
 use crate::{agreement::SharedSecret, error::Result, hash, seed::random};
 
+/// 外层收件人标签。
+///
+/// 小时桶参与派生（ADR-0009 §1）：跨小时信封的标签不同，转发节点因此无法把同一对设备的
+/// 信封按整段会话串起来。包裹密钥由标签派生，于是外层邮箱密钥也随小时轮换。
 pub(crate) fn recipient_tag(
     secret: &SharedSecret,
     recipient_device: meshline_core::DeviceId,
+    hour: u32,
 ) -> [u8; 8] {
     hash::digest8(
-        "meshline.seal.tag.v1",
-        &[secret.as_bytes(), recipient_device.as_bytes()],
+        "meshline.seal.tag.v2",
+        &[
+            secret.as_bytes(),
+            recipient_device.as_bytes(),
+            &hour.to_be_bytes(),
+        ],
     )
 }
 

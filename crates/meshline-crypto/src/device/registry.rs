@@ -76,7 +76,7 @@ impl DeviceRegistry {
         identity: &IdentityPublic,
         now_ms: u64,
     ) -> Result<DeviceStatus> {
-        self.bind_identity(identity)?;
+        self.check_identity(identity)?;
         record.verify_at(identity, now_ms)?;
         self.check_sequence(record.sequence(), record.nonce())?;
         if self.devices.get(&record.device()).map(|entry| entry.status)
@@ -86,6 +86,7 @@ impl DeviceRegistry {
                 device: record.device(),
             });
         }
+        self.bind_identity(identity);
         self.commit_sequence(record.sequence(), record.nonce());
         self.devices.insert(
             record.device(),
@@ -105,7 +106,7 @@ impl DeviceRegistry {
     /// 身份不符、签名不符、重放同 [`Self::authorize`]；登记簿中没有该设备时返回
     /// [`CryptoError::UnknownDevice`]。
     pub fn revoke(&mut self, record: &Revocation, identity: &IdentityPublic) -> Result<()> {
-        self.bind_identity(identity)?;
+        self.check_identity(identity)?;
         record.verify(identity)?;
         self.check_sequence(record.sequence(), record.nonce())?;
         if !self.devices.contains_key(&record.device()) {
@@ -113,6 +114,7 @@ impl DeviceRegistry {
                 device: record.device(),
             });
         }
+        self.bind_identity(identity);
         self.commit_sequence(record.sequence(), record.nonce());
         if let Some(entry) = self.devices.get_mut(&record.device()) {
             entry.status = DeviceStatus::Revoked;
@@ -120,14 +122,18 @@ impl DeviceRegistry {
         Ok(())
     }
 
-    fn bind_identity(&mut self, identity: &IdentityPublic) -> Result<()> {
+    /// 只检查、不改状态：被拒的记录不能把身份绑死。
+    fn check_identity(&self, identity: &IdentityPublic) -> Result<()> {
         match self.identity {
             Some(bound) if bound != identity.id() => Err(CryptoError::WrongIdentity),
-            Some(_) => Ok(()),
-            None => {
-                self.identity = Some(identity.id());
-                Ok(())
-            }
+            _ => Ok(()),
+        }
+    }
+
+    /// 记录通过全部校验后才绑定身份；登记簿只认第一份被接受的记录。
+    fn bind_identity(&mut self, identity: &IdentityPublic) {
+        if self.identity.is_none() {
+            self.identity = Some(identity.id());
         }
     }
 

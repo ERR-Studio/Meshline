@@ -193,6 +193,29 @@ pub(crate) fn decode_inner(plaintext: &[u8], recipient: IdentityId) -> Result<In
     })
 }
 
+/// 按正文长度选档位：由长度唯一决定，与本次随机偏移无关。
+///
+/// 容量按最坏情况（64 B 前置填充）预留，所以同长度正文无论偏移取多少都落在同一档，
+/// 外层长度因此只是长度的函数。
+///
+/// # Errors
+///
+/// 正文超过最大档位容量时返回错误；超大内容走文件存储路径（ADR-0009 第 8 档）。
+pub fn bucket_for_payload(payload_len: usize) -> Result<(usize, usize)> {
+    for class in 0..bucket::BUCKETS.len() {
+        let capacity = payload_capacity(class)
+            .ok_or_else(|| CryptoError::malformed("unknown bucket class"))?;
+        if payload_len <= capacity {
+            let total = bucket::bucket_size(class)
+                .ok_or_else(|| CryptoError::malformed("unknown bucket class"))?;
+            return Ok((class, total));
+        }
+    }
+    Err(CryptoError::malformed(
+        "payload exceeds the largest burst bucket; spill to file storage",
+    ))
+}
+
 /// 计算某个档位下正文能用的最大长度。
 #[must_use]
 pub fn payload_capacity(bucket_class: usize) -> Option<usize> {

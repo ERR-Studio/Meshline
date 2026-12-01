@@ -20,8 +20,12 @@ fn a_group_keeps_working_after_a_member_restarts() {
 
     let card_b = b.contact_card().expect("b's contact card");
     let card_a = a.contact_card().expect("a's contact card");
-    let contact_b = a.add_contact(ExchangeMode::Qr, &card_b).expect("a learns b");
-    let _contact_a = b.add_contact(ExchangeMode::Qr, &card_a).expect("b learns a");
+    let contact_b = a
+        .add_contact(ExchangeMode::Qr, &card_b)
+        .expect("a learns b");
+    let _contact_a = b
+        .add_contact(ExchangeMode::Qr, &card_a)
+        .expect("b learns a");
 
     let group = a
         .create_group("海图小组", std::slice::from_ref(&contact_b.id))

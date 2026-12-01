@@ -44,3 +44,15 @@ pub fn receipts() -> Weight {
 pub fn epoch_close() -> Weight {
     weight(READ * 512 + WRITE * 512, 1_024)
 }
+
+/// Weight of paying one epoch's emission.
+///
+/// Per candidate entry the sweep reads, in eligibility, the revocation flag, the bond (twice, once
+/// through `bond_value`), the economy, the clock, the service registration and the absence list; in
+/// the capacity check, the bond again, the dataset and the settled relay bytes; and in the payout
+/// loop, the bond and the economy again — eleven reads. It runs over two bounded lists of 512 that can
+/// be disjoint, and pays every operator that qualifies, so the bound declares twelve reads for 1024
+/// candidates and 1024 transfers, one short of the worst case in reserve.
+pub fn emission() -> Weight {
+    weight(READ * 512 * 12 * 2 + WRITE * 512 + TRANSFER * 1_024, 4_096)
+}

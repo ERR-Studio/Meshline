@@ -261,7 +261,14 @@ impl<T: crate::Config> Pallet<T> {
         CurrentEpoch::<T>::put(now);
         // Re-seed from a block the provider did not author, so yesterday's sample set is worthless.
         ChallengeSeed::<T>::put(frame_system::Pallet::<T>::parent_hash());
-        crate::weights::epoch_close()
+        // Pay the closing epoch's reward by verified capacity (ADR-0003 §2), on its own counter so a
+        // quiet chain cannot skip a decay tier.
+        let index = crate::EmissionEpoch::<T>::get();
+        crate::EmissionEpoch::<T>::put(index.saturating_add(1));
+        // The curve runs on its own index; eligibility is judged in the challenge epoch the proofs
+        // and absences are recorded in.
+        let paid = Self::distribute_emission(index, now);
+        crate::weights::epoch_close().saturating_add(paid)
     }
 
     fn record_absence(provider: &T::AccountId, epoch: u32) {

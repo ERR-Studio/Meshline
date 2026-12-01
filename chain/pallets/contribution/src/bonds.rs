@@ -21,6 +21,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `slots` relay circuits.
     pub(crate) fn add_relay_bond(who: &T::AccountId, slots: u32) -> DispatchResult {
         ensure!(slots > 0, Error::<T>::BondTooSmall);
+        Self::mark_in_service(who);
         let amount = Self::economy().relay_bond(slots);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -38,6 +39,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `gib` GiB of storage capacity.
     pub(crate) fn add_storage_bond(who: &T::AccountId, gib: u32) -> DispatchResult {
         ensure!(gib > 0, Error::<T>::BondTooSmall);
+        Self::mark_in_service(who);
         let amount = Self::economy().storage_bond(gib);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -127,6 +129,10 @@ impl<T: crate::Config> Pallet<T> {
         let was_storage = bond.storage_gib > 0;
         Bonds::<T>::remove(who);
         UnbondAt::<T>::remove(who);
+        // Service ends with the bond: the reward clock restarts if the account comes back, so an
+        // unbonded gap can never be counted as thirty days in service.
+        crate::InServiceAt::<T>::remove(who);
+        crate::RewardProviders::<T>::mutate(|providers| providers.retain(|who_it| who_it != who));
         if was_storage {
             // The storage obligation ends with the bond, so the dataset commitment goes too:
             // otherwise an unbonded provider could keep proving and earning rent.
@@ -138,6 +144,31 @@ impl<T: crate::Config> Pallet<T> {
             amount,
         });
         Ok(())
+    }
+
+    /// Start the eligibility clock the first time an operator bonds, and put it on the reward list.
+    ///
+    /// Service is continuous: `withdraw` clears the clock, so an unbonded gap is not service.
+    fn mark_in_service(who: &T::AccountId) {
+        if !crate::InServiceAt::<T>::contains_key(who) {
+            crate::InServiceAt::<T>::insert(who, Self::now_secs());
+        }
+        // Best effort: the reward list is bounded, and a full list must never stop anyone from
+        // bonding storage or circuits. An account that misses the list simply earns nothing until a
+        // slot frees up, which is the safe direction for a payout list.
+        let mut listed = false;
+        crate::RewardProviders::<T>::mutate(|providers| {
+            if providers.contains(who) {
+                listed = true;
+                return;
+            }
+            listed = providers.try_push(who.clone()).is_ok();
+        });
+        if !listed {
+            // Nothing about bonding fails for this, but the account must know it is not on the payout
+            // list: rebonding retries, and a freed slot is what lets it in.
+            Self::deposit_event(Event::RewardListFull { who: who.clone() });
+        }
     }
 
     /// Take part of a bond as a penalty, sending it to the treasury account.
@@ -209,7 +240,7 @@ impl<T: crate::Config> Pallet<T> {
         <T::Currency as MutateHold<T::AccountId>>::hold(&Self::hold_reason(), who, amount)
     }
 
-    fn now_secs() -> u64 {
+    pub(crate) fn now_secs() -> u64 {
         T::Time::now() / 1_000
     }
 }

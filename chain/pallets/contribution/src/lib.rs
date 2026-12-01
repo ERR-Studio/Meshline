@@ -22,6 +22,7 @@ extern crate alloc;
 
 pub use pallet::*;
 pub mod bonds;
+pub mod emission;
 pub mod proof;
 pub mod receipts;
 pub mod types;
@@ -40,6 +41,8 @@ pub use types::{
 mod mock;
 #[cfg(test)]
 mod tests_bonds;
+#[cfg(test)]
+mod tests_emission;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
@@ -84,6 +87,12 @@ pub mod pallet {
 
         /// Account that receives slashed bonds (the foundation treasury).
         type TreasuryAccount: Get<Self::AccountId>;
+
+        /// The 700M contribution reward pool this pallet pays out of (ADR-0003 §2).
+        type RewardPool: Get<Self::AccountId>;
+
+        /// Where the block producers' 15% of each epoch's emission goes.
+        type ValidatorPool: Get<Self::AccountId>;
 
         /// Where the one-time activation fee quota is granted from (ADR-0002 §4 rule 4).
         type Quota: QuotaGranter<Self::AccountId>;
@@ -161,10 +170,25 @@ pub mod pallet {
     #[pallet::storage]
     pub type ReceiptClaims<T> = StorageMap<_, Blake2_128Concat, Hash, u128, ValueQuery>;
 
+    /// Ciphertext bytes a relay settled receipts for in one epoch.
+    ///
+    /// This is the only measure of relay work the chain has, and it is what the reward weights: a
+    /// single receipt buys nothing, because a share is earned by moving bytes.
+    #[pallet::storage]
+    pub type RelayBytes<T: Config> =
+        StorageMap<_, Twox64Concat, (u32, T::AccountId), u64, ValueQuery>;
+
     /// Number of batches a relay has submitted in an epoch, so roots are never overwritten.
     #[pallet::storage]
     pub type BatchCount<T: Config> =
         StorageMap<_, Twox64Concat, (u32, T::AccountId), u32, ValueQuery>;
+
+    /// Every bonded account that may earn the pool share, kept apart from the audited list on
+    /// purpose: a relay-only operator has storage nothing to prove, so it must never join the
+    /// absence sweep (C-INC-1, C-INC-3).
+    #[pallet::storage]
+    pub type RewardProviders<T: Config> =
+        StorageValue<_, BoundedVec<T::AccountId, ConstU32<MAX_PROVIDERS>>, ValueQuery>;
 
     /// Every bonded provider, so the epoch close can find who did not answer.
     #[pallet::storage]
@@ -188,6 +212,38 @@ pub mod pallet {
     /// Capacity revoked by the long penalty rung.
     #[pallet::storage]
     pub type Revoked<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, (), OptionQuery>;
+
+    /// The emission curve and its distribution rules (ADR-0003 §2).
+    #[pallet::storage]
+    pub type Emission<T> = StorageValue<_, meshline_chain_primitives::EmissionConfig, ValueQuery>;
+
+    /// Nano the pool has paid out of the emission curve so far.
+    #[pallet::storage]
+    pub type Emitted<T> = StorageValue<_, u128, ValueQuery>;
+
+    /// Reward that waited out `max_carry_epochs` and was returned to the pool (ADR-0003 §2).
+    ///
+    /// It is not lost and not paid to validators: payouts are capped by the pool balance, so the
+    /// later tiers' emission pays it out of the same account. The counter exists so the fold is
+    /// visible rather than implied.
+    #[pallet::storage]
+    pub type FoldedRemainder<T> = StorageValue<_, u128, ValueQuery>;
+
+    /// Operator reward the last epochs could not allocate: `(amount, first epoch it was left over)`.
+    ///
+    /// The age is what bounds the carry; re-stamping it every epoch would let old money live forever.
+    #[pallet::storage]
+    pub type EmissionCarry<T> = StorageValue<_, (u128, u32), ValueQuery>;
+
+    /// Emission epoch counter, kept apart from the challenge epoch so a gap in blocks cannot skip a
+    /// decay tier.
+    #[pallet::storage]
+    pub type EmissionEpoch<T> = StorageValue<_, u32, ValueQuery>;
+
+    /// When an operator first bonded, in seconds; eligibility counts `min_service_days` from here.
+    #[pallet::storage]
+    pub type InServiceAt<T: Config> =
+        StorageMap<_, Blake2_128Concat, T::AccountId, u64, OptionQuery>;
 
     /// The epoch the chain believes it is in; advanced by the epoch-close hook.
     #[pallet::storage]
@@ -266,6 +322,11 @@ pub mod pallet {
             provider: T::AccountId,
             /// The epoch missed.
             epoch: u32,
+        },
+        /// The reward list was full, so this account earns nothing until a slot frees up.
+        RewardListFull {
+            /// Who missed the list.
+            who: T::AccountId,
         },
         /// A provider was slashed.
         Slashed {

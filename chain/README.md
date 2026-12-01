@@ -77,9 +77,36 @@ unbond cooldown) and receives `activation_quota` (0.5 Coin) as a **quota**, not 
   stays inside the release curve rather than beside it. Funding the pool is an ordinary approved
   treasury spend.
 
-### Still owed: the reward-pool emission schedule
+### The reward-pool emission curve (ADR-0003 §2)
 
-ADR-0003 §2 specifies how the 700M contribution pool is paid out: a piecewise per-4-year integer decay,
-15% to block producers and 85% to capacity-weighted operators with a median clamp and a 2% per-operator
-ceiling, on ≥100 Coin / ≥30 day / ≥99% pass-rate eligibility. The pool is minted to its account at
-genesis and nothing emits it yet, so that curve is the next piece of work.
+`primitives::emission` holds the curve as an integer table: tier `i` pays `floor(pool * 0.5^i / 2922)`
+per epoch, 1461 epochs per tier, and the tail drains the remainder at the last tier's rate. The
+contribution pallet pays one epoch at epoch close, on its own counter, so a quiet chain cannot skip a
+tier. Each epoch: 15% to the validator slice, then the 85% operator pot weighted by
+`min(capacity_i, 4 * median)` with a 2% per-operator ceiling, and the unallocated remainder carried for
+at most four epochs before it folds into the next tier. Eligibility is the ADR's four gates — a bond of
+at least `min_bond` (100 Coin), `min_service_days` (30) in service, a `min_pass_bp` (99%) pass rate over
+`pass_lookback_epochs` (30), and no revocation. Every number is in `EmissionConfig`.
+
+The per-epoch income ceiling is the **smaller** of `operator_cap_bp` (2%) of the operator pot and
+`bond_yield_cap_bp` (50%) of the operator's own bond, so reward capture costs capital rather than
+traffic: to earn N Coin an epoch an operator must have roughly 2N locked, and the 14-day unbond cooldown
+keeps that capital from rotating. Raising the share pays operators faster and makes the pool farmable
+with a small bond; lowering it slows bootstrap and rewards only the deeply bonded.
+**已由 Captain 拍板 2026-12-01** (option 1: a capital-proportional ceiling rather than a higher
+`min_bond`), and reported to raiot for an ADR-0003 amendment rather than edited into the ADR here.
+
+Two seams, deliberately left open and named here so nobody assumes they are closed:
+
+1. **The validator slice lands in `ValidatorPool`, not on the block author.** The runtime has no
+   `pallet_authorship`, so there is no author to name; `sc-basic-authorship` in the node builds blocks
+   without creating one. When authorship lands, the payout target changes from that account to the
+   author and nothing else in the curve moves.
+2. **"At most three operator identities per staking address" is not modelled.** The chain has no
+   staking-address mapping to count identities against, so there is nothing to check. The rule becomes
+   enforceable when such a mapping exists; until then this is a known gap rather than a constraint.
+
+### Still owed: nothing further from this thread
+
+The activation quota and the emission curve were the two mechanisms ADR-0002 §4 rule 4 and ADR-0003 §2
+specify and the chain did not implement. Both are in.

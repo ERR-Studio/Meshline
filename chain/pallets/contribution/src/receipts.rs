@@ -53,6 +53,8 @@ impl<T: crate::Config> Pallet<T> {
         }
         let root = merkle_root(&leaves);
         let mut paid = 0u128;
+        let mut reward_bytes = 0u64;
+        let mut first_error: Option<sp_runtime::DispatchError> = None;
         for item in receipts.iter() {
             let leaf = verifier::relay_digest(item);
             let due = economy.relay_fee(item.bytes);
@@ -60,18 +62,43 @@ impl<T: crate::Config> Pallet<T> {
             ensure!(already < due, Error::<T>::ReceiptAlreadyUsed);
             // Only what this receipt is still owed: the cap may have withheld part of it before,
             // and paying the full fee again would take it out of another relay's budget.
-            let settled = <T::Ledger as EscrowSettlement<T::AccountId>>::settle_relay(
+            // A receipt claiming more than its escrow funded is dropped on its own: aborting the
+            // loop would hand any payer a way to poison honest receipts for its own envelopes.
+            if <T::Ledger as EscrowSettlement<T::AccountId>>::funded_bytes(&item.envelope)
+                .is_some_and(|funded| item.bytes > funded)
+            {
+                continue;
+            }
+            // Any settlement failure is that receipt's problem — a refunded, spent or self-paid
+            // escrow — and must not cost the relay the rest of its honest receipts. If nothing at all
+            // settled the batch still reports the first failure instead of pretending it worked.
+            let settled = match <T::Ledger as EscrowSettlement<T::AccountId>>::settle_relay(
                 &item.envelope,
                 relay,
                 &item.recipient_key,
                 item.bytes,
                 due - already,
                 epoch,
-            )?;
+            ) {
+                Ok(settled) => settled,
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                    continue;
+                }
+            };
             let claimed = already.saturating_add(settled.paid).min(due);
             ReceiptClaims::<T>::insert(leaf, claimed);
             if claimed >= due {
                 UsedReceipts::<T>::insert(leaf, ());
+            }
+            // Reward weight follows the share of the fee actually paid. The sum over later payments
+            // is already bounded by the receipt's own bytes, because a settlement can never pay past
+            // its fee, so a remainder top-up correctly credits its own share.
+            if settled.paid > 0 {
+                let credited =
+                    u64::try_from(u128::from(item.bytes).saturating_mul(settled.paid) / due.max(1))
+                        .unwrap_or(item.bytes);
+                reward_bytes = reward_bytes.saturating_add(credited);
             }
             paid = paid.saturating_add(settled.paid);
             if settled.withheld > 0 {
@@ -82,6 +109,14 @@ impl<T: crate::Config> Pallet<T> {
                 });
             }
         }
+        if let Some(error) = first_error {
+            if paid == 0 {
+                return Err(error);
+            }
+        }
+        crate::RelayBytes::<T>::mutate((epoch, relay.clone()), |settled| {
+            *settled = settled.saturating_add(reward_bytes);
+        });
         let batch = BatchCount::<T>::get((epoch, relay.clone()));
         BatchCount::<T>::insert((epoch, relay.clone()), batch.saturating_add(1));
         ReceiptBatches::<T>::insert(

@@ -7,7 +7,7 @@ use frame_support::{
     assert_noop, assert_ok,
     traits::fungible::{Inspect, Mutate},
 };
-use meshline_chain_primitives::{hash::opaque_hash, NANO_PER_COIN};
+use meshline_chain_primitives::{hash::opaque_hash, EconomyConfig, NANO_PER_COIN};
 
 use crate::{mock::*, Economy, Error, Pallet, QuotaRedeemed, Quotas};
 
@@ -222,5 +222,35 @@ fn the_pool_budget_caps_a_redemption() {
         );
         assert_eq!(QuotaRedeemed::<Test>::get(), fee / 2);
         HEADROOM.with(|headroom| headroom.set(u128::MAX));
+    });
+}
+
+#[test]
+fn a_receipt_cannot_claim_more_bytes_than_the_envelope_funded() {
+    use crate::settlement::EscrowSettlement;
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        let mut economy = EconomyConfig::ratified();
+        economy.single_source_share_bp = 10_000;
+        crate::Economy::<Test>::put(economy);
+        assert_ok!(Pallet::<Test>::charge_message(
+            &1,
+            envelope(30),
+            commitment(),
+            1_024,
+            2,
+            0
+        ));
+        // Claiming far more ciphertext than the payer funded is how reward weight would be farmed.
+        assert_noop!(
+            <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+                &envelope(30),
+                &2,
+                &[4u8; 32],
+                1_000_000,
+                u128::MAX,
+                Pallet::<Test>::epoch(),
+            ),
+            Error::<Test>::BytesExceedEnvelope
+        );
     });
 }

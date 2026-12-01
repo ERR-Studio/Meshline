@@ -29,6 +29,10 @@ parameter_types! {
     pub Treasury: AccountId = 7_777;
     /// The treasury's quota pool: funded in the tests that spend an activation quota.
     pub QuotaPool: AccountId = 7_778;
+    /// The 700M contribution reward pool the emission curve pays out of.
+    pub RewardPool: AccountId = 7_779;
+    /// Where the block producers' 15% slice lands until authorship is wired up.
+    pub ValidatorPool: AccountId = 7_780;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
@@ -71,6 +75,8 @@ impl crate::Config for Test {
     type Ledger = Ledger;
     type TreasuryAccount = Treasury;
     type Quota = Ledger;
+    type RewardPool = RewardPool;
+    type ValidatorPool = ValidatorPool;
     type RuntimeHoldReason = RuntimeHoldReason;
 }
 

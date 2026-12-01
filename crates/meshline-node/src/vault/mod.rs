@@ -1,69 +1,18 @@
 //! 本端状态的落盘加密（vault）。
 //!
 //! 节点把消息历史、群记录、频道记录、联系人簿和身份密钥文件都写在 `data_dir` 下。这一层给它们
-//! 加一把锁：所有状态文件以 XChaCha20-Poly1305 封盘（ADR-0006 的算法套件），身份密钥文件也在
-//! 其中。密钥本身**不落盘**：它来自操作系统密钥库，或者由用户口令经 Argon2id 派生。
+//! 加一把锁：所有状态文件以 XChaCha20-Poly1305 封盘（ADR-0006 的算法套件），身份密钥文件也在其中。
+//! 密钥本身**不落盘**：它来自操作系统密钥库，或者由用户口令经 Argon2id 派生。
 //!
-//! # 威胁模型
+//! 威胁模型（防什么、不防什么、什么故意保持明文）、盘上格式、密钥来源与迁移行为，写在
+//! `crates/meshline-node/docs/at-rest-encryption.md`。
 //!
-//! **这一层防的是**：
+//! 三条硬规则写在类型里：
 //!
-//! - **离线磁盘窃取**：拿走整台笔记本、拆下硬盘、从备份磁带里翻出一份镜像。没有密钥库条目或口令，
-//!   拿到的是密文。
-//! - **被复制的 `data_dir`**：整目录拷到另一台机器，`vault.toml` 一起拷走也没用——密钥库条目不
-//!   跟着走，口令也只在人脑子里。这正是「一份 `tar` 就能带走全部聊天记录」的堵法。
-//! - **云盘/备份同步**：目录被同步到别人看得见的存储上，同步出去的是密文。
-//! - **误传到别处的状态文件**：每份密文的附加认证数据里带用途名，一把会话日志的密文换到另一个
-//!   文件槽位里打不开。
-//!
-//! **这一层防不了**：
-//!
-//! - **一台已经解锁、正在运行的机器**：设备密钥在进程内存里，能读这个进程内存的攻击者（root、
-//!   调试器、注入的库）拿得到明文，也拿得到钥匙。
-//! - **被攻陷的操作系统**：内核、密钥库守护进程、输入法都能看见明文或口令。
-//! - **被键盘记录的口令**：口令从键盘到进程的路径不在本层手里。同理，**屏幕上的明文**也不在本层
-//!   范围内。
-//! - **同用户的其它进程**：同一账号下的进程可以读密钥库条目、可以 `ptrace`（取决于系统设置）、
-//!   可以读 `/proc`。本层不是同机隔离机制。
-//! - **删不掉的时间线与体积**：文件大小、修改时间、文件个数仍然可见；本层不隐藏「有过多少会话」。
-//!
-//! **故意保持明文、以及为什么**：
-//!
-//! - `config.toml`：节点的角色、路径、端口。它不是通信内容，节点启动时要在解锁之前读到它，而且
-//!   运维要能直接看、直接改。
-//! - `vault.toml`：来源（密钥库/口令）、条目账号、Argon2id 参数与一段检查值。里面没有密钥也没有
-//!   口令；它必须在解锁**之前**就能读，否则连「该问口令还是该查密钥库」都不知道。
-//! - 创世公开构件、bootstrap 列表：本来就是公开材料。
-//! - 存储服务的分片：进入存储路径之前就已经是端到端密文（规格 §6），再套一层不增加保护，只会让
-//!   分片校验与重建变复杂。
-//! - 进程日志：只记路径、标识与错误，不记消息正文、密钥或口令。日志被复制的风险由「不记敏感内容」
-//!   承担，而不是由加密承担。
-//!
-//! # 盘上是什么
-//!
-//! ```text
-//! data_dir/
-//!   vault.toml              明文：密钥来源、Argon2id 参数、检查值
-//!   identity.key            密文：身份种子（TOML 封在密文里）
-//!   contacts.toml           密文：联系人簿（TOML 封在密文里）
-//!   history/<会话>.log      密文：文件头 + 一条记录一份密文
-//!   groups/<群>.group       密文：整份群状态
-//!   channels/<频道>.channel 密文：整份频道记录
-//! ```
-//!
-//! 追加式日志是**一条记录一份随机 nonce**，不是整份文件一个 nonce：整份封盘会让每条新消息都要
-//! 重写整份日志，把「追加然后 fsync」的耐久语义换成一整份重写。单文件状态（群、频道、联系人、
-//! 密钥）则是整份封盘、一个文件一个随机 nonce。
-//!
-//! # 密钥从哪来
-//!
-//! 1. 有操作系统密钥库时（Linux Secret Service、macOS Keychain、Windows Credential Manager），
-//!    设备密钥就在密钥库里，节点启动时直接取。用户看不到任何提示。
-//! 2. 没有密钥库时，回退到口令：Argon2id（19 MiB、t=2、p=1，盐与参数记在 `vault.toml`）派生
-//!    设备密钥，启动时在终端问一次。
-//! 3. 两条都没有（非交互环境、密钥库条目被删），节点**拒绝启动**并说明原因。不存在「悄悄用一份
-//!    固定的钥匙」「悄悄明文落盘」这两条路。
-//! 4. 配置 `keystore = "os"` 时只认密钥库：密钥库不可用就失败，不退回口令。
+//! - 状态文件只能经 [`Vault::publish`] / [`Vault::read`] 出入，调用方碰不到 nonce 与 AAD，也就无法
+//!   「忘了加密」。
+//! - 钥匙只能来自密钥库或口令（[`Vault::unlock`] 系列）。没有写死的默认钥匙，没有明文降级。
+//! - 错钥、篡改、元数据丢失是三条不同的错误：`WrongPassphrase`、`Tampered`、`MetadataMissing`。
 
 mod error;
 mod file;
@@ -73,6 +22,7 @@ mod metadata;
 mod migrate;
 mod passphrase;
 mod state_key;
+mod unlock;
 
 #[cfg(test)]
 mod tests;
@@ -100,7 +50,7 @@ impl Vault {
     /// 元数据损坏、密钥库条目缺失、口令不对、终端问不到口令时返回错误。
     pub fn unlock(dir: impl AsRef<Path>) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = metadata::open_or_provision(dir, false)?;
+        let key = unlock::open_or_provision(dir, false)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -111,7 +61,7 @@ impl Vault {
     /// 这台机器没有可用的密钥库、条目缺失，或元数据绑定的是口令时返回错误。
     pub fn unlock_keychain_only(dir: impl AsRef<Path>) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = metadata::open_or_provision(dir, true)?;
+        let key = unlock::open_or_provision(dir, true)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -125,7 +75,7 @@ impl Vault {
         passphrase: &str,
     ) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = metadata::provision_with_passphrase(dir, passphrase)?;
+        let key = unlock::provision_with_passphrase(dir, passphrase)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -139,7 +89,21 @@ impl Vault {
         passphrase: &str,
     ) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = metadata::with_passphrase(dir, passphrase)?;
+        let key = unlock::with_passphrase(dir, passphrase)?;
+        Ok(Self::with_key(dir, key))
+    }
+
+    /// 用给定的口令解锁；这个目录还没有状态库时就地把这一份建出来（升级上来的老配置走这条）。
+    ///
+    /// # Errors
+    ///
+    /// 口令不对、口令太短、有密文却没有元数据，或写不成元数据时返回错误。
+    pub fn unlock_or_provision_with_passphrase(
+        dir: impl AsRef<Path>,
+        passphrase: &str,
+    ) -> Result<Self, VaultError> {
+        let dir = dir.as_ref();
+        let key = unlock::unlock_or_provision_with_passphrase(dir, passphrase)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -182,6 +146,17 @@ impl Vault {
     /// 随机源不可用、目录建不起来、写不进去或 fsync/rename 失败时返回错误。
     pub fn publish(&self, path: &Path, plaintext: &[u8]) -> Result<(), VaultError> {
         file::publish(&self.key, path, plaintext)
+    }
+
+    /// 封盘并**新建**一份状态文件：目标已存在就失败，绝不覆盖。
+    ///
+    /// 身份密钥文件走这条：两个并发的 `init-keystore` 不能各自写出一份身份、再让后一个悄悄盖掉前一个。
+    ///
+    /// # Errors
+    ///
+    /// 目标已存在、随机源不可用或写不进去时返回错误。
+    pub fn publish_new(&self, path: &Path, plaintext: &[u8]) -> Result<(), VaultError> {
+        file::publish_new(&self.key, path, plaintext)
     }
 }
 

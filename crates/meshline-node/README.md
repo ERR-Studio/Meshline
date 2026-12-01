@@ -33,7 +33,8 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
   设备密钥来自 OS 密钥库（Linux Secret Service / macOS Keychain / Windows Credential Manager），没有
   密钥库时由用户口令经 Argon2id 派生；两条都没有就拒绝启动，不会明文落盘、也不会用一份写死的钥匙。
   旧版本的明文状态在升级后第一次启动时逐份封盘（临时名 → fsync → rename），失败即停且原文件保持可读。
-  威胁模型（防什么、不防什么、什么故意保持明文）写在 `vault` 模块的文档注释里。
+  威胁模型（防什么、不防什么、什么故意保持明文）、盘上格式与迁移行为写在
+  `docs/at-rest-encryption.md`。
 
 ## 已知欠账（接手的人先看这里）
 

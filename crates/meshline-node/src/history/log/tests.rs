@@ -91,3 +91,36 @@ fn a_plaintext_log_is_sealed_by_the_migration_and_reads_back_unchanged() {
     assert!(!migrate(&key, &path).expect("migrate again"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_state_plan_leaves_history_logs_to_this_modules_migration() {
+    // 升级的真实顺序：状态库的整份迁移先跑，历史日志随后由它自己的记录级迁移接住。
+    let dir = temp("plan");
+    let key = key();
+    let root = dir.join("history");
+    std::fs::create_dir_all(&root).expect("history dir");
+    let path = root.join("direct-11.log");
+    let mut plain = Vec::new();
+    for record in [record(1, b"one"), record(2, b"two")] {
+        let payload = record.encode().expect("encode");
+        plain.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        plain.extend_from_slice(&payload);
+    }
+    std::fs::write(&path, &plain).expect("write a plaintext log");
+    let plan = crate::vault::Plan {
+        keystore: dir.join("identity.key"),
+        contacts: None,
+        data_dir: dir.clone(),
+    };
+    crate::vault::migrate(&key, &plan).expect("the state plan");
+    assert!(
+        !crate::vault::is_sealed_bytes(&std::fs::read(&path).expect("read")),
+        "the whole-file migration must not touch a log: its layout is per record"
+    );
+
+    assert!(migrate(&key, &path).expect("the record migration"));
+    let (records, torn) = load(&key, &path).expect("the log reads back after both migrations");
+    assert_eq!(records, vec![record(1, b"one"), record(2, b"two")]);
+    assert_eq!(torn, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

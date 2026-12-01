@@ -46,7 +46,7 @@ pub use conversation::{
 };
 pub use error::MessageError;
 pub use group::{Group, GroupRecord, ManagementOp};
-pub use inbox::ReceivedMessage;
+pub use inbox::{ChannelKeyUpdate, ReceivedMessage};
 pub use port::{
     BlobError, BlobPort, DeviceBook, InMemoryBlobStore, InMemoryLedger, LedgerAnchor, LedgerError,
     LedgerPort, LedgerRecord, SealedBytes, TombstoneRecord,

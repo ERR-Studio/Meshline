@@ -16,8 +16,15 @@ use super::file;
 use super::format;
 use super::state_key::StateKey;
 
-/// 目录 → 里面要迁移的文件扩展名。
-pub(crate) const SEALED_DIRS: [(&str, &str); 3] = [
+/// 目录 → 里面由**这一层**整份封盘的文件扩展名。
+///
+/// `history/*.log` 刻意不在这里：日志是「一条记录一份密文」的追加式布局，整份封盘会让
+/// `history::log::load` 把 nonce 当成帧长来读。日志由它自己的迁移路径处理（`History::open` 里，
+/// 同一套封盘、同一条发布路径）。两层共用一个文件头，所以「封过没有」仍然一眼可判。
+pub(crate) const SEALED_DIRS: [(&str, &str); 2] = [("groups", "group"), ("channels", "channel")];
+
+/// 目录 → 里面可能已经有封过盘的文件（历史也在里面：它的布局由 `history` 负责）。
+pub(crate) const SCANNED_DIRS: [(&str, &str); 3] = [
     ("history", "log"),
     ("groups", "group"),
     ("channels", "channel"),
@@ -62,7 +69,7 @@ pub(crate) fn has_sealed(dir: &Path) -> Result<bool, VaultError> {
             return Ok(true);
         }
     }
-    for (subdir, extension) in SEALED_DIRS {
+    for (subdir, extension) in SCANNED_DIRS {
         for path in files_in(&dir.join(subdir), extension)? {
             if format::is_sealed(&head(&path)?) {
                 return Ok(true);

@@ -24,10 +24,18 @@ pub(crate) fn truncate(path: &Path, len: usize) -> Result<(), NodeError> {
 }
 
 /// 目录项也要落盘，否则掉电之后文件在、目录里没有它。
+///
+/// Windows 上 `File::open` 打不开目录，那一步在那里直接跳过（与本 crate 其它落盘路径同一条欠账）。
+#[cfg(unix)]
 pub(crate) fn sync_dir(dir: &Path) -> Result<(), NodeError> {
     File::open(dir)
         .and_then(|handle| handle.sync_all())
         .map_err(|source| io_error("syncing a history directory", source))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn sync_dir(_dir: &Path) -> Result<(), NodeError> {
+    Ok(())
 }
 
 /// 一次有界重写的临时名序号（`sealed` 里的发布路径用）。

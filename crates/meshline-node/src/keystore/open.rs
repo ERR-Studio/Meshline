@@ -66,15 +66,6 @@ impl Keystore {
         issued_at_ms: u64,
     ) -> Result<Self, KeystoreError> {
         let display = path.display().to_string();
-        if fs::symlink_metadata(path).is_ok() {
-            return Err(KeystoreError::Io {
-                path: display.clone(),
-                source: std::io::Error::new(
-                    std::io::ErrorKind::AlreadyExists,
-                    "the keystore already exists; it will not be replaced",
-                ),
-            });
-        }
         let identity_seed = random_seed()?;
         let device_seed = random_seed()?;
         let node_seed = random_seed()?;
@@ -92,7 +83,8 @@ impl Keystore {
             path: display.clone(),
             reason: error.to_string(),
         })?;
-        vault.publish(path, text.as_bytes())?;
+        // `create_new` 由内核保证不覆盖：两个并发的初始化不能各写一份身份。
+        vault.publish_new(path, text.as_bytes())?;
         Self::from_text(path.to_path_buf(), &text)
     }
 

@@ -122,11 +122,7 @@ fn init_keystore(path: &std::path::Path) -> Result<(), String> {
         .clone()
         .unwrap_or_else(|| "primary".to_owned());
     // 设备密钥先就位：密钥文件本身要它才写得成密文。没有 OS 密钥库时这里会问一次口令。
-    let dir = config
-        .node
-        .vault_dir()
-        .ok_or_else(|| "the config names no state directory".to_owned())?;
-    let vault = meshline_node::vault::Vault::unlock(&dir).map_err(|error| error.to_string())?;
+    let vault = meshline_node::Node::unlock_vault(&config).map_err(|error| error.to_string())?;
     let keystore = meshline_node::keystore::Keystore::create(
         &vault,
         &key_path,

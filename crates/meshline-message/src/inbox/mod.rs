@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 use meshline_core::{DeviceId, MessageId};
 use meshline_crypto::{ChannelId, ChannelKey, GroupId, ReceivingChain, Session};
 
+mod channel_keys;
 mod received;
 
+pub use channel_keys::ChannelKeyUpdate;
 pub use received::ReceivedMessage;
 
 /// 一台对端设备的直聊会话：当前的一条，以及被它替换掉的那一条。
@@ -29,8 +31,7 @@ pub(crate) struct Inbox {
     received: BTreeMap<MessageId, ReceivedMessage>,
     sessions: BTreeMap<DeviceId, SessionSlots>,
     chains: BTreeMap<(GroupId, DeviceId), ReceivingChain>,
-    channels: BTreeMap<ChannelId, ChannelKey>,
-    channel_epochs: BTreeMap<ChannelId, u32>,
+    channel_keys: channel_keys::ChannelKeys,
 }
 
 impl Inbox {
@@ -82,21 +83,17 @@ impl Inbox {
         }
     }
 
-    /// 登记频道密钥。
+    /// 登记频道密钥，按纪元决定是否换掉本端持有的那一把。
     ///
-    /// 只忽略**更旧**的纪元，同纪元照装。
-    ///
-    /// 更低的纪元是「重发的旧信封后到」，装上去会让之后在新钥匙下封出来的消息全都解不开。同一个
-    /// 纪元则不能当重复丢掉：`Channel::create` 的纪元目前恒为 0，所有者用同一个名字重建频道时标识
-    /// 不变、纪元也不变，只有钥匙是新的——按纪元判等会把新的那把挡在门外，订阅者就再也读不到。
-    pub(crate) fn install_channel_key(&mut self, channel: ChannelId, key: ChannelKey, epoch: u32) {
-        if let Some(installed) = self.channel_epochs.get(&channel) {
-            if epoch < *installed {
-                return;
-            }
-        }
-        self.channels.insert(channel, key);
-        self.channel_epochs.insert(channel, epoch);
+    /// 频道重建会抬高纪元，所以这里重新按纪元排序：更高的纪元装上，更低的丢掉（重发的旧信封），
+    /// 同纪元只在材料相同时当重复丢掉。完整的规则见 [`channel_keys`]。
+    pub(crate) fn install_channel_key(
+        &mut self,
+        channel: ChannelId,
+        key: ChannelKey,
+        epoch: u32,
+    ) -> ChannelKeyUpdate {
+        self.channel_keys.install(channel, key, epoch)
     }
 
     /// 用这台设备的会话解开一条直聊正文：先当前的一条，再被它替换掉的那一条。
@@ -126,9 +123,7 @@ impl Inbox {
     }
 
     pub(crate) fn channel_key(&self, channel: &ChannelId) -> Option<(&ChannelKey, u32)> {
-        let key = self.channels.get(channel)?;
-        let epoch = *self.channel_epochs.get(channel)?;
-        Some((key, epoch))
+        self.channel_keys.get(channel)
     }
 
     /// 已完成受理的消息。
@@ -146,40 +141,5 @@ impl Inbox {
     /// 存一条已受理的消息。
     pub(crate) fn store(&mut self, message: ReceivedMessage) {
         self.received.insert(message.id(), message);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_older_channel_key_never_rolls_the_epoch_back() {
-        // 所有者重建频道时标识不变、纪元加一；重发的旧分发信封可能后到。让旧的覆盖新的，之后在
-        // 新钥匙下封出来的消息就全都解不开了。
-        let channel = ChannelId::from_bytes([7; 32]);
-        let mut inbox = Inbox::default();
-        let newer = ChannelKey::generate().expect("a key");
-        let older = ChannelKey::generate().expect("a key");
-        inbox.install_channel_key(channel, newer, 2);
-        inbox.install_channel_key(channel, older, 1);
-        assert_eq!(
-            inbox.channel_key(&channel).map(|(_, epoch)| epoch),
-            Some(2),
-            "a lower epoch is ignored"
-        );
-        // 同一个纪元照装：`Channel::create` 的纪元恒为 0，所有者重建频道时正是「同纪元、新钥匙」。
-        //
-        // 代价要说清楚：分发信封里没有钥匙的身份，订阅者也读不到别人的频道名，所以同一个纪元的
-        // 两个信封在收件人眼里无法区分。如果一份**被取代的旧**信封在更新的那份之后到达，旧钥匙会
-        // 盖掉新的，直到再有一份分发信封到来。真正的修法是让纪元真的前进——那要 `Channel::create`
-        // 在重建时抬高纪元并把它写进分发信封，属于 crypto 的决定，不在这里就地补。
-        //
-        // 这个行为目前没有测试：`ChannelKey` 不带 `PartialEq`、字节也不对外，判断「换没换」需要
-        // crypto 侧给一个可比较的口子，或者用行为验（解一条在新钥匙下封出来的频道消息）。所以在
-        // 这里只钉住「纪元不会倒退」。
-        let duplicate = ChannelKey::generate().expect("a key");
-        inbox.install_channel_key(channel, duplicate, 2);
-        assert_eq!(inbox.channel_key(&channel).map(|(_, epoch)| epoch), Some(2));
     }
 }

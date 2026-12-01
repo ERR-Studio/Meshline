@@ -5,18 +5,21 @@
 use std::collections::BTreeMap;
 
 use meshline_core::{IdentityId, MessageId, NodeId};
-use meshline_crypto::{Channel as PublisherChannel, ChannelGrant, ChannelId};
+use meshline_crypto::{Channel as PublisherChannel, ChannelId};
 use meshline_message::{ChannelOutlet, Conversation};
 
 use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::hex;
-use crate::node::channels::SubscribedChannel;
 use crate::node::{HeldChannel, Node, message_id, now_ms};
 use crate::wire::{MessagePort, NodeFrame};
 
 impl Node {
     /// 建一个频道，并把频道密钥的分发信封逐个发给订阅者。
+    ///
+    /// 标识由（所有者公钥，名字）派生，所以同名再建一次不是新建，而是**重建**同一个频道：纪元
+    /// 接着本端记录里的那一代往前推一格，钥匙重新生成。纪元随分发信封走线，订阅者据此分辨新
+    /// 一代的分发与重发的旧信封。
     ///
     /// 分发信封本身已经是封给订阅者设备的密文，因此它直接走通道。
     ///
@@ -29,7 +32,29 @@ impl Node {
         subscribers: Vec<IdentityId>,
     ) -> Result<ChannelId, NodeError> {
         let owner = self.keystore.identity();
-        let channel = PublisherChannel::create(owner.public(), name)?;
+        let id = ChannelId::derive(owner.public(), name);
+        // 分配一代钥匙与把这一代记进盘上**都在分发之前**：发给订阅者的那一代，即使没发全也算用掉了。
+        // 否则一次半路失败的重建会再用同一个纪元换一把新钥匙，而拿到上一把的订阅者会把重试的那把
+        // 当成「同纪元的另一把」拒绝掉，重订也救不回来——它换回来的还是那把被拒的钥匙。
+        //
+        // 记录锁覆盖分配：两个并发的同名建频道因此不会拿到同一代。记录里记的就是本端用过的最高
+        // 一代（每次分配都同时写记录，而且写在这里），所以只读记录就够，不必再去碰 `channels`。
+        let channel = {
+            let mut records = self.channel_records.lock().await;
+            let channel = match records.get(&id).map(|record| record.epoch) {
+                Some(epoch) => PublisherChannel::recreate(owner.public(), name, epoch)?,
+                None => PublisherChannel::create(owner.public(), name)?,
+            };
+            let record = crate::node::channel_store::ChannelRecord {
+                owner: owner.id(),
+                name: Some(name.to_owned()),
+                role: crate::node::channel_store::ChannelRole::Owner,
+                epoch: channel.epoch(),
+            };
+            crate::node::channel_store::save(&self.vault, &self.channels_dir, id, &record)?;
+            records.insert(id, record);
+            channel
+        };
         let conversation = Conversation::channel(owner.id(), subscribers.iter().copied());
         for subscriber in &subscribers {
             let contact = self.contact_or_err(*subscriber).await?;
@@ -46,23 +71,22 @@ impl Node {
             self.send_frame(contact.node, NodeFrame::Grant(grant.to_bytes()?))
                 .await?;
         }
-        let id = channel.id();
-        self.channels.lock().await.insert(
-            id,
-            HeldChannel {
-                channel,
-                conversation,
-                name: name.to_owned(),
-            },
-        );
-        // 记下「本端有这个频道」：重启之后钥匙没有了，但频道与它名下的历史还得在列表里。
-        let record = crate::node::channel_store::ChannelRecord {
-            owner: owner.id(),
-            name: Some(name.to_owned()),
-            role: crate::node::channel_store::ChannelRole::Owner,
-        };
-        crate::node::channel_store::save(&self.vault, &self.channels_dir, id, &record)?;
-        self.channel_records.lock().await.insert(id, record);
+        // 插进来的一代不能比手里的一代旧：两个同名的建频道可以并行（分配是串行的，插入不是），
+        // 先分配的那次可能后插入。让它盖掉新一代，本端就会在旧纪元上发布，而订阅者已经停在新一代。
+        let mut channels = self.channels.lock().await;
+        let stale = channels
+            .get(&id)
+            .is_some_and(|held| held.channel.epoch() > channel.epoch());
+        if !stale {
+            channels.insert(
+                id,
+                HeldChannel {
+                    channel,
+                    conversation,
+                    name: name.to_owned(),
+                },
+            );
+        }
         Ok(id)
     }
 
@@ -140,49 +164,5 @@ impl Node {
     #[must_use]
     pub async fn subscriptions(&self) -> Vec<ChannelId> {
         self.subscriptions.lock().await.keys().copied().collect()
-    }
-
-    /// 收下一份频道分发信封。发件人必须是这个频道的所有者。
-    pub(crate) async fn install_grant(&self, from: NodeId, bytes: &[u8]) -> Result<(), NodeError> {
-        let grant = ChannelGrant::from_bytes(bytes)?;
-        let owner = self
-            .contacts
-            .lock()
-            .await
-            .contacts()
-            .iter()
-            .find(|contact| contact.node == from)
-            .map(|contact| *contact.offer.identity())
-            .ok_or_else(|| NodeError::UnknownContact {
-                identity: from.to_string(),
-            })?;
-        // 分发信封因为传输层重发会到两次，但同一个频道也会**换钥匙**：所有者重新建一次频道时标识
-        // 不变、纪元前进，订阅者要跟上新的那把。所以这里不跳过，交给消息层按纪元取新的。
-        let mut service = self.message.lock().await;
-        service.install_channel_grant(&owner, &grant)?;
-        drop(service);
-        let record = crate::node::channel_store::ChannelRecord {
-            owner: owner.id(),
-            name: None,
-            role: crate::node::channel_store::ChannelRole::Subscriber,
-        };
-        crate::node::channel_store::save(
-            &self.vault,
-            &self.channels_dir,
-            grant.channel(),
-            &record,
-        )?;
-        self.channel_records
-            .lock()
-            .await
-            .insert(grant.channel(), record);
-        self.subscriptions.lock().await.insert(
-            grant.channel(),
-            SubscribedChannel {
-                owner: owner.id(),
-                name: None,
-            },
-        );
-        Ok(())
     }
 }

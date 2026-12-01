@@ -38,7 +38,7 @@ impl NodeHost {
         let vault = match passphrase {
             Some(text) => {
                 let dir = self.profile()?.vault_dir()?;
-                Vault::unlock_with_passphrase(&dir, &text)
+                Vault::unlock_or_provision_with_passphrase(&dir, &text)
                     .map_err(|error| super::super::error::vault_failure("unlock", &error))?
             }
             // 没有口令：交给节点自己的解锁路径，身份文件缺失这类更根本的原因先报出来。

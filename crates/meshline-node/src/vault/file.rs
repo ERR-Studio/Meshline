@@ -39,6 +39,32 @@ pub(super) fn publish(key: &StateKey, path: &Path, plaintext: &[u8]) -> Result<(
     publish_raw(path, &sealed)
 }
 
+/// 封盘并新建一份状态文件：目标已存在就失败。`create_new` 由内核保证「谁先到谁赢」。
+pub(super) fn publish_new(key: &StateKey, path: &Path, plaintext: &[u8]) -> Result<(), VaultError> {
+    let purpose = super::purpose_of(path)?;
+    let sealed = key.seal_file(&purpose, plaintext)?;
+    let dir = parent_of(path);
+    std::fs::create_dir_all(&dir).map_err(|source| VaultError::Io {
+        what: "creating a state directory",
+        source,
+    })?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    set_private(&mut options);
+    let mut handle = options.open(path).map_err(|source| VaultError::Io {
+        what: "creating a new sealed state file",
+        source,
+    })?;
+    handle
+        .write_all(&sealed)
+        .and_then(|()| handle.sync_all())
+        .map_err(|source| VaultError::Io {
+            what: "writing a new sealed state file",
+            source,
+        })?;
+    sync_dir(&dir)
+}
+
 /// 原子发布一段字节（已经是要写的内容）。`vault.toml` 用它，因为那份文件本身不加密。
 pub(super) fn publish_raw(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
     let dir = parent_of(path);
@@ -70,6 +96,11 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
+/// 目录项也要落盘，否则掉电之后文件在、目录里没有它。
+///
+/// Windows 上 `File::open` 打不开目录（要 `FILE_FLAG_BACKUP_SEMANTICS`），所以那一步在那里直接跳过，
+/// 与本 crate 其它落盘路径的欠账一致：Windows 的「目录项耐久」还没有实现。
+#[cfg(unix)]
 fn sync_dir(dir: &Path) -> Result<(), VaultError> {
     std::fs::File::open(dir)
         .and_then(|handle| handle.sync_all())
@@ -77,6 +108,11 @@ fn sync_dir(dir: &Path) -> Result<(), VaultError> {
             what: "syncing a state directory",
             source,
         })
+}
+
+#[cfg(not(unix))]
+fn sync_dir(_dir: &Path) -> Result<(), VaultError> {
+    Ok(())
 }
 
 fn parent_of(path: &Path) -> PathBuf {

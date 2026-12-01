@@ -7,7 +7,22 @@ use std::path::Path;
 
 use crate::config::{Keystore, NodeConfig};
 use crate::error::NodeError;
+use crate::node::Node;
 use crate::vault::{Plan, Vault, migrate};
+
+impl Node {
+    /// 按配置解锁本端状态库。
+    ///
+    /// 外壳先解锁、再把 [`Vault`] 交给 [`Node::start_with_vault`]：口令由界面问来，节点自己不弹终端
+    /// 提示。身份文件缺失、密钥库不可用、状态库锁着都在这一步分出胜负。
+    ///
+    /// # Errors
+    ///
+    /// 配置里没有状态目录、身份文件不存在、没有可用的密钥库且问不到口令时返回错误。
+    pub fn unlock_vault(config: &NodeConfig) -> Result<Vault, NodeError> {
+        open(config)
+    }
+}
 
 /// 按配置决定设备密钥从哪来：`keystore = "os"` 只认 OS 密钥库，`file` 允许回退到口令。
 ///

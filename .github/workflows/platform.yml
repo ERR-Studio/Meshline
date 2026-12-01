@@ -1,99 +1,46 @@
 name: platform
 
-# 规格声称三端（移动端、Linux、Windows）。Linux 由 ci.yml 与 client.yml 覆盖，这份工作流把
-# Windows 与 macOS 变成实际编译过的目标：根工作区的 clippy 与测试，以及 Tauri 外壳的 release 构建。
+# Windows 与 macOS 的验证，**只在人明确要求时跑**。
 #
-# 不重复 Linux 那几道门禁里与平台无关的部分：fmt 与 deny 一次就够，链（chain/）是独立工作区且
-# 依赖 libclang、rocksdb 与 wasm 目标，不在这份工作流的范围内。
+# 规格声称三端（移动端、Linux、Windows），但 GitHub 的 hosted runner 按分钟计费，macOS 是
+# Linux 的 10 倍、Windows 是 2 倍。把这两个平台挂在 pull_request 上等于让每个 PR 都付这份钱，
+# 所以它们改成手动触发：分支上要验证某一端时，在 Actions 里点一下，或者
+#
+#   gh workflow run platform --ref <branch> -f platform=windows
+#
+# 之后接自托管 runner 时不需要改 YAML：把仓库变量 `CI_RUNNER_WINDOWS` / `CI_RUNNER_MACOS`
+# 指向那台机器的标签即可（例如 `["self-hosted","windows","x64"]` 这种 JSON 标签集）。
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 要验证哪一端
+        required: true
+        type: choice
+        default: windows
+        options:
+          - windows
+          - macos
+          - all
 
 permissions:
   contents: read
 
 concurrency:
-  group: platform-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  CARGO_TERM_COLOR: always
-  # 这两个 runner 的盘比 ubuntu-24.04 紧：同一份 dev 目标的完整 debuginfo 在 Linux 上就要几十 GB，
-  # 在 Windows / macOS 上会把盘写满。这里没有任何东西要用调试器单步，失败信息来自测试断言，
-  # 所以调试符号与增量产物都关掉。
-  CARGO_PROFILE_DEV_DEBUG: 0
-  CARGO_INCREMENTAL: 0
+  group: platform-${{ github.ref }}-${{ inputs.platform }}
+  cancel-in-progress: false
 
 jobs:
-  native:
-    name: native (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # 冷缓存下这是两次完整的依赖图编译（根工作区的 libp2p 全家 + 外壳的 Tauri）、根工作区的测试、
-    # 外壳的测试与一次 release 构建。实测 cold 约 20 分钟；60 分钟留出余量，同时不让一个挂住的
-    # job 占住队列。
-    timeout-minutes: 60
-    strategy:
-      # 两个平台各自独立：windows 红了不该把 macOS 的结果藏起来，它们要分别报「这个平台哪里坏了」。
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
+  windows:
+    if: inputs.platform == 'windows' || inputs.platform == 'all'
+    uses: ./.github/workflows/platform-build.yml
+    with:
+      label: windows
+      runner: ${{ vars.CI_RUNNER_WINDOWS || 'windows-latest' }}
 
-      - uses: dtolnay/rust-toolchain@1.99.0
-        with:
-          components: clippy
-
-      - uses: Swatinem/rust-cache@v2
-
-      # clippy 既是一道门禁，也是这台平台的编译证明：`--all-targets` 会把只在 Windows / macOS
-      # 下编译的那些 #[cfg] 分支（权限、路径、掩码）真的过一遍。
-      - name: cargo clippy --workspace --all-targets -- -D warnings
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      # 平台无关的测试在这里跑。只有按构造就只能在 Unix 上成立的用例才会被 #[cfg] 挡掉，
-      # 每处都在测试自己的注释里说清楚 Windows / macOS 上少了哪一条验证。
-      - name: cargo test --workspace
-        run: cargo test --workspace
-
-      # 外壳是独立 workspace，根工作区的测试扫不到它，所以在两个平台上各跑一遍。注意这**不**证明
-      # `platform_paths()` 的 APPDATA / PROGRAMDATA 分支：那条路径读环境变量，而本 crate 禁止
-      # `unsafe`，测试没法设置环境变量去断言它。它在这里只是被编译、被走到。
-      - name: cargo test (app)
-        working-directory: app/src-tauri
-        run: cargo test
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.11.2
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: pnpm install (app)
-        run: pnpm --dir app install --frozen-lockfile
-
-      # 外壳是独立 workspace，这一步会连同它一起编译：`beforeBuildCommand` 先构建 ui/dist，
-      # 然后 cargo 在 release 配置下把 meshline-app 链到本平台的系统 webview（WebView2 / WKWebView）。
-      # `--no-bundle` 是有意的：deb / msi / dmg 的打包与签名不在本工作流范围内（app/README.md
-      # 的平台矩阵写了各自的欠账），这里要证明的是「能编译、能链接」，不是「能分发」。
-      - name: build the Tauri app (release, no bundle)
-        working-directory: app
-        run: pnpm tauri build --no-bundle
-
-      - name: record the shell binary size
-        shell: bash
-        run: |
-          binary=$(find app/src-tauri/target/release -maxdepth 1 -name 'meshline-app*' -type f | head -1)
-          # `wc -c` 而不是 `stat -c%s`：macOS 的 BSD stat 没有 `-c`，两种口径的写法会各坏一半。
-          bytes=$(wc -c <"$binary")
-          {
-            echo "### meshline-app (${{ matrix.os }})"
-            echo ""
-            echo "| artifact | bytes | MiB |"
-            echo "| --- | --- | --- |"
-            echo "| $(basename "$binary") | $bytes | $(awk -v v="$bytes" 'BEGIN {printf "%.2f", v/1048576}') |"
-          } >> "$GITHUB_STEP_SUMMARY"
-          cat "$GITHUB_STEP_SUMMARY"
+  macos:
+    if: inputs.platform == 'macos' || inputs.platform == 'all'
+    uses: ./.github/workflows/platform-build.yml
+    with:
+      label: macos
+      runner: ${{ vars.CI_RUNNER_MACOS || 'macos-latest' }}

@@ -16,9 +16,35 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # 一个 PR 到底碰没碰链，在这里判一次，而不是在每个 job 里各判一遍。
+  # 推 main 时一律为真：那是合并后的验收，不能因为路径判断漏掉一次。
+  scope:
+    name: scope (which jobs this change needs)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    outputs:
+      chain: ${{ steps.changed.outputs.chain }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: changed
+        name: did this change touch chain/**
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "chain=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(git merge-base HEAD "origin/${{ github.base_ref }}")
+          if git diff --quiet "$base" HEAD -- chain/ .github/workflows/ci.yml; then
+            echo "chain=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "chain=true" >> "$GITHUB_OUTPUT"
+          fi
+
   gates:
     name: gates (fmt, clippy, test, file size, deny)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +80,10 @@ jobs:
     # so the root job above stays fast: FRAME compiles ~400 crates and building the runtime's wasm
     # blob is the most expensive thing in this repository.
     name: chain (fmt, clippy, test, benchmarks)
-    runs-on: ubuntu-latest
+    needs: scope
+    # 一次冷编译 ~19 分钟、热编译 4 分钟，只有真的动了 chain/ 才值得跑。
+    if: needs.scope.outputs.chain == 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Carries fmt, clippy, the plain suites and the two runtime-benchmarks suites. A cold run of the
     # four compile steps took ~19 minutes before these two moved here; 60 minutes leaves headroom for
     # a cold cache without letting a hung job hold the queue.
@@ -123,7 +152,9 @@ jobs:
     # so an ordinary PR never pays for it, and it has hard timeouts (job and smoke script) so a
     # hung node fails the job instead of holding the queue.
     name: chain node (build, weights compile, smoke)
-    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.chain == 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # One cold feature graph is left in this job — clippy, then the node build that the smoke needs —
     # because the benchmark suites moved to the `chain` job, which runs beside this one. 45 minutes
     # covers a cold runner with room to spare; the smoke run itself is bounded separately.
@@ -150,64 +181,42 @@ jobs:
           sudo docker image prune --all --force || true
           df -h /
 
-      - id: changed
-        name: did this change touch chain/**
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base=$(git merge-base HEAD "origin/${{ github.base_ref }}")
-          if git diff --quiet "$base" HEAD -- chain/ .github/workflows/ci.yml; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-
       # rocksdb (through sc-client-db) builds with bindgen, which needs libclang; litep2p needs
       # protoc at build time.
       - name: install native build deps
-        if: steps.changed.outputs.run == 'true'
         run: sudo apt-get update && sudo apt-get install -y libclang-dev protobuf-compiler
 
       - name: install pinned toolchain
-        if: steps.changed.outputs.run == 'true'
         uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy
           targets: wasm32v1-none
 
       - uses: Swatinem/rust-cache@v2
-        if: steps.changed.outputs.run == 'true'
         with:
           workspaces: chain -> target
           key: chain-node-${{ hashFiles('chain/Cargo.lock') }}
           cache-on-failure: true
 
       - name: cargo fmt --check
-        if: steps.changed.outputs.run == 'true'
         working-directory: chain
         run: cargo fmt --all --check
 
       - name: cargo clippy -p meshline-chain-node
-        if: steps.changed.outputs.run == 'true'
         working-directory: chain
         run: cargo clippy -p meshline-chain-node --all-targets -- -D warnings
 
       # Builds the runtime wasm blob too: the dev chain spec embeds it, so the node cannot run
       # without it.
       - name: build the node
-        if: steps.changed.outputs.run == 'true'
         working-directory: chain
         run: cargo build -p meshline-chain-node
 
       - name: cargo test -p meshline-chain-node
-        if: steps.changed.outputs.run == 'true'
         working-directory: chain
         run: cargo test -p meshline-chain-node
 
       - name: smoke run (bounded)
-        if: steps.changed.outputs.run == 'true'
         working-directory: chain
         env:
           MESHLINE_SMOKE_LOG: target/smoke-node.log
@@ -216,12 +225,11 @@ jobs:
       # The measurement tool is its own workspace (chain/bench/Cargo.toml explains why), so it needs
       # its own format check.
       - name: cargo fmt --check (bench)
-        if: steps.changed.outputs.run == 'true'
         working-directory: chain/bench
         run: cargo fmt --all --check
 
       - name: publish the node log of a red smoke run
-        if: failure() && steps.changed.outputs.run == 'true'
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-node-log

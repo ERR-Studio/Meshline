@@ -149,7 +149,13 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |
 
-Windows 与 macOS 的 job 证明的是**能编译、能链接、测试能过**，不是窗口起得来：CI 上没有显示器，也没有人点按钮。运行时该看的东西仍在上面的 webview 差异清单里，那一栏没有因为这些 job 变绿而缩短。
+Windows 与 macOS 的 job 是**手动触发**的（`gh workflow run platform --ref <branch> -f platform=windows`）：
+hosted runner 按分钟计费，macOS 是 Linux 的 10 倍、Windows 是 2 倍，挂在每个 PR 上等于让每个 PR 都付
+这份钱。要验证某一端时点一次，或者把仓库变量 `CI_RUNNER_WINDOWS` / `CI_RUNNER_MACOS` 指向自托管
+runner，YAML 不用改。
+
+它们证明的是**能编译、能链接、测试能过**，不是窗口起得来：runner 上没有显示器，也没有人点按钮。运行时
+该看的东西仍在上面的 webview 差异清单里，那一栏没有因为这些 job 变绿而缩短。
 
 `chain/` 是独立工作区（见 `chain/VERSIONS.md`），这两台 runner 都不编译它。链节点今天只在 Linux 上编译过。
 

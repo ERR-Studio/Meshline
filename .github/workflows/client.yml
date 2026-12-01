@@ -24,7 +24,7 @@ concurrency:
 jobs:
   ui:
     name: ui (typecheck, test, build)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: ui
@@ -85,7 +85,8 @@ jobs:
 
   app:
     name: app (tauri linux build)
-    runs-on: ubuntu-24.04
+    # 24.04 是有意的：Linux 的 Tauri 构建要 webkit2gtk 4.1，22.04 上没有。这个默认值别改。
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
 

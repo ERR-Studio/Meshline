@@ -175,7 +175,10 @@ impl ShardStore for FileShardStore {
     }
 
     fn survives_restart(&self) -> bool {
-        true
+        // Unix 的发布路径以 `fsync 目录` 收尾，目录项确实落了盘；Windows 上没有等价的受支持操作
+        // （`disk/layout.rs` 的 `sync_dir` 说明了原因），那边的「已落盘」不覆盖「目录里有这个名字」
+        // 这一半。这个答案是签给对端看的 durable 声明，所以按契约保守答假。
+        cfg!(unix)
     }
 
     fn held(&self, owner: &NodeId) -> Option<Held> {

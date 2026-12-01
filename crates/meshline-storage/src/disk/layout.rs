@@ -127,12 +127,13 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     {
-        // Windows 没有等价的「目录 fsync」：打开目录句柄要 FILE_FLAG_BACKUP_SEMANTICS，那要 unsafe
-        // 的 FFI（本仓库 forbid），FlushFileBuffers 对目录句柄也不承诺把目录项刷到盘上。
+        // Windows 上没有能把「目录里新增或改名的那一条」刷到盘上的受支持操作。目录句柄本身开得
+        // 出来（FILE_FLAG_BACKUP_SEMANTICS 加写权限，`custom_flags` 是安全方法），FlushFileBuffers
+        // 也会成功；但 MS-FSA 只在文件系统协议层说目录刷写把目录结构落到稳定存储，Win32 侧没有
+        // 对应保证，实测也不写那条新目录项。
         //
-        // 丢的是**断电**这一档：进程崩溃不受影响（rename 早已返回），但掉电之后刚刚发布的文件可能
-        // 不在目录里。这条路径上那些 fsync 的目的正是「回过已落盘就真的落盘」，所以这一点在
-        // Windows 上还欠着——与 `meshline-node` 的 `fs_sync` 是同一处欠账。
+        // 所以这里不假装做到了。`FileShardStore::survives_restart` 在非 Unix 上答假，节点就不会
+        // 替这台机器签 durable 声明——宁可少一句「已持久」，也不拿它去换一次丢数据。
         let _ = dir;
         Ok(())
     }

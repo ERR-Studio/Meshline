@@ -1,0 +1,92 @@
+name: platform build
+
+# 一台平台 runner 上的完整验证：根工作区的 clippy 与测试、外壳的测试、外壳的 release 构建。
+# 由 `platform.yml` 调用，不自己触发——macOS 与 Windows 的 hosted runner 按分钟计费且很贵
+# （macOS 10x、Windows 2x），所以只有人明确要求时才跑。
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: 出现在 job 名字里的平台名，例如 `windows`。
+        required: true
+        type: string
+      runner:
+        description: 实际用的 runner，由调用方从仓库变量里取，取不到就是这个 `os`。
+        required: true
+        type: string
+
+env:
+  CARGO_TERM_COLOR: always
+  # 这两个平台的盘比 ubuntu-24.04 紧：同一份 dev 目标的完整 debuginfo 在 Linux 上就要几十 GB，在
+  # Windows / macOS 上会把盘写满。这里没有东西要用调试器单步，失败信息来自测试断言，所以调试符号
+  # 与增量产物都关掉。
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: native (${{ inputs.label }})
+    runs-on: ${{ inputs.runner }}
+    # 冷缓存下这是两次完整的依赖图编译（根工作区的 libp2p 全家 + 外壳的 Tauri）、两遍测试、一次
+    # release 构建。实测 Windows 冷约 12 分钟、macOS 约 5 分钟；60 分钟留出余量，同时不让一个挂住的
+    # job 占住队列。
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # clippy 既是一道门禁，也是这台平台的编译证明：`--all-targets` 会把只在 Windows / macOS 下
+      # 编译的那些 #[cfg] 分支（权限、路径、掩码）真的过一遍。
+      - name: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # 平台无关的测试在这里跑。只有按构造就只能在 Unix 上成立的用例才会被 #[cfg] 挡掉，每处都在
+      # 测试自己的注释里说清楚 Windows / macOS 上少了哪一条验证。
+      - name: cargo test --workspace
+        run: cargo test --workspace
+
+      # 外壳是独立 workspace，根工作区的测试扫不到它，所以在这里各跑一遍。注意这**不**证明
+      # `platform_paths()` 的 APPDATA / PROGRAMDATA 分支：那条路径读环境变量，而本 crate 禁止
+      # `unsafe`，测试没法设置环境变量去断言它。它在这里只是被编译、被走到。
+      - name: cargo test (app)
+        working-directory: app/src-tauri
+        run: cargo test
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: pnpm install (app)
+        run: pnpm --dir app install --frozen-lockfile
+
+      # 外壳是独立 workspace，这一步会连同它一起编译：`beforeBuildCommand` 先构建 ui/dist，然后
+      # cargo 在 release 配置下把 meshline-app 链到本平台的系统 webview（WebView2 / WKWebView）。
+      # `--no-bundle` 是有意的：deb / msi / dmg 的打包与签名不在本工作流范围内（app/README.md 的
+      # 平台矩阵写了各自的欠账），这里要证明的是「能编译、能链接」，不是「能分发」。
+      - name: build the Tauri app (release, no bundle)
+        working-directory: app
+        run: pnpm tauri build --no-bundle
+
+      - name: record the shell binary size
+        shell: bash
+        run: |
+          binary=$(find app/src-tauri/target/release -maxdepth 1 -name 'meshline-app*' -type f | head -1)
+          # `wc -c` 而不是 `stat -c%s`：macOS 的 BSD stat 没有 `-c`，两种口径的写法会各坏一半。
+          bytes=$(wc -c <"$binary")
+          {
+            echo "### meshline-app (${{ inputs.label }})"
+            echo ""
+            echo "| artifact | bytes | MiB |"
+            echo "| --- | --- | --- |"
+            echo "| $(basename "$binary") | $bytes | $(awk -v v="$bytes" 'BEGIN {printf "%.2f", v/1048576}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"

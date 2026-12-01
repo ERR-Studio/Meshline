@@ -70,15 +70,14 @@ allow = [
     "MPL-2.0",
     # This is the **only** licence the `sc-*` client crates carry, not an alternative to one:
     # `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 all declare exactly
-    # `GPL-3.0-or-later WITH Classpath-exception-2.0` and nothing else. The `sp-*`, `frame-*` and
-    # `pallet-*` crates beside them are plain Apache-2.0. So this entry is what admits the node's
+    # `GPL-3.0-or-later WITH Classpath-exception-2.0` and nothing else, while the `sp-*`, `frame-*`
+    # and `pallet-*` crates beside them declare Apache-2.0. So this entry is what admits the node's
     # client half at all; removing it fails the gate rather than tidying an unused option.
     #
-    # The Classpath exception does not soften the outcome for Rust: it exists so Java can call a GPL
-    # library across a classpath boundary, and Rust links these crates statically into one binary.
-    # The node binary is therefore GPLv3. `chain/README.md` §Licensing records that, and whether a
-    # GPL binary may be distributed is the project owner's call (constraint B10), not something a
-    # comment or a dependency change settles.
+    # What that means for the node binary's distribution terms is a licence-review question, not
+    # something this file settles: see `chain/README.md` §Licensing and the B10 note in
+    # `docs/PROJECT-CONSTRAINTS.md`. cargo-deny enforces which expressions are permitted, not what
+    # the project's own licence is - and the repository currently declares no `license` at all.
     "GPL-3.0-or-later WITH Classpath-exception-2.0",
     # webpki-roots ships Mozilla's root certificate list, which is data under this licence: it covers
     # only the certificate bundle, no code in the node or runtime.

@@ -171,32 +171,30 @@ hand-counted — errors, writes and a balance transfer counted per access — un
 
 ## Licensing
 
-The chain workspace is not one licence, and the split runs through the middle of it.
+Two different questions live here, and neither one is settled by looking at a dependency.
 
-**Apache-2.0:** the runtime and the pallets. Every `sp-*`, `frame-*` and `pallet-*` crate in this
-graph declares exactly `Apache-2.0`, so `chain/runtime` and `chain/pallets/*` are Apache-2.0 works.
+**What the dependencies declare.** Verified in `cargo metadata` against this lockfile:
 
-**GPLv3:** the node. The client crates the node links declare only
-`GPL-3.0-or-later WITH Classpath-exception-2.0` — `sc-service` 0.64, `sc-network` 0.62 and
-`sc-consensus-grandpa` 0.47, plus the rest of the `sc-*` train on top of them. There is no Apache-2.0
-alternative in those manifests to pick. `chain/node` links them into one executable, so **the chain
-node binary is a GPLv3 work**.
+- The runtime's and the pallets' dependencies — the `sp-*`, `frame-*` and `pallet-*` crates this
+  graph pulls — declare `Apache-2.0`.
+- The node's client dependencies declare only `GPL-3.0-or-later WITH Classpath-exception-2.0`:
+  `sc-service` 0.64, `sc-network` 0.62, `sc-consensus-grandpa` 0.47 and the rest of the `sc-*` train
+  on top of them. Those manifests carry no Apache-2.0 alternative to choose instead, which is why
+  `chain/deny.toml` allows that expression.
 
-The Classpath exception does not change that. It exists so Java can call a GPL library across a
-classpath boundary, where the calling code is a separate work; Rust links these crates statically into
-a single binary, and there is no boundary for the exception to protect. Reading it as "GPL, but it
-does not reach us" is the mistake this section exists to prevent: whoever distributes the node binary
-distributes a GPLv3 work under GPLv3's terms.
+**What this repository declares about its own code: nothing.** There is no `LICENSE` file and no
+`license` field in any manifest, at the root or in `chain/`. So the terms of `chain/node`,
+`chain/runtime`, the pallets and everything else are undecided — and a dependency's licence does not
+decide them, because a crate published under Apache-2.0 may be used in a work distributed under other
+terms. Choosing and adding a `LICENSE` plus manifest `license` fields is the project owner's call.
 
-That is the project owner's decision to make, not something a dependency change or a comment settles,
-and it is recorded here so nobody has to re-derive it from `cargo metadata` a year from now. Until it
-is decided, `chain/node` stays in the tree and stays buildable. If the answer is that no GPL binary may
-be shipped, the change is packaging — the node stays as source and its binary is not distributed — not
-a different dependency set.
-
-`cargo deny` enforces the licence facts rather than the decision: `chain/deny.toml` allows this one GPL
-expression because the `sc-*` crates cannot be admitted any other way, and the comment there says the
-same thing.
+**What follows from the node linking the `sc-*` crates** is a licence-review question, and this file
+does not answer it. The Classpath exception's text grants permission "to link this library with
+independent modules to produce an executable, regardless of the license terms of these independent
+modules", and it names static as well as dynamic linking — so it is not a Java-only clause and it does
+bear on a Rust binary. It is also conditional, and which GPL obligations survive for the linked library
+is exactly what a reviewer has to read. `cargo deny` can hold the line on which licence expressions are
+permitted; it cannot decide distribution terms, and nothing here should be quoted as if it had.
 
 ## Deviations, and what is still owed
 

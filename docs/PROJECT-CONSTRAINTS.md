@@ -295,13 +295,19 @@
   `unwrap()` / `expect()`；确有必要的，注释必须写明哪条不变量让它安全。
 - **B10 依赖**：新增依赖须经 `cargo deny` 通过，并附一句加入理由。**密码学 crate 在加入前必须单独评审**
   （规格 §6、§9 第 5 项），不得因为「先跑起来」而引入未评审的密码库。
-  **链节点的许可证后果**：`chain/` 不是一个许可证。runtime 与 pallets 是 Apache-2.0（`sp-*`、
-  `frame-*`、`pallet-*` 只声明 Apache-2.0）；`chain/node` 链接的客户端 crate（`sc-service`、
-  `sc-network`、`sc-consensus-grandpa` 等 `sc-*`）只声明
-  `GPL-3.0-or-later WITH Classpath-exception-2.0`，没有 Apache-2.0 备选。Classpath 例外是为 Java
-  的 classpath 边界写的，**对 Rust 的静态链接不起作用**，因此**链节点二进制是 GPLv3 作品**，而
-  runtime 与 pallets 仍然只是 Apache-2.0。是否分发该二进制是项目所有者的打包决定，不是换依赖能
-  绕开的问题；详见 `chain/README.md` §Licensing 与 `chain/deny.toml` 的注释。
+  **链工作区的许可证事实**：`sc-*` 客户端 crate（`sc-service` 0.64、`sc-network` 0.62、
+  `sc-consensus-grandpa` 0.47 及其余 `sc-*`）**只声明**
+  `GPL-3.0-or-later WITH Classpath-exception-2.0`，清单里没有 Apache-2.0 备选，因此
+  `chain/deny.toml` 必须允许这个表达式；`sp-*`、`frame-*`、`pallet-*` 声明的是 `Apache-2.0`（依赖的
+  许可证事实，与自有代码的许可证无关）。
+  **本仓库目前没有为自己声明任何许可证**：根与 `chain/` 下都没有 `LICENSE` 文件，任何清单也没有
+  `license` 字段。因此自有代码（`chain/node`、runtime、pallets 以及 `crates/`）的条款尚未确定，而依赖
+  的许可证不能替它决定——Apache-2.0 的 crate 可以用于以别的条款发布的成品。补上 `LICENSE` 与清单的
+  `license` 字段属于项目所有者的决定。
+  至于节点链接 `sc-*` 之后的分发义务，那是**许可证评审问题**：Classpath 例外的原文允许「把本库与独立
+  模块链接成可执行文件，无论这些独立模块的许可证条款如何」，并明确包含静态链接，所以它不是只管 Java
+  的条款；但它是有条件的，保留下来的 GPL 义务需要评审逐条读。`cargo deny` 只能管住被允许的许可证
+  表达式，管不了分发条款。详见 `chain/README.md` §Licensing 与 `chain/deny.toml` 的注释。
 - **B11 不安全的代码**：工作区禁止 `unsafe`（`unsafe_code = forbid`）。确需时先改这条规则与本规则，并在
   PR 里说明理由。
 - **B12 生成物**：不提交 `target/` 等生成物；`Cargo.lock` 要提交（这是可执行产物的仓库）。

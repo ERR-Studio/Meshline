@@ -343,4 +343,9 @@ fn the_bucket_is_a_function_of_the_payload_length() {
         let sealed = seal(&pair, NOW, &vec![0x5a; capacity]);
         assert_eq!(sealed.len(), BUCKETS[0]);
     }
+    // 越过容量一个字节就必须换档；若档位跟着实际偏移走，这里会时而 1 KiB、时而 4 KiB。
+    for _ in 0..24 {
+        let sealed = seal(&pair, NOW, &vec![0x5a; capacity + 1]);
+        assert_eq!(sealed.len(), BUCKETS[1]);
+    }
 }

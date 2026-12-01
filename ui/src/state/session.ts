@@ -108,9 +108,23 @@ function withState(message: Message): Message {
   return { ...message, state };
 }
 
-function mergeById(snapshot: readonly Message[], pushed: readonly Message[]): Message[] {
-  const seen = new Set(snapshot.map((message) => message.id));
-  return [...snapshot, ...pushed.filter((message) => !seen.has(message.id))];
+/**
+ * 按编号去重，再按历史序号排序。
+ *
+ * 排序键只有一个：节点写进日志的序号。翻页取回的旧消息、推送到达的新消息、本端刚发出的消息都带
+ * 它，所以「谁先到列表里」不影响顺序——只按到达顺序拼接的话，先推到的一页会把列表打乱。
+ * 没有序号的（还没落盘的那一条）排在最后，也就是「最新」。
+ */
+function order(messages: readonly Message[]): Message[] {
+  const byId = new Map<string, Message>();
+  for (const message of messages) {
+    if (!byId.has(message.id)) {
+      byId.set(message.id, message);
+    }
+  }
+  const seqOf = (message: Message): number =>
+    message.seq === null ? Number.MAX_SAFE_INTEGER : message.seq;
+  return [...byId.values()].sort((left, right) => seqOf(left) - seqOf(right));
 }
 
 /** 装配唯一的 ClientApi。App 只会在 Tauri 外壳里挂载，未装配属于编程错误。 */
@@ -180,9 +194,9 @@ async function loadFirstPage(id: string, generation: number): Promise<void> {
     if (generation !== transcriptGeneration) {
       return;
     }
-    // 快照回来之前推过来的消息不能被这一行覆盖掉：合并、按编号去重，快照在前。
-    const snapshot = page.messages.filter((message) => message.conversationId === id).map(withState);
-    session.messages = mergeById(snapshot, session.messages.map(withState));
+    // 快照回来之前推过来的消息不能被这一行覆盖掉：合并、按编号去重、按序号排。
+    const snapshot = page.messages.filter((message) => message.conversationId === id);
+    session.messages = order([...snapshot, ...session.messages].map(withState));
     session.nextCursor = page.next;
   } catch (cause) {
     if (generation !== transcriptGeneration) {
@@ -205,25 +219,14 @@ export async function loadMore(): Promise<void> {
   const generation = transcriptGeneration;
   session.loadingMore = true;
   session.moreFailure = null;
-  // 请求在途时推到列表里的消息比这一页还晚：它们必须留在页后面，不能因为先到就排到前面去。
-  const settled = new Set(session.messages.map((message) => message.id));
   try {
     const page = await fetchPage(id, session.nextCursor);
     if (generation !== transcriptGeneration || session.selectedId !== id) {
       return;
     }
-    const next = page.messages
-      .filter((message) => message.conversationId === id && !settled.has(message.id))
-      .map(withState);
-    const fetched = new Set(next.map((message) => message.id));
-    const between = session.messages.filter(
-      (message) => !settled.has(message.id) && !fetched.has(message.id),
-    );
-    session.messages = [
-      ...session.messages.filter((message) => settled.has(message.id)),
-      ...next,
-      ...between,
-    ];
+    const next = page.messages.filter((message) => message.conversationId === id);
+    // 请求在途时推到列表里的消息比这一页还晚：按序号排，它们自然落到页后面。
+    session.messages = order([...session.messages, ...next].map(withState));
     session.nextCursor = page.next;
   } catch (cause) {
     session.moreFailure = failureOf('messages', cause);
@@ -272,7 +275,7 @@ export async function sendMessage(conversationId: string, body: string): Promise
       delete session.drafts[conversationId];
     }
     if (generation === transcriptGeneration && session.selectedId === conversationId) {
-      session.messages = mergeById(session.messages, [withState(message)]);
+      session.messages = order([...session.messages, message].map(withState));
     }
     return true;
   } catch (cause) {
@@ -302,7 +305,7 @@ export async function publishMessage(conversationId: string, body: string): Prom
       delete session.drafts[conversationId];
     }
     if (generation === transcriptGeneration && session.selectedId === conversationId) {
-      session.messages = mergeById(session.messages, [withState(message)]);
+      session.messages = order([...session.messages, message].map(withState));
     }
     return true;
   } catch (cause) {
@@ -420,8 +423,8 @@ export async function loadBalance(): Promise<void> {
  * 同一条消息重复推来（传输层重发）按编号去重，界面不会出现两份。
  */
 export function applyIncoming(message: Message): void {
-  if (session.selectedId === message.conversationId && !session.messages.some((existing) => existing.id === message.id)) {
-    session.messages = [...session.messages, message];
+  if (session.selectedId === message.conversationId) {
+    session.messages = order([...session.messages, message].map(withState));
   }
   const current = session.conversations.find((item) => item.id === message.conversationId);
   if (current !== undefined) {

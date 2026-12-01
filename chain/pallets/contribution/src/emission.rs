@@ -20,8 +20,8 @@ use frame_support::{
 use meshline_chain_primitives::{epoch_emission, EmissionConfig};
 
 use crate::{
-    types::Bond, BatchCount, Bonds, Datasets, Emission, EmissionCarry, Emitted, InServiceAt,
-    Pallet, Revoked, RewardProviders,
+    types::Bond, Bonds, Datasets, Emission, EmissionCarry, Emitted, InServiceAt, Pallet, Revoked,
+    RewardProviders,
 };
 
 /// One operator's verified capacity and who earned it.
@@ -31,32 +31,34 @@ struct Share<AccountId> {
 }
 
 impl<T: crate::Config> Pallet<T> {
-    /// Capacity the chain has verified for `who`, never more than the bond backs.
+    /// Capacity the chain has verified for `who` in `epoch`, never more than the bond backs.
     ///
-    /// Storage counts only the shards the provider actually anchored and committed — a 100 GiB bond
-    /// over a 4 KiB dataset is worth 4 KiB here. Relay slots count only while the operator has
-    /// settled receipt batches inside the lookback, which is the only on-chain evidence that it
-    /// carried circuits at all.
+    /// Storage counts **whole GiB** of the shards the provider actually anchored and committed, so a
+    /// 100 GiB bond over a 4 KiB dataset is worth nothing here. It floors rather than rounds up:
+    /// rounding up would hand every sub-GiB commitment a full GiB of weight.
+    ///
+    /// Relay capacity is the bytes the operator settled receipts for *in this epoch*, capped by what
+    /// its slots could carry. A single tiny receipt therefore buys a tiny share instead of the whole
+    /// slot weight, which is the difference between paying for traffic and paying for paperwork.
     fn verified_capacity(
         who: &T::AccountId,
         bond: &Bond,
         epoch: u32,
         cfg: &EmissionConfig,
     ) -> u128 {
-        let storage_verified = Datasets::<T>::get(who)
+        let committed = Datasets::<T>::get(who)
             .map(|dataset| {
-                let bytes = u64::from(dataset.shards)
+                u64::from(dataset.shards)
                     .saturating_mul(u64::from(dataset.chunks))
-                    .saturating_mul(4_096);
-                u32::try_from(bytes.div_ceil(1 << 30)).unwrap_or(u32::MAX)
+                    .saturating_mul(4_096)
             })
-            .unwrap_or(0)
-            .min(bond.storage_gib);
-        let from = epoch.saturating_sub(cfg.pass_lookback_epochs);
-        let relay_served = (from..=epoch).any(|each| BatchCount::<T>::get((each, who.clone())) > 0);
-        let relay_slots = if relay_served { bond.relay_slots } else { 0 };
-        u128::from(storage_verified) * u128::from(cfg.storage_gib_weight)
-            + u128::from(relay_slots) * u128::from(cfg.relay_slot_gib)
+            .unwrap_or(0);
+        let storage_gib = u32::try_from(committed / (1 << 30)).unwrap_or(u32::MAX);
+        let storage_gib = storage_gib.min(bond.storage_gib);
+        let relay_cap = u128::from(bond.relay_slots) * u128::from(cfg.relay_slot_gib);
+        let relay_gib =
+            u128::from(crate::RelayBytes::<T>::get((epoch, who.clone()))) / u128::from(1u64 << 30);
+        u128::from(storage_gib) * u128::from(cfg.storage_gib_weight) + relay_gib.min(relay_cap)
     }
 
     /// Whether `who` may share in this epoch's pot (ADR-0003 §2).
@@ -115,13 +117,11 @@ impl<T: crate::Config> Pallet<T> {
         let cfg = Emission::<T>::get();
         let emission = epoch_emission(&cfg, index);
         let (carried, carried_since) = EmissionCarry::<T>::get();
-        // A carry only lives for `max_carry_epochs` from the epoch that first failed to spend it;
-        // after that it stays in the pool and the later tiers pay it, as ADR-0003 §2 requires.
-        let live_carry = if index.saturating_sub(carried_since) < cfg.max_carry_epochs {
-            carried
-        } else {
-            0
-        };
+        // A carry is always payable: ADR-0003 §2 folds an unallocated remainder into a later epoch
+        // rather than destroying it. The epoch it first appeared in is kept only so a reader can see
+        // how long it has been waiting.
+        let live_carry = carried;
+        let _ = carried_since;
         if emission == 0 && live_carry == 0 {
             return crate::weights::emission();
         }

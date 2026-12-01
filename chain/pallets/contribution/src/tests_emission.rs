@@ -99,7 +99,8 @@ fn a_verified_relay_batch_is_capacity_without_storage() {
         // Ten bonded circuit slots and one settled batch: no dataset, no proof, still verified work.
         assert_ok!(crate::Pallet::<Test>::add_relay_bond(&1, 10));
         crate::InServiceAt::<Test>::insert(1, Pallet::<Test>::now_secs());
-        crate::BatchCount::<Test>::insert((1, 1), 1);
+        // One GiB actually forwarded: bytes settled, not a batch count.
+        crate::RelayBytes::<Test>::insert((1, 1), 1u64 << 30);
         advance(30 * 86_400);
         let before = balance_of(1);
         let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
@@ -150,24 +151,53 @@ fn carry_is_never_split_with_the_validators() {
 }
 
 #[test]
-fn a_carry_lapses_into_the_next_tier() {
+fn a_lapsed_carry_is_folded_into_the_next_pot_not_dropped() {
     new_test_ext(&[1]).execute_with(|| {
         pot(1_000_000 * COIN);
+        // Fund well above what the curve pays, so the assertion is about folding rather than about
+        // the pool balance capping the pot.
+        assert_ok!(<Balances as Mutate<u64>>::mint_into(
+            &RewardPool::get(),
+            4_000_000 * COIN
+        ));
         let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
-        let (first, _) = EmissionCarry::<Test>::get();
+        let (first, since_first) = EmissionCarry::<Test>::get();
         assert_eq!(first, 850_000 * COIN);
-        // Past `max_carry_epochs` the old tranche stops being payable, so the new carry is the fresh
-        // pot alone rather than the fresh pot plus the old one.
+        assert_eq!(since_first, 0);
+        // Well past `max_carry_epochs`: the tranche is still owed, so it joins the next pot rather
+        // than being stranded in the pool where the curve would never reach it.
         let cfg = Emission::<Test>::get();
-        let available = Pallet::<Test>::pool_balance();
-        let _ = crate::Pallet::<Test>::distribute_emission(cfg.max_carry_epochs, 2);
-        let (carried, since) = EmissionCarry::<Test>::get();
-        let fresh_pot = (850_000 * COIN).min(available - 150_000 * COIN);
-        assert_eq!(carried, fresh_pot, "the lapsed tranche is not added on top");
-        assert_eq!(
-            since, cfg.max_carry_epochs,
-            "a fresh tranche starts its own clock"
+        let old_epoch = cfg.max_carry_epochs * 3;
+        let _ = crate::Pallet::<Test>::distribute_emission(old_epoch, 2);
+        let (carried, _) = EmissionCarry::<Test>::get();
+        assert!(
+            carried > 850_000 * COIN,
+            "the old tranche is added to the fresh pot, not discarded"
         );
+    });
+}
+
+#[test]
+fn a_sub_gib_dataset_earns_no_storage_weight() {
+    new_test_ext(&[1]).execute_with(|| {
+        pot(1_000_000 * COIN);
+        // A 100 Coin bond can back 100 GiB, but a one-chunk dataset is 4 KiB and counts as nothing:
+        // rounding up would hand it a full GiB of weight for storing almost nothing.
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 100));
+        crate::Datasets::<Test>::insert(
+            1,
+            DatasetCommitment {
+                set_root: [1u8; 32],
+                shards: 1,
+                chunks: 1,
+                epoch: 1,
+            },
+        );
+        crate::InServiceAt::<Test>::insert(1, Pallet::<Test>::now_secs());
+        advance(30 * 86_400);
+        let before = balance_of(1);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        assert_eq!(balance_of(1), before);
     });
 }
 

@@ -82,6 +82,9 @@ impl<T: crate::Config> Pallet<T> {
                 });
             }
         }
+        crate::RelayBytes::<T>::mutate((epoch, relay.clone()), |settled| {
+            *settled = settled.saturating_add(bytes);
+        });
         let batch = BatchCount::<T>::get((epoch, relay.clone()));
         BatchCount::<T>::insert((epoch, relay.clone()), batch.saturating_add(1));
         ReceiptBatches::<T>::insert(

@@ -21,7 +21,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `slots` relay circuits.
     pub(crate) fn add_relay_bond(who: &T::AccountId, slots: u32) -> DispatchResult {
         ensure!(slots > 0, Error::<T>::BondTooSmall);
-        Self::mark_in_service(who)?;
+        Self::mark_in_service(who);
         let amount = Self::economy().relay_bond(slots);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -39,7 +39,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `gib` GiB of storage capacity.
     pub(crate) fn add_storage_bond(who: &T::AccountId, gib: u32) -> DispatchResult {
         ensure!(gib > 0, Error::<T>::BondTooSmall);
-        Self::mark_in_service(who)?;
+        Self::mark_in_service(who);
         let amount = Self::economy().storage_bond(gib);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -149,19 +149,18 @@ impl<T: crate::Config> Pallet<T> {
     /// Start the eligibility clock the first time an operator bonds, and put it on the reward list.
     ///
     /// Service is continuous: `withdraw` clears the clock, so an unbonded gap is not service.
-    fn mark_in_service(who: &T::AccountId) -> DispatchResult {
+    fn mark_in_service(who: &T::AccountId) {
         if !crate::InServiceAt::<T>::contains_key(who) {
             crate::InServiceAt::<T>::insert(who, Self::now_secs());
         }
-        crate::RewardProviders::<T>::try_mutate(|providers| {
-            if providers.contains(who) {
-                return Ok(());
+        // Best effort: the reward list is bounded, and a full list must never stop anyone from
+        // bonding storage or circuits. An account that misses the list simply earns nothing until a
+        // slot frees up, which is the safe direction for a payout list.
+        crate::RewardProviders::<T>::mutate(|providers| {
+            if !providers.contains(who) {
+                let _ = providers.try_push(who.clone());
             }
-            providers
-                .try_push(who.clone())
-                .map_err(|_| Error::<T>::TooManyProviders)
-        })
-        .map_err(Into::into)
+        });
     }
 
     /// Take part of a bond as a penalty, sending it to the treasury account.

@@ -170,6 +170,14 @@ pub mod pallet {
     #[pallet::storage]
     pub type ReceiptClaims<T> = StorageMap<_, Blake2_128Concat, Hash, u128, ValueQuery>;
 
+    /// Ciphertext bytes a relay settled receipts for in one epoch.
+    ///
+    /// This is the only measure of relay work the chain has, and it is what the reward weights: a
+    /// single receipt buys nothing, because a share is earned by moving bytes.
+    #[pallet::storage]
+    pub type RelayBytes<T: Config> =
+        StorageMap<_, Twox64Concat, (u32, T::AccountId), u64, ValueQuery>;
+
     /// Number of batches a relay has submitted in an epoch, so roots are never overwritten.
     #[pallet::storage]
     pub type BatchCount<T: Config> =

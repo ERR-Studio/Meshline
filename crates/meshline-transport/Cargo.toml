@@ -1,0 +1,18 @@
+[package]
+name = "meshline-transport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+async-trait.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+meshline-core = { path = "../meshline-core" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

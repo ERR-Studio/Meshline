@@ -1,0 +1,20 @@
+[package]
+name = "meshline-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+meshline-core = { path = "../meshline-core" }
+meshline-crypto = { path = "../meshline-crypto" }
+meshline-discovery = { path = "../meshline-discovery" }
+meshline-incentive = { path = "../meshline-incentive" }
+meshline-internet = { path = "../meshline-internet" }
+meshline-local-link = { path = "../meshline-local-link" }
+meshline-message = { path = "../meshline-message" }
+meshline-storage = { path = "../meshline-storage" }
+meshline-transport = { path = "../meshline-transport" }
+
+[lints]
+workspace = true

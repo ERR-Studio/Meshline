@@ -1,0 +1,18 @@
+[package]
+name = "meshline-message"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+meshline-core = { path = "../meshline-core" }
+meshline-incentive = { path = "../meshline-incentive" }
+meshline-transport = { path = "../meshline-transport" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

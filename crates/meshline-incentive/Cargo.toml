@@ -1,0 +1,13 @@
+[package]
+name = "meshline-incentive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+meshline-core = { path = "../meshline-core" }
+
+[lints]
+workspace = true

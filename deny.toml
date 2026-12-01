@@ -1,0 +1,36 @@
+# cargo-deny 配置：许可证、供应链与安全公告。
+#
+# crypto 相关的 crate 在加入之前必须单独评审（规格 §6 明确端到端加密是强制要求，
+# 具体算法见规格 §9 第 5 项）。评审前不得新增任何密码学依赖。
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "warn"
+
+[licenses]
+version = 2
+# 本仓库自身的 crate 尚未声明许可证（许可证选择由 raiot 决定），因此按私有 crate 忽略。
+private = { ignore = true }
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

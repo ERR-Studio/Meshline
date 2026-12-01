@@ -4,7 +4,7 @@
 //! 都拒绝，本端状态不变。别人的节点说什么不算数，只有群主的签名算数。
 
 use meshline_core::{IdentityId, NodeId};
-use meshline_crypto::{GroupId, SenderKeyDistribution};
+use meshline_crypto::GroupId;
 use meshline_message::{Group, GroupRecord};
 
 use std::collections::BTreeSet;
@@ -99,6 +99,7 @@ impl Node {
                             anchor,
                             records,
                             key: Some(key),
+                            epoch: 0,
                         },
                     );
                     (Some(id), members)
@@ -127,52 +128,16 @@ impl Node {
         } else {
             targets
         };
+        let mut first_error = None;
         for member in targets {
-            if member != self.identity() {
-                self.share_chain(id, member).await?;
+            if member == self.identity() {
+                continue;
+            }
+            // 一个成员够不着不该让后面的人收不到链：两个人都得能读这个群的消息。
+            if let Err(error) = self.share_chain(id, member).await {
+                first_error.get_or_insert(error);
             }
         }
-        Ok(())
-    }
-
-    /// 收下一份群发送链起点。
-    ///
-    /// 分发记录由发送设备签名，所以先按发送方联系人登记过的设备逐个验签，再装进消息服务。
-    /// 重复送达是常态（传输层会重发），过旧的那一份按「已经收过」处理，不算失败。
-    pub(crate) async fn install_group_key(
-        &self,
-        from: NodeId,
-        bytes: &[u8],
-    ) -> Result<(), NodeError> {
-        let distribution = SenderKeyDistribution::from_bytes(bytes)?;
-        let group = distribution.group();
-        let sender = self
-            .contacts
-            .lock()
-            .await
-            .identity_of_node(&from)
-            .ok_or_else(|| NodeError::UnknownContact {
-                identity: from.to_string(),
-            })?;
-        let devices: Vec<meshline_crypto::DeviceDescriptor> = self
-            .contacts
-            .lock()
-            .await
-            .get(&sender)
-            .map(|contact| contact.registry.authorized_descriptors().cloned().collect())
-            .unwrap_or_default();
-        let mut service = self.message.lock().await;
-        for device in devices {
-            match service.install_group_chain(&device, &distribution, group) {
-                Ok(()) => return Ok(()),
-                Err(meshline_message::MessageError::Crypto(
-                    meshline_crypto::CryptoError::StaleDistribution { .. },
-                )) => return Ok(()),
-                Err(_) => continue,
-            }
-        }
-        Err(NodeError::Malformed {
-            what: "a group chain is not signed by any device this contact has registered",
-        })
+        first_error.map_or(Ok(()), Err)
     }
 }

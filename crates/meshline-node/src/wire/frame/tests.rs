@@ -43,6 +43,7 @@ fn frame() -> impl Strategy<Value = NodeFrame> {
         body().prop_map(NodeFrame::GroupLog),
         body().prop_map(NodeFrame::GroupKey),
         body().prop_map(NodeFrame::Subscribe),
+        body().prop_map(NodeFrame::GroupKeyRequest),
     ]
 }
 
@@ -68,7 +69,7 @@ proptest! {
 
     /// 未知用途标识一律拒绝，不猜用途。
     #[test]
-    fn unknown_kinds_are_refused(kind in 11u8..=254, body in body()) {
+    fn unknown_kinds_are_refused(kind in 12u8..=254, body in body()) {
         let mut bytes = vec![kind];
         bytes.extend_from_slice(&body);
         prop_assert!(NodeFrame::decode(&bytes).is_err());

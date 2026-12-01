@@ -45,6 +45,10 @@ async fn a_group_message_needs_every_member_device_to_confirm() {
             group.id(),
         )
         .expect("carol installs the chain");
+    // 收件端按成员名单拒绝非成员：名单由装配层登记。
+    let members = [alice.id(), bob.id(), carol.id()];
+    bob.service.install_group_members(group.id(), members);
+    carol.service.install_group_members(group.id(), members);
 
     let publisher = group
         .conversation()

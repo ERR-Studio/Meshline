@@ -47,6 +47,9 @@ async fn one_revoked_member_device_does_not_stop_a_group_send() {
             group.id(),
         )
         .expect("bob installs the chain");
+    // 收件端按成员名单拒绝非成员：名单由装配层登记。
+    bob.service
+        .install_group_members(group.id(), [alice.id(), bob.id(), carol.id()]);
 
     let publisher = group
         .conversation()

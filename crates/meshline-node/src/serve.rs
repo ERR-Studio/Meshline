@@ -88,6 +88,7 @@ async fn dispatch(node: &Arc<Node>, inbound: Inbound) -> Result<(), NodeError> {
         NodeFrame::GroupLog(bytes) => node.install_group_log(from, &bytes).await,
         NodeFrame::GroupKey(bytes) => node.install_group_key(from, &bytes).await,
         NodeFrame::Subscribe(bytes) => node.install_subscribe_request(from, &bytes).await,
+        NodeFrame::GroupKeyRequest(bytes) => node.install_group_key_request(from, &bytes).await,
         NodeFrame::ShardReply(bytes) => {
             node.storage.accept_reply(from, &bytes);
             Ok(())

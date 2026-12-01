@@ -99,11 +99,13 @@ pub enum NodeError {
         /// 被问到的群标识。
         group: String,
     },
-    /// 这个群已经在本端了。「再建一次」不是新建，而是同一个群。
-    #[error("this node already holds group {group}")]
-    DuplicateGroup {
-        /// 被重复创建的群标识。
-        group: String,
+    /// 本端记得这个频道，但这次进程里没有它的钥匙（重启之后的常态）。
+    #[error(
+        "channel {channel} is known here but its key is not on disk; re-subscribe or re-create it"
+    )]
+    ChannelLocked {
+        /// 频道标识。
+        channel: String,
     },
     /// 本端没有这个身份的联系人记录。
     #[error("unknown contact {identity}")]

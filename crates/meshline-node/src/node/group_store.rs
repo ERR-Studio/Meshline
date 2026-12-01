@@ -45,6 +45,7 @@ pub fn save(root: &Path, held: &HeldGroup) -> Result<(), NodeError> {
     put_bytes(&mut out, held.anchor.as_bytes())?;
     out.extend_from_slice(&held.owner.to_bytes());
     out.extend_from_slice(&held.group.revision().to_be_bytes());
+    out.extend_from_slice(&held.epoch.to_be_bytes());
     out.extend_from_slice(&(held.records.len() as u32).to_be_bytes());
     for record in &held.records {
         put_bytes(&mut out, &record.to_bytes())?;
@@ -119,6 +120,11 @@ fn decode(path: &Path) -> Result<HeldGroup, NodeError> {
     let mut revision = [0_u8; 8];
     revision.copy_from_slice(reader.take(8)?);
     let revision = u64::from_be_bytes(revision);
+    // 链本身不落盘，纪元落盘：下一次启动要发一条**更大**纪元的新链。同号的链在成员那边是「旧的」，
+    // 会被静默丢掉——两次重启都发纪元 1，第二次起成员就再也读不到这个群的消息。
+    let mut epoch = [0_u8; 4];
+    epoch.copy_from_slice(reader.take(4)?);
+    let epoch = u32::from_be_bytes(epoch).saturating_add(1);
     let count = reader.u32()? as usize;
     if count > MAX_RECORDS || count.saturating_mul(4) > reader.remaining() {
         return Err(NodeError::Malformed {
@@ -141,7 +147,6 @@ fn decode(path: &Path) -> Result<HeldGroup, NodeError> {
         });
     }
     // 发送链不落盘：重启之后重新生成一条更高纪元的链，由 `share_chain` 分发给成员。
-    let epoch = 1;
     let key = meshline_crypto::SenderKey::generate(group.id(), epoch)?;
     Ok(HeldGroup {
         group,
@@ -149,6 +154,7 @@ fn decode(path: &Path) -> Result<HeldGroup, NodeError> {
         anchor,
         records,
         key: Some(key),
+        epoch,
     })
 }
 

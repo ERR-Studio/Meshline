@@ -88,7 +88,23 @@ impl Node {
         &self,
         mut service: tokio::sync::MutexGuard<'_, meshline_message::MessageService>,
     ) -> Result<(), NodeError> {
-        let outcome = service.receive(self.inbox.as_ref(), now_ms()).await?;
+        let outcome = match service.receive(self.inbox.as_ref(), now_ms()).await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                drop(service);
+                // 群消息读不了通常就是本端没有那个发送者的链：重启之后、或者对方换了链。要一次，
+                // 再把错误照旧报上去——这一步不改变「这条消息这次没读成」这件事。
+                if matches!(
+                    error,
+                    meshline_message::MessageError::NoSessionKey {
+                        kind: meshline_message::ConversationKind::Group
+                    }
+                ) {
+                    self.ask_group_keys().await;
+                }
+                return Err(error.into());
+            }
+        };
         // 重复报文只带回编号，正文还留在收件箱里。之前那次没能落盘的话（磁盘当时写不进去），
         // 这一次把正文取回来补记——否则那条消息会在「已经回过确认」之后凭空消失。
         let unpersisted = match &outcome {
@@ -127,11 +143,17 @@ impl Node {
             meshline_message::Received::Duplicate {
                 acknowledgement, ..
             } => {
-                // 上一次没落盘：这次补记，记上了才继续回确认的路径。
+                // 上一次没落盘：这次补记，记上了才继续回确认的路径。这一次还是写不进去，就不要
+                // 回确认——回了确认发送方就停止重发，而这条消息只活在内存里，一重启就没了。
                 if let Some(message) = &unpersisted {
-                    if self.record_inbound(message).is_ok() {
-                        self.announce(NodeEvent::Received(message.clone()));
+                    if let Err(error) = self.record_inbound(message) {
+                        self.log(
+                            crate::config::LogLevel::Error,
+                            &format!("kept a resent message unacknowledged: {error}"),
+                        );
+                        return Ok(());
                     }
+                    self.announce(NodeEvent::Received(message.clone()));
                 }
                 acknowledgement.as_ref()
             }

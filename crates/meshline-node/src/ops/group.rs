@@ -7,9 +7,10 @@
 //! 每签一条记录，群主就把它连同之前的整串记录广播给成员：记录很小，而「补齐状态」和「跟着走」
 //! 用的是同一条路径，成员落后多少条都能追上。
 
+mod key;
 mod message;
 mod state;
-mod wire;
+pub(super) mod wire;
 
 use meshline_core::IdentityId;
 use meshline_crypto::GroupId;
@@ -40,12 +41,17 @@ impl Node {
         let id = group.id();
         let key = meshline_crypto::SenderKey::generate(id, 0)?;
         let mut groups = self.groups.lock().await;
-        // 同名同群的标识是派生的，所以「再建一次」不是新建，而是同一个群：覆盖它会换掉版本号与
-        // 发送链，成员那边会拒绝后面的记录。已经在本端就拒绝，而不是悄悄把它重置成版本 1。
+        // 同名同群的标识是派生的，所以「再建一次」不是新建，而是同一个群。绝不覆盖它——那会换掉
+        // 版本号与发送链，成员那边会拒绝后面的记录。已经在本地就把它当成「补上这次要加的成员」，
+        // 这样广播中途失败（某个成员当时够不着）之后重试能接着走，而不是被 DuplicateGroup 挡住。
         if groups.contains_key(&id) {
-            return Err(NodeError::DuplicateGroup {
-                group: hex::encode(id.as_bytes()),
-            });
+            drop(groups);
+            for member in members {
+                if !self.is_group_member(id, member).await {
+                    self.add_group_member(id, member).await?;
+                }
+            }
+            return Ok(id);
         }
         groups.insert(
             id,
@@ -55,14 +61,28 @@ impl Node {
                 anchor: name.to_owned(),
                 records: Vec::new(),
                 key: Some(key),
+                epoch: 0,
             },
         );
         drop(groups);
         self.publish_group_state(id).await?;
+        let mut first_error = None;
         for member in members {
-            self.add_group_member(id, member).await?;
+            // 一个人够不着不该让后面的人进不来；错误照旧报上去。
+            if let Err(error) = self.add_group_member(id, member).await {
+                first_error.get_or_insert(error);
+            }
         }
-        Ok(id)
+        first_error.map_or(Ok(id), Err)
+    }
+
+    /// 本端认为这个群此刻有没有这个人。
+    pub(crate) async fn is_group_member(&self, id: GroupId, member: IdentityId) -> bool {
+        self.groups
+            .lock()
+            .await
+            .get(&id)
+            .is_some_and(|held| held.group.conversation().members().any(|m| *m == member))
     }
 
     /// 把一个人加进群。只有群主签得出这条记录。
@@ -144,41 +164,11 @@ impl Node {
             held.records.push(record);
             (held.group.revision(), removed)
         };
+        // 先落盘、先换门，再广播：记录已经在本端应用了，广播失败（某个成员够不着）不能让盘上与
+        // 成员门停在改动之前——那会让被移出的人继续通过本端的检查。
+        self.publish_group_state(id).await?;
         // 被移出的人也要收到这条记录：他得知道自己已经不在群里，否则会继续往群里发。
         self.broadcast_log(id, removed).await?;
-        self.publish_group_state(id).await?;
         Ok(revision)
-    }
-
-    /// 把整串记录发给每个成员（除本端），外加一条移出记录指向的那个人。
-    async fn broadcast_log(&self, id: GroupId, extra: Option<IdentityId>) -> Result<(), NodeError> {
-        let (frame, members) = {
-            let groups = self.groups.lock().await;
-            let held = groups.get(&id).ok_or_else(|| NodeError::UnknownGroup {
-                group: hex::encode(id.as_bytes()),
-            })?;
-            let frame = wire::encode_log(held)?;
-            let mut members: Vec<IdentityId> = held
-                .group
-                .conversation()
-                .members()
-                .copied()
-                .filter(|member| *member != self.identity())
-                .collect();
-            if let Some(member) = extra {
-                if member != self.identity() && !members.contains(&member) {
-                    members.push(member);
-                }
-            }
-            (frame, members)
-        };
-        for member in members {
-            // 成员不一定是联系人（例如自己被别人加进群，群主是联系人、其他成员不是）：
-            // 没有联系人记录就没有端点，跳过而不是让整次广播失败。
-            if let Ok(contact) = self.contact_or_err(member).await {
-                self.send_frame(contact.node, frame.clone()).await?;
-            }
-        }
-        Ok(())
     }
 }

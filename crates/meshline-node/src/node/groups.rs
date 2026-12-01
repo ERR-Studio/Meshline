@@ -20,6 +20,9 @@ pub(crate) struct HeldGroup {
     pub(crate) records: Vec<GroupRecord>,
     /// 本端的发送链。发送时借出去，发完放回来。
     pub(crate) key: Option<SenderKey>,
+    /// 这条发送链的纪元。链本身不落盘，纪元落盘：重启之后要发一条**更大**纪元的新链，否则成员那边
+    /// 按「只接受前进」的规则把同号的新链当旧的丢掉。
+    pub(crate) epoch: u32,
 }
 
 /// 一个群的对外快照。界面据此显示群名、成员数与本端是不是群主。

@@ -84,6 +84,9 @@ impl Node {
         // 群状态和历史放在一起：重启之后群还在，历史才走得到。
         let groups_dir = crate::node::group_store::dir_for(&history_root);
         let restored = crate::node::group_store::load(&groups_dir)?;
+        // 频道同理，但记录里没有钥匙：重启之后频道在列表里，要重新订阅（或重新建）才收发得了。
+        let channels_dir = crate::node::channel_store::dir_for(&history_root);
+        let channels_known = crate::node::channel_store::load(&channels_dir)?;
 
         // 4. 传输通道：角色决定它监听什么、是否提供中继。
         //
@@ -160,6 +163,9 @@ impl Node {
             ),
             groups_dir,
             channels: Mutex::new(BTreeMap::new()),
+            channels_dir,
+            key_asks: std::sync::Mutex::new(0),
+            channel_records: Mutex::new(channels_known.into_iter().collect()),
             subscriptions: Mutex::new(BTreeMap::new()),
             discovery,
             discovery_plan,
@@ -172,8 +178,8 @@ impl Node {
 
         node.announce_startup();
         node.spawn_serve().await;
-        // 重启之后发送链是新的：把它交给成员，否则他们说不出「谁在说」。
-        node.reshare_group_chains().await;
+        // 重启之后把每个群接回消息服务：成员门、本端的新链、成员手上的链。
+        node.restore_groups().await;
         Ok(node)
     }
 }

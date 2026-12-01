@@ -31,6 +31,7 @@ use crate::roles::RoleConfig;
 use crate::storage::StoragePlane;
 use crate::wire::{InboxQueue, ObservedChannel};
 
+pub(crate) mod channel_store;
 pub(crate) mod channels;
 pub mod conversations;
 pub(crate) mod discovery;
@@ -39,6 +40,7 @@ pub(crate) mod genesis;
 pub(crate) mod group_store;
 pub mod groups;
 mod introspect;
+pub(crate) mod state_file;
 
 /// 等对端材料的预算。端到端测试与真实启动都用它，所以它必须够短、也够长。
 pub const PEER_BUDGET: Duration = Duration::from_secs(10);
@@ -51,14 +53,6 @@ pub(crate) struct HeldChannel {
     pub(crate) conversation: Conversation,
     /// 建频道时给的名字。只有所有者知道它：规格没有让频道名随分发信封走。
     pub(crate) name: String,
-}
-
-/// 一个订阅中的频道。
-pub(crate) struct SubscribedChannel {
-    /// 所有者身份：频道消息的签名只认它。
-    pub(crate) owner: IdentityId,
-    /// 订阅者看到的频道名。分发信封不携带名字，所以这里通常是 `None`。
-    pub(crate) name: Option<String>,
 }
 
 /// 装配完成、正在服务的节点。
@@ -91,8 +85,16 @@ pub struct Node {
     pub(crate) groups: Mutex<BTreeMap<meshline_crypto::GroupId, groups::HeldGroup>>,
     /// 群状态的落盘目录。群与历史一起活过重启。
     pub(crate) groups_dir: std::path::PathBuf,
+    /// 频道记录的落盘目录。记录里没有钥匙，见 [`channel_store`]。
+    pub(crate) channels_dir: std::path::PathBuf,
+    /// 上一次向成员要发送链的时刻（毫秒）。同一条读不了的消息会反复触发要链，这里限一下频。
+    pub(crate) key_asks: std::sync::Mutex<u64>,
+    /// 本端知道、但这次进程里没有钥匙的频道（重启之后的常态）。
+    pub(crate) channel_records:
+        Mutex<BTreeMap<meshline_crypto::ChannelId, channel_store::ChannelRecord>>,
     pub(crate) channels: Mutex<BTreeMap<meshline_crypto::ChannelId, HeldChannel>>,
-    pub(crate) subscriptions: Mutex<BTreeMap<meshline_crypto::ChannelId, SubscribedChannel>>,
+    pub(crate) subscriptions:
+        Mutex<BTreeMap<meshline_crypto::ChannelId, channels::SubscribedChannel>>,
     pub(crate) discovery: Discovery,
     /// 这次入网打算走哪几步（bootstrap 可能缺席，DHT 阶段永远在）。
     pub(crate) discovery_plan: DiscoveryPlan,

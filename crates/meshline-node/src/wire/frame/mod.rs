@@ -20,6 +20,7 @@ const KIND_SHARD_REPLY: u8 = 7;
 const KIND_GROUP_LOG: u8 = 8;
 const KIND_GROUP_KEY: u8 = 9;
 const KIND_SUBSCRIBE: u8 = 10;
+const KIND_GROUP_KEY_REQUEST: u8 = 11;
 
 /// 节点之间的一帧。
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -46,6 +47,9 @@ pub enum NodeFrame {
     GroupKey(Vec<u8>),
     /// 「我想订阅这个频道」（频道标识的字节）。所有者回一份分发信封。
     Subscribe(Vec<u8>),
+    /// 「把你在这个群里的当前链再发我一次」（群标识的字节）。重启之后的兜底：成员手上还有自己那条
+    /// 链，重装的本端却不再有它。
+    GroupKeyRequest(Vec<u8>),
 }
 
 impl NodeFrame {
@@ -62,7 +66,8 @@ impl NodeFrame {
             | Self::ShardReply(bytes)
             | Self::GroupLog(bytes)
             | Self::GroupKey(bytes)
-            | Self::Subscribe(bytes) => bytes.len(),
+            | Self::Subscribe(bytes)
+            | Self::GroupKeyRequest(bytes) => bytes.len(),
         }
     }
 
@@ -81,6 +86,7 @@ impl NodeFrame {
             Self::GroupLog(bytes) => (KIND_GROUP_LOG, bytes),
             Self::GroupKey(bytes) => (KIND_GROUP_KEY, bytes),
             Self::Subscribe(bytes) => (KIND_SUBSCRIBE, bytes),
+            Self::GroupKeyRequest(bytes) => (KIND_GROUP_KEY_REQUEST, bytes),
         };
         let mut out = Vec::with_capacity(1 + body.len());
         out.push(kind);
@@ -111,6 +117,7 @@ impl NodeFrame {
             KIND_GROUP_LOG => Ok(Self::GroupLog(body)),
             KIND_GROUP_KEY => Ok(Self::GroupKey(body)),
             KIND_SUBSCRIBE => Ok(Self::Subscribe(body)),
+            KIND_GROUP_KEY_REQUEST => Ok(Self::GroupKeyRequest(body)),
             _ => Err(ChannelError::Malformed {
                 kind: ChannelKind::Internet,
                 reason: "unknown node frame kind",

@@ -38,9 +38,9 @@ registry 上的 Apache-2.0 crate，我们自己的代码仍是 GPL-3.0-or-later�
 Rust 1.99（`rust-toolchain.toml` 会固定下来）、Node 24 与 pnpm（只有 UI 需要）。
 
 ```bash
-cargo build --workspace        # 根工作区：全部 crate，产出单个 meshline 二进制
-cd chain && cargo build        # 激励链（独立的 workspace，不参与根工作区）
-cd ui && pnpm install && pnpm build   # Vue 前端；Tauri 外壳在 app/
+cargo build --workspace                     # 根工作区：全部 crate，产出单个 meshline 二进制
+(cd chain && cargo build)                   # 激励链（独立的 workspace，不参与根工作区）
+(cd ui && pnpm install && pnpm build)       # Vue 前端；Tauri 外壳在 app/，见 app/README.md
 ```
 
 ## 跑一个双节点测试

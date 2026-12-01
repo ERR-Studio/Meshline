@@ -335,7 +335,9 @@
 | `cargo test --workspace` | B3 |
 | `scripts/check-file-size.sh` | B1 |
 | `cargo deny check` | B10（许可证、来源、安全公告） |
-| `git ls-files '*.rs' '*.ts' '*.vue' '*.css' '*.sh' '*.html' \| xargs grep -L SPDX-License-Identifier` | B15.1（应当没有输出） |
+| `git ls-files '*.rs' '*.ts' '*.vue' '*.css' '*.sh' '*.html' \| xargs grep -L SPDX-License-Identifier`
+| B15.1（应当没有输出）——**这条还没接进 CI**，目前是评审时手跑；接进 `gates` 的改动归 `.github/workflows/` 的负责人 |
 
 B4–B8 与 B12 靠评审与 ADR 守住；能在代码里表达的，已经在类型层面表达（例如三态状态机没有已读状态、
-发行枚举只有创世预挖一个变体）。
+发行枚举只有创世预挖一个变体）。B15.2 与 B15.3 靠程序与设置守住：前者是「私钥文件不在工作树里」，
+后者是仓库设置，都没有可自动化的检查点。

@@ -94,6 +94,7 @@ impl Node {
         id: MessageId,
     ) -> Result<Option<Entry>, NodeError> {
         // 扫全部保留记录，不是只翻第一页：游标是日志序号，老消息的位置可能在几十页之外。
+        // `tests/history_lookup.rs` 用 205 条消息守住这一点——它会在这个函数退回「只翻第一页」时失败。
         self.history.find(conversation, id)
     }
 

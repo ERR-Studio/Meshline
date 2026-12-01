@@ -3,8 +3,8 @@
 //! 标识只是 32 字节的封装，本身不含任何密码学运算。字节如何产生由 `meshline-crypto`
 //! 决定，对应规格 §9 第 5 项（密码算法与吊销传播）；本类型只负责持有、比较与文本化。
 
-use std::fmt;
-use std::str::FromStr;
+use core::fmt;
+use core::str::FromStr;
 
 use crate::{Error, error::decode_hex};
 

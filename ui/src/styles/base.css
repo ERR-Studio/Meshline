@@ -1,0 +1,46 @@
+/* 重置、正文排版与整体两栏骨架。 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 ui-sans-serif, -apple-system, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: 312px minmax(0, 1fr);
+  height: 100%;
+}
+
+/* 启动失败或尚未就绪时只有一栏 */
+.shell--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.centered {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 32px;
+}
+

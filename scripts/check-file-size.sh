@@ -4,7 +4,8 @@
 # 硬上限 1000 行：任何受版本管理的源文件超过它，CI 失败。
 # 软目标 200 行：超过时打印警告，但退出码仍为 0。
 #
-# 源文件指 .rs / .toml / .sh / .yml / .yaml；文档（Markdown）与生成物（Cargo.lock）不计入。
+# 源文件指 .rs / .toml / .sh / .yml / .yaml；文档（Markdown）与生成物（Cargo.lock、
+# pnpm-lock.yaml 等锁文件）不计入。
 set -euo pipefail
 
 HARD_LIMIT=1000
@@ -33,6 +34,9 @@ soft_report=""
 
 while IFS= read -r file; do
     [ -f "$file" ] || continue
+    case "$(basename "$file")" in
+        Cargo.lock | pnpm-lock.yaml | package-lock.json | yarn.lock) continue ;;
+    esac
     lines=$(wc -l <"$file" | tr -d ' ')
     if [ "$lines" -gt "$HARD_LIMIT" ]; then
         printf 'FAIL %s: %s lines exceeds the hard limit of %s\n' "$file" "$lines" "$HARD_LIMIT"

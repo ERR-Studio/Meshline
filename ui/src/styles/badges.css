@@ -1,0 +1,62 @@
+/* 头像：三种会话用三种形状，不靠颜色也能分辨 */
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 50%;
+}
+
+.avatar--group {
+  border-radius: 10px;
+}
+
+.avatar--channel {
+  border-radius: 6px;
+}
+
+.avatar--direct {
+  background: var(--direct);
+}
+
+.avatar--group {
+  background: var(--group);
+}
+
+.avatar--channel {
+  background: var(--channel);
+}
+
+/* 标签 */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chip--direct {
+  color: var(--direct);
+  border-color: color-mix(in srgb, var(--direct) 40%, transparent);
+}
+
+.chip--group {
+  color: var(--group);
+  border-color: color-mix(in srgb, var(--group) 40%, transparent);
+}
+
+.chip--channel {
+  color: var(--channel);
+  border-color: color-mix(in srgb, var(--channel) 40%, transparent);
+}
+

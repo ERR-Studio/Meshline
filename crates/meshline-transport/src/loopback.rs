@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use meshline_core::NodeId;
 use tokio::sync::{Mutex, mpsc};
 
+use crate::capability::{Availability, Capability, CostClass, Reliability};
 use crate::channel::{Channel, ChannelKind, Inbound, Receipt};
 use crate::error::ChannelError;
 
@@ -15,8 +16,7 @@ use crate::error::ChannelError;
 #[derive(Debug)]
 pub struct Loopback {
     local: NodeId,
-    kind: ChannelKind,
-    max_payload: usize,
+    capability: Capability,
     sender: mpsc::UnboundedSender<Inbound>,
     receiver: Mutex<mpsc::UnboundedReceiver<Inbound>>,
 }
@@ -28,8 +28,15 @@ impl Loopback {
         let (sender, receiver) = mpsc::unbounded_channel();
         Self {
             local,
-            kind,
-            max_payload,
+            capability: Capability {
+                kind,
+                mtu: max_payload,
+                reliability: Reliability::Reliable,
+                cost: CostClass::Free,
+                availability: Availability::Continuous,
+                bandwidth_bps: u64::MAX,
+                rtt_millis: 0,
+            },
             sender,
             receiver: Mutex::new(receiver),
         }
@@ -39,19 +46,19 @@ impl Loopback {
 #[async_trait]
 impl Channel for Loopback {
     fn kind(&self) -> ChannelKind {
-        self.kind
+        self.capability.kind
     }
 
-    fn max_payload(&self) -> usize {
-        self.max_payload
+    fn capability(&self) -> Capability {
+        self.capability
     }
 
     async fn send(&self, _peer: &NodeId, payload: &[u8]) -> Result<Receipt, ChannelError> {
-        if payload.len() > self.max_payload {
+        if payload.len() > self.capability.mtu {
             return Err(ChannelError::TooLarge {
-                limit: self.max_payload,
+                limit: self.capability.mtu,
                 size: payload.len(),
-                kind: self.kind,
+                kind: self.capability.kind,
             });
         }
         let inbound = Inbound {
@@ -101,5 +108,13 @@ mod tests {
         let channel = Loopback::new(local, ChannelKind::Lora, 8);
         let error = channel.send(&local, &[0u8; 9]).await.err();
         assert!(matches!(error, Some(ChannelError::TooLarge { .. })));
+    }
+
+    #[tokio::test]
+    async fn the_capability_mirrors_the_link_kind() {
+        let local = NodeId::from_bytes([2; NodeId::LEN]);
+        let channel = Loopback::new(local, ChannelKind::Internet, 1200);
+        assert!(channel.capability().requires_internet());
+        assert!(!channel.capability().is_lossy());
     }
 }

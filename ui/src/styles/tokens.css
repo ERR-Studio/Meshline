@@ -1,0 +1,37 @@
+/* 全局样式。无远程字体、无 CDN：系统字体栈 + 本地 CSS 变量，离线可用。 */
+
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --border: #dde2e9;
+  --text: #151a20;
+  --muted: #6a7481;
+  --accent: #2f63e8;
+  --direct: #2f63e8;
+  --group: #1f9d74;
+  --channel: #b0660f;
+  --danger: #b3261e;
+  --warning: #9a6700;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 8px 24px rgb(16 24 40 / 4%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10131a;
+    --surface: #171b23;
+    --surface-2: #1d222c;
+    --border: #2a303c;
+    --text: #e7ebf2;
+    --muted: #98a2b3;
+    --accent: #7aa2ff;
+    --direct: #7aa2ff;
+    --group: #4ecfa0;
+    --channel: #e5a34a;
+    --danger: #ff8b7e;
+    --warning: #e5b74a;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 24%);
+  }
+}
+

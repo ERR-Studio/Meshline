@@ -15,20 +15,23 @@ fn weight(ref_time: u64, entries: u64) -> Weight {
     Weight::from_parts(ref_time, entries * 1_024)
 }
 
-/// Weight of `send_message`: up to three transfers, one read, one write.
+/// Weight of `send_message`, including the quota path.
 ///
-/// The third transfer is the quota path: when an activation quota pays the fee, the Coin moves from
-/// the pool to the fee sink *and* the payer still funds the escrow. The extra reads and writes are
-/// the quota record and the redemption counter.
+/// A quota-covered message performs one pool transfer on top of the payer's fee and escrow transfers,
+/// and it touches the quota record, the ledger's redemption total and the treasury's budget: economy,
+/// the envelope check, the quota, the pool balance, the treasury's window start and policy, the
+/// window's release and redemption counters, and both redemption writes. That is a dozen reads and
+/// several writes, so the bound is sized for it with margin rather than for the pre-quota path.
 pub fn send_message() -> Weight {
-    weight(READ * 2 + WRITE * 2 + TRANSFER * 3, 4)
+    weight(READ * 12 + WRITE * 8 + TRANSFER * 3, 24)
 }
 
-/// Weight of `record_storage_write`: up to two transfers, one read, one write.
+/// Weight of `record_storage_write`, including the quota path.
 ///
-/// Same reasoning: a quota-backed rent adds the pool transfer and the quota bookkeeping.
+/// The same quota accesses as `send_message`, minus the escrow transfer: the rent goes from the pool
+/// or the payer into the rent escrow in one transfer either way.
 pub fn record_storage_write() -> Weight {
-    weight(READ * 2 + WRITE * 2 + TRANSFER * 2, 4)
+    weight(READ * 12 + WRITE * 8 + TRANSFER * 2, 24)
 }
 
 /// Weight of `expire_quota`: one read, one write, no transfer.

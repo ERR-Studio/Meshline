@@ -16,10 +16,11 @@ fn is_dialable(address: &libp2p::Multiaddr) -> bool {
         match protocol {
             Protocol::Ip4(ip) if ip.is_unspecified() => return false,
             Protocol::Ip6(ip) if ip.is_unspecified() => return false,
-            Protocol::Tcp(value) => port = Some(value),
+            Protocol::Tcp(value) | Protocol::Udp(value) => port = Some(value),
             _ => {}
         }
     }
+    // 传输可以是 TCP 也可以是 QUIC：判据只有「端口已解析、不是通配地址」，不是哪一种传输。
     matches!(port, Some(value) if value != 0)
 }
 

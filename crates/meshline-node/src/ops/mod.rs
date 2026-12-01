@@ -3,6 +3,7 @@
 //! 每个动作都走真实实现：消息由 `meshline_message::MessageService` 用真会话钥匙封好，附件由
 //! 存储面分片存放，字节由互联网通道送出去。节点自己只负责把材料接对、把地址接对。
 
+mod attachment;
 mod channel;
 mod contacts;
 mod direct;

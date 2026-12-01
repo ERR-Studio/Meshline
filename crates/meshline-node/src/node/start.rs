@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use meshline_core::NodeId;
 use meshline_crypto::ContactOffer;
-use meshline_discovery::{DiscoveryPlan, DiscoveryStage};
 use meshline_internet::InternetChannel;
 use meshline_message::MessageService;
 use tokio::sync::{Mutex, Notify, watch};
@@ -19,7 +18,7 @@ use crate::contacts::ContactBook;
 use crate::error::NodeError;
 use crate::keystore::Keystore;
 use crate::ledger::EmbeddedLedger;
-use crate::node::{Node, now_ms, random_nonce};
+use crate::node::{Node, discovery, now_ms, random_nonce};
 use crate::storage::StoragePlane;
 use crate::transport;
 use crate::wire::{InboxQueue, ObservedChannel};
@@ -104,8 +103,8 @@ impl Node {
             transport::register_peer(channel.inner(), contact).await?;
         }
 
-        // 8. 发现：bootstrap 只可能缺席，DHT 阶段永远在。
-        let discovery = DiscoveryPlan::for_join(config.bootstrap.available());
+        // 8. 发现：整段接线收敛在 `discovery::start` 一处。
+        let discovery = discovery::start(&config, &channel, keystore.node_seed()).await?;
 
         let (shutdown, _) = watch::channel(false);
         let node = Arc::new(Self {
@@ -120,6 +119,7 @@ impl Node {
             inbox: Arc::new(InboxQueue::new(meshline_transport::ChannelKind::Internet)),
             chats: Mutex::new(BTreeMap::new()),
             seals: Mutex::new(BTreeMap::new()),
+            pinned_seals: Mutex::new(Vec::new()),
             bundles: Mutex::new(BTreeMap::new()),
             bundle_seen: Notify::new(),
             ready: Mutex::new(Vec::new()),
@@ -155,23 +155,15 @@ impl Node {
         self.log(
             LogLevel::Info,
             &format!(
-                "{} active: roles [{roles}], node {}, discovery {:?}",
+                "{} active: roles [{roles}], node {}",
                 self.config
                     .profile_name
                     .as_deref()
                     .unwrap_or("meshline-node"),
-                self.local_node,
-                self.discovery.stages()
+                self.local_node
             ),
         );
-        for stage in self.discovery.stages() {
-            if *stage == DiscoveryStage::DistributedHashTable {
-                self.log(
-                    LogLevel::Info,
-                    "discovery: the DHT stage is pending ADR-0012",
-                );
-            }
-        }
+        self.log(LogLevel::Info, &discovery::announcement(&self.discovery));
     }
 
     pub(crate) fn log(&self, level: LogLevel, message: &str) {

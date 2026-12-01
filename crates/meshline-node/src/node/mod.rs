@@ -29,6 +29,8 @@ use crate::roles::RoleConfig;
 use crate::storage::StoragePlane;
 use crate::wire::{InboxQueue, ObservedChannel};
 
+pub(crate) mod discovery;
+
 /// 等对端材料的预算。端到端测试与真实启动都用它，所以它必须够短、也够长。
 pub const PEER_BUDGET: Duration = Duration::from_secs(10);
 
@@ -54,6 +56,8 @@ pub struct Node {
     pub(crate) inbox: Arc<InboxQueue>,
     pub(crate) chats: Mutex<BTreeMap<IdentityId, DirectChat>>,
     pub(crate) seals: Mutex<BTreeMap<IdentityId, Vec<Arc<SharedSecret>>>>,
+    /// 还没取回的附件用它到达时那条会话的封装密钥钉住，握手换代不会把它挤掉。
+    pub(crate) pinned_seals: Mutex<Vec<(meshline_core::BlobId, Arc<SharedSecret>)>>,
     pub(crate) bundles: Mutex<BTreeMap<IdentityId, PrekeyBundle>>,
     pub(crate) bundle_seen: Notify,
     pub(crate) ready: Mutex<Vec<IdentityId>>,

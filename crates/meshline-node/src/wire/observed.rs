@@ -1,5 +1,6 @@
 //! 会记下每帧字节的通道包装：端到端测试用它断言链路上没有明文。
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -34,10 +35,22 @@ pub struct Observation {
 /// 端到端测试只关心最近的几帧，所以按「最近 N 帧」保留，丢最早的一条。
 const OBSERVATION_LIMIT: usize = 256;
 
+/// 观察记录最多保留多少**字节**。
+///
+/// 帧数上界不够：传输层的单帧上限是最大的密封桶（4 MiB），256 帧就是约 1 GiB。真实内存上界必须
+/// 按字节算，端到端测试要看的帧远小于这个预算。
+const OBSERVATION_BYTES: usize = 8 * 1024 * 1024;
+
+/// 观察记录本体：帧与它们当前占用的字节数一起维护，否则每次丢弃都要重算总量。
+struct Log {
+    items: VecDeque<Observation>,
+    bytes: usize,
+}
+
 /// 会记下每帧字节的通道包装。
 pub struct ObservedChannel<C: Channel> {
     inner: C,
-    log: Mutex<Vec<Observation>>,
+    log: Mutex<Log>,
 }
 
 impl<C: Channel> ObservedChannel<C> {
@@ -46,7 +59,10 @@ impl<C: Channel> ObservedChannel<C> {
     pub fn new(inner: C) -> Self {
         Self {
             inner,
-            log: Mutex::new(Vec::new()),
+            log: Mutex::new(Log {
+                items: VecDeque::new(),
+                bytes: 0,
+            }),
         }
     }
 
@@ -59,19 +75,27 @@ impl<C: Channel> ObservedChannel<C> {
     /// 到目前为止经过这条通道的全部字节。
     #[must_use]
     pub fn observations(&self) -> Vec<Observation> {
-        self.log.lock().map(|log| log.clone()).unwrap_or_default()
+        self.log
+            .lock()
+            .map(|log| log.items.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     fn record(&self, direction: Direction, peer: NodeId, bytes: &[u8]) {
         if let Ok(mut log) = self.log.lock() {
-            if log.len() == OBSERVATION_LIMIT {
-                log.remove(0);
-            }
-            log.push(Observation {
+            log.bytes += bytes.len();
+            log.items.push_back(Observation {
                 direction,
                 peer,
                 bytes: bytes.to_vec(),
             });
+            while log.items.len() > OBSERVATION_LIMIT
+                || (log.bytes > OBSERVATION_BYTES && log.items.len() > 1)
+            {
+                if let Some(dropped) = log.items.pop_front() {
+                    log.bytes -= dropped.bytes.len();
+                }
+            }
         }
     }
 }
@@ -117,5 +141,22 @@ mod tests {
         }
         let log = channel.observations();
         assert_eq!(log.len(), OBSERVATION_LIMIT, "the log is bounded");
+    }
+
+    #[tokio::test]
+    async fn the_log_is_bounded_in_bytes_not_only_in_frames() {
+        let node = NodeId::from_bytes([4; NodeId::LEN]);
+        let channel = ObservedChannel::new(Loopback::new(node, ChannelKind::Internet, 4 << 20));
+        let frame = vec![7u8; 1 << 20];
+        for _ in 0..(OBSERVATION_BYTES / frame.len() + 4) {
+            channel.send(&node, &frame).await.expect("loopback");
+        }
+        let log = channel.observations();
+        let retained: usize = log.iter().map(|entry| entry.bytes.len()).sum();
+        assert!(
+            retained <= OBSERVATION_BYTES,
+            "retained {retained} bytes, budget {OBSERVATION_BYTES}"
+        );
+        assert!(!log.is_empty(), "the newest frames are still there");
     }
 }

@@ -87,7 +87,7 @@ async fn an_attachment_round_trips_through_the_shared_storage_plane_and_b_recons
 }
 
 #[tokio::test]
-async fn an_earlier_attachment_still_opens_after_a_new_handshake() {
+async fn an_earlier_attachment_still_opens_after_handshake_churn() {
     tokio::time::timeout(Duration::from_secs(90), async {
         let pair = Pair::start().await;
         session(&pair.a, &pair.b).await;
@@ -103,8 +103,11 @@ async fn an_earlier_attachment_still_opens_after_a_new_handshake() {
         .await;
         let blob = received.attachment().expect("a reference");
 
-        // B 主动再握一次手：这会生成一份新的会话封装密钥。
-        session(&pair.b, &pair.a).await;
+        // B 主动再握 6 次手：每握一次手都会生成一份新密钥，只留最近几份的历史会把最早的那份挤掉
+        // （节点保留 4 份）。附件的密钥在到达时就被钉住，所以这六次换代都动不到它。
+        for _ in 0..6 {
+            session(&pair.b, &pair.a).await;
+        }
 
         let rebuilt = pair
             .b

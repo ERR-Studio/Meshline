@@ -23,13 +23,19 @@ impl Node {
             ),
         );
         // 刚握完手的对端偶尔会在连接事件到达之前拒绝一次开流（libp2p 的流协议协商要等连接就绪）。
-        // 这里重试有限次：重复送到由消息层按消息编号去重，所以重试是安全的；地址真错时仍然报错。
+        // 可重发的帧重试有限次；不可重发的帧（建会话、发分发信封）只发一次——写失败可能发生在
+        // 写了一半之后，重发会把对端已经收下的那一条再送一遍。
+        let attempts = if frame.is_replayable() {
+            SEND_ATTEMPTS
+        } else {
+            1
+        };
         let mut attempt = 0;
         loop {
             match self.channel.send(&to, &encoded).await {
                 Ok(_) => return Ok(()),
                 Err(error @ meshline_transport::ChannelError::PeerUnreachable { .. })
-                    if attempt < SEND_ATTEMPTS - 1 =>
+                    if attempt < attempts - 1 =>
                 {
                     self.log(
                         crate::config::LogLevel::Debug,
@@ -51,15 +57,24 @@ impl Node {
             let mut service = self.message.lock().await;
             service.receive(self.inbox.as_ref(), now_ms()).await?
         };
-        if let meshline_message::Received::Message {
-            acknowledgement: Some(delivery),
-            ..
-        }
-        | meshline_message::Received::Duplicate {
-            acknowledgement: Some(delivery),
-            ..
-        } = outcome
-        {
+        let acknowledgement = match &outcome {
+            meshline_message::Received::Message {
+                message,
+                acknowledgement,
+            } => {
+                // 附件已经到本端，但本端还没取回它：把这条会话的封装密钥钉在附件上，握手换代不会
+                // 让它的密钥被挤掉。
+                if let Some(blob) = message.attachment() {
+                    self.pin_seal(message.sender(), blob).await;
+                }
+                acknowledgement.as_ref()
+            }
+            meshline_message::Received::Duplicate {
+                acknowledgement, ..
+            } => acknowledgement.as_ref(),
+            _ => None,
+        };
+        if let Some(delivery) = acknowledgement {
             self.send_frame(
                 delivery.to_node(),
                 NodeFrame::Message(delivery.bytes().as_bytes().to_vec()),

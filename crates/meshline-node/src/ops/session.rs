@@ -3,9 +3,9 @@
 //! 握手是两侧对称的：任一端都可以先把预共享包推过去，也可以向对方要一份。`SessionReady` 让
 //! 发起方不必猜「对面什么时候装好了会话」——这正是端到端测试里之前最脆的一段。
 
-use meshline_core::{BlobId, IdentityId, NodeId};
+use meshline_core::{IdentityId, NodeId};
 use meshline_crypto::session::PeerTrust;
-use meshline_crypto::{MetadataOpener, Opener, PrekeyBundle, SessionHello};
+use meshline_crypto::{PrekeyBundle, SessionHello};
 
 use crate::error::NodeError;
 use crate::node::{Node, PEER_BUDGET, now_ms};
@@ -135,52 +135,5 @@ impl Node {
             history.remove(0);
         }
         history.push(std::sync::Arc::new(secret));
-    }
-
-    /// 取回一条收到的附件并解封成本端明文。
-    ///
-    /// 解密只发生在持有会话钥匙的端侧（`C-STO-4`）。
-    ///
-    /// # Errors
-    ///
-    /// 与发件人没有会话或信封解不开时返回错误；附件不在存储面上时也报错。
-    pub async fn load_attachment(
-        &self,
-        from: IdentityId,
-        blob: &BlobId,
-    ) -> Result<Vec<u8>, NodeError> {
-        let secrets = self
-            .seals
-            .lock()
-            .await
-            .get(&from)
-            .cloned()
-            .ok_or(NodeError::NoSession {
-                peer: from.to_string(),
-            })?;
-        let ciphertext =
-            self.storage
-                .ciphertext(blob)?
-                .ok_or(meshline_message::BlobError::Rejected {
-                    reason: "the storage plane does not hold this object",
-                })?;
-        let mut last = None;
-        for secret in secrets.iter().rev() {
-            let opener = Opener::new(
-                self.keystore.identity().public(),
-                self.keystore.device(),
-                secret,
-            );
-            match MetadataOpener::open(&opener, ciphertext.as_bytes()) {
-                Ok(envelope) => return Ok(envelope.payload().to_vec()),
-                Err(error) => last = Some(error),
-            }
-        }
-        Err(last.map_or(
-            NodeError::NoSession {
-                peer: from.to_string(),
-            },
-            NodeError::Crypto,
-        ))
     }
 }

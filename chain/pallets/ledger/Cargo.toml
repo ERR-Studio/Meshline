@@ -15,6 +15,11 @@ sp-io.workspace = true
 serde.workspace = true
 meshline-chain-primitives.workspace = true
 
+frame-benchmarking = { workspace = true, optional = true }
+# Benchmarks need to move the clock past a quota's validity window; the pallet itself only reads
+# time through `T::Time`.
+pallet-timestamp = { workspace = true, optional = true }
+
 [dev-dependencies]
 pallet-balances = { workspace = true, features = ["std"] }
 pallet-timestamp = { workspace = true, features = ["std"] }
@@ -30,6 +35,20 @@ std = [
     "sp-io/std",
     "serde/std",
     "meshline-chain-primitives/std",
+    # `?/std` so the native build gets the harness's std code without dragging `std` into the wasm
+    # build, which compiles this pallet with `runtime-benchmarks` on and `std` off.
+    "frame-benchmarking?/std",
+    "pallet-timestamp?/std",
+]
+
+# Weight measurement for the charge extrinsics (chain/README.md, `benchmarks`).
+# `pallet-timestamp` and `frame-system` expose their test-only setters (`set_timestamp`,
+# `set_block_number`) under their own `runtime-benchmarks` features; the macro needs the latter and
+# the quota benchmark needs the former.
+runtime-benchmarks = [
+    "frame-benchmarking",
+    "frame-system/runtime-benchmarks",
+    "pallet-timestamp/runtime-benchmarks",
 ]
 
 [lints]

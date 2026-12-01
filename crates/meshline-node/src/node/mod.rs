@@ -36,7 +36,7 @@ pub(crate) mod channels;
 pub mod conversations;
 pub(crate) mod discovery;
 pub(crate) mod events;
-pub(crate) mod genesis;
+pub mod genesis;
 pub(crate) mod group_store;
 pub mod groups;
 mod introspect;

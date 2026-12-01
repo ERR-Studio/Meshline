@@ -4,6 +4,7 @@
 //! meshline --config <file>             # 按配置文件启动，角色全部来自文件
 //! meshline check-config --config <file>
 //! meshline init-keystore --config <file>
+//! meshline genesis --public <path> --secret <path> --entry <node-id>@<multiaddr> ...
 //! ```
 //!
 //! 没有 `--role`：角色是配置，不是命令行开关（`C-ROLE-1`、ADR-0013 §1）。启动后打印启用的
@@ -15,7 +16,7 @@ use std::process::ExitCode;
 
 use meshline_node::{Node, NodeConfig};
 
-const USAGE: &str = "usage: meshline [--config <path>] | check-config --config <path> | init-keystore --config <path>";
+const USAGE: &str = "usage: meshline [--config <path>] | check-config --config <path> | init-keystore --config <path> | genesis --public <path> --secret <path> --entry <node-id>@<multiaddr> [--entry ...] [--force]";
 
 fn main() -> ExitCode {
     match dispatch(std::env::args().skip(1).collect()) {
@@ -28,6 +29,10 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(args: Vec<String>) -> Result<(), String> {
+    // `genesis` 自带参数，不需要配置：它跑在一次性的仪式机上，不是一台正在服务的节点。
+    if args.first().map(String::as_str) == Some("genesis") {
+        return genesis(&args[1..]);
+    }
     let mut command = "run".to_owned();
     let mut config: Option<PathBuf> = None;
     let mut rest = args.into_iter();
@@ -60,8 +65,35 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     }
 }
 
+/// 跑一次创世仪式：写公开构件与 0600 的私钥文件，并把两份路径与告警打出来。
+fn genesis(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{}", meshline_node::ceremony::USAGE);
+        return Ok(());
+    }
+    let request = meshline_node::ceremony::cli::request(args)?;
+    let created = meshline_node::ceremony::create(&request).map_err(|error| error.to_string())?;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "public artifact: {}", created.public.display());
+    let _ = writeln!(out, "genesis keys:");
+    for key in &created.genesis_keys {
+        let _ = writeln!(out, "  {key}");
+    }
+    let _ = writeln!(out, "secret file: {} (mode 0600)", created.secret.display());
+    let _ = writeln!(out, "warning: {}", meshline_node::ceremony::SECRET_WARNING);
+    Ok(())
+}
+
 fn check_config(path: &std::path::Path) -> Result<(), String> {
     let config = NodeConfig::load(path).map_err(|error| error.to_string())?;
+    // 创世材料也在这里验：`NodeConfig::load` 只读配置，不会打开 `[network].genesis`，所以一份缺签名
+    // 或写错的构件在只验配置的流程里是「通过」的——那正是运营者最容易被骗过的一步。
+    let chain = meshline_node::node::genesis::checked(
+        config.network.genesis.as_deref(),
+        meshline_node::node::now_ms() / 1000,
+    )
+    .map_err(|error| error.to_string())?;
     let roles = config
         .role_names()
         .iter()
@@ -69,7 +101,13 @@ fn check_config(path: &std::path::Path) -> Result<(), String> {
         .collect::<Vec<_>>()
         .join(", ");
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "config ok: {} roles [{roles}]", path.display());
+    let _ = writeln!(
+        out,
+        "config ok: {} roles [{roles}] genesis v{} with {} entries",
+        path.display(),
+        chain.latest().version(),
+        chain.entries(meshline_node::node::now_ms() / 1000).len()
+    );
     Ok(())
 }
 

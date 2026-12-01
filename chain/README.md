@@ -34,14 +34,185 @@ cargo build --release -p meshline-chain-runtime   # builds the runtime's wasm bl
 `CARGO_BUILD_JOBS=2` is the safe setting on a 4 vCPU / 16 GB machine; a wasm link step will be
 OOM-killed at higher parallelism on smaller hosts.
 
-## Not here yet
+## The node
 
-`chain/node` — the dev node — is not in this PR. Everything the node needs is in place (the runtime
-builds its wasm blob, the runtime APIs are implemented, genesis is wired), but wiring
-`sc-service`/`sc-cli` with Aura authoring is its own chunk of work and was deliberately kept out so
-this PR stays reviewable. The remaining work is: a chain spec builder, `new_partial` with
-`WasmExecutor`, Aura import queue and authorship, and `--dev` defaults. Until then the runtime is run
-and tested through the pallet mocks and the runtime genesis tests.
+`chain/node` is an `sc-service` node: Aura authors blocks, GRANDPA finalizes them, and the RPC server
+serves `system`, `chain`, `state` and `author`.
+
+**The root binary count rule still holds, literally.** This whole directory is `exclude`d from the
+root manifest (`docs/PROJECT-CONSTRAINTS.md` B13), so a root `cargo build` still produces exactly one
+executable, `meshline-node` (`C-ROLE-1` / `C-ROLE-2`). The node here builds to `meshline-chain-node`
+from `chain/`, and it is not part of any Meshline release; it is the software a validator runs.
+
+### Run it
+
+```sh
+cd chain
+cargo build -p meshline-chain-node            # also builds the runtime's wasm blob
+target/debug/meshline-chain-node --dev --alice --tmp
+```
+
+`--dev` selects the development chain spec (`chain/node/src/chain_spec.rs`): one Aura and one GRANDPA
+authority (Alice), five funded dev accounts, a 3-of-5 dev treasury, and the ratified economic
+parameters inherited from the runtime's genesis defaults. `--tmp` keeps the database in a temporary
+directory, so every run starts from genesis. The JSON-RPC endpoint is `http://127.0.0.1:9944`
+(WebSocket on the same port).
+
+```sh
+# health, the chain's name, the best header
+curl -s -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"chain_getHeader","params":[]}' http://127.0.0.1:9944
+# the spec as JSON, for a network whose genesis is a file rather than a build
+target/debug/meshline-chain-node export-chain-spec --chain dev --raw
+```
+
+### The smoke path, in one command
+
+```sh
+cd chain && bash scripts/smoke.sh
+```
+
+The script starts a dev node on a free port, waits for block 1, signs one `Ledger::send_message` from
+Alice and submits it with `author_submitExtrinsic`, waits for the block that includes it, decodes that
+block's `System::Events` and prints the block number and the `MessageCharged` event:
+
+```
+smoke: node is producing blocks (at #2)
+block #3 carries the charge
+event: Ledger::MessageCharged { payer: …, envelope: 0x1111…, fee: 110240, bytes: 4096, escrowed: … }
+smoke: ok — the dev chain is at block #3 and the charge is on it
+```
+
+`chain/node/tests/smoke.rs` is that path as a test, so `cargo test -p meshline-chain-node` runs it
+when `MESHLINE_RPC_URL` is set and skips it (without failing) when it is not. `MESHLINE_SMOKE_TIMEOUT`
+bounds the wait for the first block; CI runs the script under `timeout 600`.
+
+The same thing by hand is four RPC calls (`chain_getHeader`, `state_getRuntimeVersion`,
+`author_submitExtrinsic`, `state_getStorage` on `System::Events`); the script exists so nobody has to
+assemble the signed payload by hand.
+
+## Weights
+
+`pallets/ledger/src/weights.rs` holds one bound per ledger extrinsic. Three of the five are
+**measured**; two are still hand-counted and say so in the file.
+
+| extrinsic | source | ref time | reads / writes | proof |
+| --- | --- | --- | --- | --- |
+| `send_message` | measured + counted allowance | 122.06 µs | 11 / 3 (+2 / +4) | 8 799 B (+700 B) |
+| `record_storage_write` | measured + counted allowance | 77.56 µs | 10 / 2 (+2 / +4) | 6 196 B (+700 B) |
+| `expire_quota` | measured | 16.16 µs | 2 / 1 | 3 553 B |
+| `register_tombstone` | hand-counted | — | 2 / 2 | 4 KiB bound |
+| `refund_escrow` | hand-counted | — | 1 / 1 + transfer | 2 KiB bound |
+
+A measured weight is the analysed execution time plus the proof size the CLI **calculated** for the
+benchmark's storage accesses, plus the database cost of those accesses — the shape a generated FRAME
+weight file has. The calculated size is the bound and the recorded one is not: the CLI reports both,
+and only the calculated figure rounds every accessed item up to its maximum encoded length (8 799 B
+against 745 B recorded for `send_message`).
+
+### The quota branch is counted, not measured
+
+`send_message` and `record_storage_write` have two fee paths: the payer's balance, and an activation
+quota. The benchmark reaches only the first. It grants a quota and funds the pool, and the charge
+does call the treasury for headroom — but `T::QuotaBudget::quota_headroom()` is
+`ReleasedThisWindow * quota_pool_bp / 10_000 - QuotaRedeemedThisWindow`, and the treasury releases
+nothing before its first monthly window, so headroom is zero at genesis and `spend_quota` pays
+nothing. The benchmark's own storage list shows it: `Ledger::Quotas` appears as a read with no write.
+
+The branch cannot be seeded from here either: the treasury depends on this pallet, so the ledger
+benchmark has no way to reach `ReleasedThisWindow` without a dependency cycle. So `weights.rs`
+carries `quota_covered_allowance()` — two reads and four writes, counted item by item from
+`quota::spend_quota` (the pool balance read and the pool account write, the `Quotas` write, the
+treasury counter write, and the read and write of `Ledger::QuotaRedeemed`) plus 700 B of proof. It is
+an allowance, and it is labelled as one.
+
+**What would make it measured:** the treasury needs to expose a benchmark-only way to seed its
+release window — a `#[cfg(feature = "runtime-benchmarks")]` hook on the `QuotaBudget` trait, or a
+`BenchmarkHelper`. Then the benchmark's setup sets headroom and the charge takes the quota path for
+real, and this section, the allowance and the caveat all go away.
+
+### Regenerating
+
+```sh
+cd chain
+scripts/benchmark.sh                                # every benchmarked ledger extrinsic
+scripts/benchmark.sh pallet_meshline_ledger send_message
+STEPS=100 REPEAT=50 scripts/benchmark.sh            # a longer run
+OUTPUT=/tmp/w.rs scripts/benchmark.sh               # also write the generated weight file
+```
+
+The measurement tool's build needs libclang (`apt install libclang-dev`, or point `LIBCLANG_PATH` at
+the directory holding `libclang.so`): one of `frame-benchmarking-cli`'s transitive dependencies runs
+bindgen.
+
+The script prints a `Time ~= …`, `Reads`, `Writes` and `Recorded proof Size` block per extrinsic.
+Two of those four are not what goes into `pallets/ledger/src/weights.rs`: the time and the read and
+write counts are, but the proof component is the CLI's calculated worst case, which the script's
+output does not show. Add `--output <path>` to the measurement command to get it — the generated file
+prints `Measured`/`Estimated` per extrinsic, and `Estimated` is the number for `weights.rs`. The
+generated file itself is not used in place: it has the `WeightInfo<T>` shape, and this pallet's call
+sites use plain functions.
+
+Two things about the tool are deliberate:
+
+- **It lives in `chain/bench/`, a workspace of its own.** `frame-benchmarking-cli` pulls the whole
+  polkadot/cumulus runtime stack, and two of those crates (`staging-xcm-builder`, `pallet-staking`)
+  do not compile when the runtime's `runtime-benchmarks` features are in the same feature
+  resolution — they are missing trait items that `frame-support` and `sp-staking` add under it.
+  A separate lockfile and feature graph avoids that, and nothing in `chain/node` depends on the
+  measurement tool.
+- **The measurement reads the runtime blob from a file** (`--runtime …/meshline_chain_runtime.wasm`)
+  and builds its state from the runtime's `development` genesis preset, so the measured state
+  carries the ratified parameters and the premine. The genesis preset exists for exactly this: the
+  node's dev chain spec builds its own genesis in Rust.
+
+Neither `register_tombstone` nor `refund_escrow` has a benchmark definition yet. Their weights stay
+hand-counted — errors, writes and a balance transfer counted per access — until they get one.
+
+## Licensing
+
+Two different questions live here, and neither one is settled by looking at a dependency.
+
+**What the dependencies declare.** Verified in `cargo metadata` against this lockfile:
+
+- The registry crates this graph pulls — `sp-*`, `frame-*` and `pallet-*` — declare `Apache-2.0`.
+  That is about the crates.io dependencies; this repository's own three pallets
+  (`pallet-meshline-ledger`, `pallet-contribution`, `pallet-foundation-treasury`) are path members
+  with no `license` field, and are covered by the paragraph below, not by this one.
+- Most of the node's client dependencies declare `GPL-3.0-or-later WITH Classpath-exception-2.0`
+  and offer no Apache-2.0 alternative: of the 43 `sc-*` crates in this graph, **40 declare that
+  expression only** — `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 among them
+  — and **3 declare `Apache-2.0`** (`sc-allocator` 40, `sc-tracing-proc-macro` 11.1, `sc-utils` 24).
+  The mix is why `chain/deny.toml` allows the expression rather than the `sc-*` prefix being one
+  licence: those 40 cannot be admitted any other way.
+
+The lockfile supplies the crate list; the licence strings come from each crate's registry metadata,
+which `cargo metadata` folds in. Re-checking both is one command:
+
+```sh
+cargo metadata --format-version 1 \
+  | jq -r '.packages[] | select(.source != null)
+           | select(.name|startswith("sc-") or startswith("sp-") or startswith("frame-")
+                    or startswith("pallet-"))
+           | "\(.name) \(.version) \(.license)"' | sort
+```
+
+Path members are filtered out by `select(.source != null)` — the same filter that keeps this
+repository's own unlicensed pallets out of the dependency counts.
+
+**What this repository declares about its own code: nothing.** There is no `LICENSE` file and no
+`license` field in any manifest, at the root or in `chain/`. So the terms of `chain/node`,
+`chain/runtime`, the pallets and everything else are undecided — and a dependency's licence does not
+decide them, because a crate published under Apache-2.0 may be used in a work distributed under other
+terms. Choosing and adding a `LICENSE` plus manifest `license` fields is the project owner's call.
+
+**What follows from the node linking the `sc-*` crates** is a licence-review question, and this file
+does not answer it. The Classpath exception's text grants permission "to link this library with
+independent modules to produce an executable, regardless of the license terms of these independent
+modules", and it names static as well as dynamic linking — so it is not a Java-only clause and it does
+bear on a Rust binary. It is also conditional, and which GPL obligations survive for the linked library
+is exactly what a reviewer has to read. `cargo deny` can hold the line on which licence expressions are
+permitted; it cannot decide distribution terms, and nothing here should be quoted as if it had.
 
 ## Deviations, and what is still owed
 

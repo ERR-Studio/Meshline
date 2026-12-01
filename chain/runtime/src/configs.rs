@@ -79,6 +79,20 @@ impl pallet_aura::Config for Runtime {
     type SlotDuration = AuraSlotDuration;
 }
 
+/// Finality. The authority set is the genesis PoA list, like Aura's: there is no session pallet to
+/// rotate it, and equivocation reporting is disabled (`KeyOwnerProof = Void`, a no-op report
+/// system), so a GRANDPA equivocation on this chain is handled by governance rather than slashing.
+/// That is the ADR-0008 §部署 stance: PoA validation until the move to nominated PoS.
+impl pallet_grandpa::Config for Runtime {
+    type RuntimeEvent = RuntimeEvent;
+    type WeightInfo = ();
+    type MaxAuthorities = ConstU32<32>;
+    type MaxNominators = ConstU32<0>;
+    type MaxSetIdSessionEntries = ConstU64<0>;
+    type KeyOwnerProof = sp_core::Void;
+    type EquivocationReportSystem = ();
+}
+
 impl pallet_meshline_ledger::Config for Runtime {
     type Currency = Balances;
     type Time = Timestamp;

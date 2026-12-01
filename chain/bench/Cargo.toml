@@ -1,0 +1,22 @@
+[package]
+name = "meshline-chain-bench"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Measures the Meshline chain runtime's extrinsics with frame-benchmarking."
+
+# Its own workspace, deliberately. `frame-benchmarking-cli` drags in the whole polkadot/cumulus
+# runtime stack (pallet-staking, xcm-builder, the parachain system test runtime), and two of those
+# crates do not compile when the runtime's own `runtime-benchmarks` features are in the same feature
+# resolution: `staging-xcm-builder` and `pallet-staking` miss trait items that `frame-support` and
+# `sp-staking` grow under that feature. A separate lockfile and feature graph keeps this tool
+# buildable, and it is a development tool: nothing in `chain/` depends on it.
+[workspace]
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+sc-cli = "=0.65.0"
+frame-benchmarking-cli = "=65.0.0"
+sp-io = "=50.0.0"
+sp-runtime = "=50.0.0"

@@ -27,6 +27,8 @@ pub mod weights;
 
 pub use types::{EnvelopeId, Escrow, EscrowId, Settlement, StorageRent, Tombstone};
 
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarks;
 #[cfg(test)]
 mod economics;
 #[cfg(test)]

@@ -7,6 +7,7 @@
 meshline --config <file>             # 启动；角色全部来自配置文件
 meshline check-config --config <file>  # 离线校验
 meshline init-keystore --config <file> # 首次生成身份（0600）
+meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  # 创世仪式（≥3 条 --entry）
 ```
 
 没有 `--role`：角色是配置，不是命令行开关（`C-ROLE-1`）。
@@ -33,9 +34,14 @@ meshline init-keystore --config <file> # 首次生成身份（0600）
 
 ## 已知欠账（接手的人先看这里）
 
-- **网络创世材料现在是测试网的**：`assets/testnet-genesis.toml` 里的七把创世密钥由 crate 内写明的
-  测试种子确定性派生，公开、可复算、可伪造，只能用于测试网。生产创世密钥是七把分持的托管决策，还
-  没拍板；换成生产材料时只换这份构件（或用 `[network].genesis` 指向它），装配代码不改。
+- **随二进制发布的创世材料仍是测试网的**：`assets/testnet-genesis.toml` 里的七把创世密钥由 crate
+  内写明的测试种子确定性派生，公开、可复算、可伪造，只能用于测试网。生产材料由 `meshline genesis`
+  生成：它写一份公开构件（节点靠它启动）与一份 `0600` 的私钥文件（节点运行期从不读它）。七把钥匙
+  现由 raiot 单份保管、`4-of-7` 门槛不变（ADR-0012 §5），步骤见 `docs/genesis-ceremony.md`。换成
+  生产材料时只换这份构件（或用 `[network].genesis` 指向它），装配代码不改。
+- **发现层的时钟单位**：`meshline-discovery` 的时间戳是 Unix 秒（条目 `added_at`、名册 `seen_at`），
+  节点在 `node/discovery.rs` 里把 `now_ms()` 换算成秒再交进去。改这一处之前先确认单位，否则每条
+  条目都会被判成过期，启动时拿到的是一份空列表。
 - **本 crate 直接依赖 `libp2p`**，只为 `Multiaddr`（`InternetConfig` 的监听地址）与 ed25519 传输身份。
   这是 `meshline-internet` 公开面的泄漏：本意是它提供地址 newtype，并由
   `start_with_seed(&[u8; 32], …)` 自己从种子造传输身份，节点就不必认识任何 libp2p 类型。

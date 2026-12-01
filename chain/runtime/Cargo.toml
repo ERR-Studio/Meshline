@@ -16,6 +16,9 @@ pallet-balances.workspace = true
 pallet-transaction-payment.workspace = true
 pallet-timestamp.workspace = true
 pallet-aura.workspace = true
+pallet-grandpa.workspace = true
+pallet-session.workspace = true
+sp-consensus-grandpa.workspace = true
 sp-api.workspace = true
 sp-block-builder.workspace = true
 sp-consensus-aura.workspace = true
@@ -31,6 +34,8 @@ meshline-chain-primitives.workspace = true
 pallet-meshline-ledger.workspace = true
 pallet-contribution.workspace = true
 pallet-foundation-treasury.workspace = true
+
+frame-benchmarking = { workspace = true, optional = true }
 
 [dev-dependencies]
 sp-io.workspace = true
@@ -50,6 +55,9 @@ std = [
     "pallet-transaction-payment/std",
     "pallet-timestamp/std",
     "pallet-aura/std",
+    "pallet-grandpa/std",
+    "pallet-session/std",
+    "sp-consensus-grandpa/std",
     "sp-api/std",
     "sp-block-builder/std",
     "sp-consensus-aura/std",
@@ -63,8 +71,18 @@ std = [
     "sp-version/std",
     "meshline-chain-primitives/std",
     "pallet-meshline-ledger/std",
+    "frame-benchmarking?/std",
     "pallet-contribution/std",
     "pallet-foundation-treasury/std",
+]
+
+# `frame-benchmarking` definitions for the ledger's charge extrinsics. Behind a feature because
+# the harness is a development tool: it is not compiled into a validator's runtime.
+runtime-benchmarks = [
+    "frame-benchmarking",
+    "frame-system/runtime-benchmarks",
+    "pallet-timestamp/runtime-benchmarks",
+    "pallet-meshline-ledger/runtime-benchmarks",
 ]
 
 [lints]

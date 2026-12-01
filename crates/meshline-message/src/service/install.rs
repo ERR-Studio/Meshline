@@ -12,6 +12,7 @@ use meshline_crypto::{
 use crate::error::MessageError;
 
 use super::MessageService;
+use super::SealSlots;
 
 impl MessageService {
     /// 把一台已知设备登记进本地联系人簿，连同它所属身份的设备登记簿。
@@ -32,7 +33,7 @@ impl MessageService {
     /// 一条会话给两件事用：直聊正文的加解密，以及这一对设备的封装共享密钥（ADR-0009：
     /// 外层不放封装，所以信封的封装密钥来自会话本身）。
     pub fn install_session(&mut self, device: &DevicePublicKeys, session: Session) {
-        self.seals.insert(device.id(), session.sealing_secret());
+        self.install_seal_secret(device.id(), session.sealing_secret());
         self.inbox.install_session(device.id(), session);
     }
 
@@ -40,7 +41,19 @@ impl MessageService {
     ///
     /// 发送侧用：会话本身交给了发送句柄，本端封环仍需同一份密钥来开封回来的报文。
     pub fn install_seal_secret(&mut self, device: DeviceId, secret: SharedSecret) {
-        self.seals.insert(device, secret);
+        match self.seals.get_mut(&device) {
+            // 重新握手：当前的一条退成上一代，**不丢**——在路上用旧密钥封好的字节还等着被解开。
+            Some(slots) => slots.shift(secret),
+            None => {
+                self.seals.insert(
+                    device,
+                    SealSlots {
+                        current: secret,
+                        previous: None,
+                    },
+                );
+            }
+        }
     }
 
     /// 登记某个群发送设备的 sender-key 链。

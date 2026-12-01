@@ -68,11 +68,11 @@ allow = [
     "Unlicense",
     "CC0-1.0",
     "MPL-2.0",
-    # This is the **only** licence the `sc-*` client crates carry, not an alternative to one:
-    # `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 all declare exactly
-    # `GPL-3.0-or-later WITH Classpath-exception-2.0` and nothing else, while the `sp-*`, `frame-*`
-    # and `pallet-*` crates beside them declare Apache-2.0. So this entry is what admits the node's
-    # client half at all; removing it fails the gate rather than tidying an unused option.
+    # 40 of the 43 `sc-*` crates in this graph declare exactly this expression and no Apache-2.0
+    # alternative (`sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 among them);
+    # the other three, `sc-utils`, `sc-allocator` and `sc-tracing-proc-macro`, declare Apache-2.0.
+    # `sp-*`, `frame-*` and `pallet-*` declare Apache-2.0. So this entry is what admits most of the
+    # node's client half at all; removing it fails the gate rather than tidying an unused option.
     #
     # What that means for the node binary's distribution terms is a licence-review question, not
     # something this file settles: see `chain/README.md` §Licensing and the B10 note in

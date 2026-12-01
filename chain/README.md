@@ -177,10 +177,20 @@ Two different questions live here, and neither one is settled by looking at a de
 
 - The runtime's and the pallets' dependencies — the `sp-*`, `frame-*` and `pallet-*` crates this
   graph pulls — declare `Apache-2.0`.
-- The node's client dependencies declare only `GPL-3.0-or-later WITH Classpath-exception-2.0`:
-  `sc-service` 0.64, `sc-network` 0.62, `sc-consensus-grandpa` 0.47 and the rest of the `sc-*` train
-  on top of them. Those manifests carry no Apache-2.0 alternative to choose instead, which is why
-  `chain/deny.toml` allows that expression.
+- Most of the node's client dependencies declare `GPL-3.0-or-later WITH Classpath-exception-2.0`
+  and offer no Apache-2.0 alternative: of the 43 `sc-*` crates in this graph, **40 declare that
+  expression only** — `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 among them
+  — and **3 declare `Apache-2.0`** (`sc-allocator` 40, `sc-tracing-proc-macro` 11.1, `sc-utils` 24).
+  The mix is why `chain/deny.toml` allows the expression rather than the `sc-*` prefix being one
+  licence: those 40 cannot be admitted any other way.
+
+Both counts come from the lockfile, not from memory, and re-checking them is one command:
+
+```sh
+cargo metadata --format-version 1 \
+  | jq -r '.packages[] | select(.name|startswith("sc-"))
+           | "\(.name) \(.version) \(.license)"' | sort
+```
 
 **What this repository declares about its own code: nothing.** There is no `LICENSE` file and no
 `license` field in any manifest, at the root or in `chain/`. So the terms of `chain/node`,

@@ -295,11 +295,13 @@
   `unwrap()` / `expect()`；确有必要的，注释必须写明哪条不变量让它安全。
 - **B10 依赖**：新增依赖须经 `cargo deny` 通过，并附一句加入理由。**密码学 crate 在加入前必须单独评审**
   （规格 §6、§9 第 5 项），不得因为「先跑起来」而引入未评审的密码库。
-  **链工作区的许可证事实**：`sc-*` 客户端 crate（`sc-service` 0.64、`sc-network` 0.62、
-  `sc-consensus-grandpa` 0.47 及其余 `sc-*`）**只声明**
-  `GPL-3.0-or-later WITH Classpath-exception-2.0`，清单里没有 Apache-2.0 备选，因此
-  `chain/deny.toml` 必须允许这个表达式；`sp-*`、`frame-*`、`pallet-*` 声明的是 `Apache-2.0`（依赖的
-  许可证事实，与自有代码的许可证无关）。
+  **链工作区的许可证事实**（来自 `cargo metadata`，可用 `cargo metadata --format-version 1` 复核）：
+  本图中 43 个 `sc-*` crate 里有 **40 个只声明**
+  `GPL-3.0-or-later WITH Classpath-exception-2.0`、清单中没有 Apache-2.0 备选（含 `sc-service` 0.64、
+  `sc-network` 0.62、`sc-consensus-grandpa` 0.47），另外 3 个（`sc-utils`、`sc-allocator`、
+  `sc-tracing-proc-macro`）声明 `Apache-2.0`；`sp-*`、`frame-*`、`pallet-*` 声明 `Apache-2.0`。因此
+  `chain/deny.toml` 必须允许那个 GPL 表达式——那 40 个没有别的进入方式。以上是**依赖的**许可证事实，
+  与自有代码的许可证无关。
   **本仓库目前没有为自己声明任何许可证**：根与 `chain/` 下都没有 `LICENSE` 文件，任何清单也没有
   `license` 字段。因此自有代码（`chain/node`、runtime、pallets 以及 `crates/`）的条款尚未确定，而依赖
   的许可证不能替它决定——Apache-2.0 的 crate 可以用于以别的条款发布的成品。补上 `LICENSE` 与清单的

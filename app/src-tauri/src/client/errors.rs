@@ -19,6 +19,9 @@ pub enum ClientApiErrorKind {
     /// 本端状态库锁着：这台机器没有 OS 密钥库条目，需要用户输一次口令。界面据此弹提示，
     /// 而不是把「锁着」显示成「数据坏了」。
     VaultLocked,
+    /// 本端状态的密文被改过、被截断，或不是这段钥匙写的：**重输口令不会打开它**。界面据此停止
+    /// 重试并要求人去看这个文件，而不是把「文件变了」显示成「口令又错了」。
+    VaultTampered,
     /// 这条路径上顶着一个有名字的替身实现。
     StandIn,
     /// 外壳没提供后端（只在 UI 侧出现）。
@@ -110,6 +113,16 @@ impl ClientApiError {
             ClientApiErrorKind::VaultLocked,
             operation,
             format!("{operation} 需要解锁本端状态：{detail}"),
+        )
+    }
+
+    /// 本端状态的文件变了。这不是口令问题：界面不能让人继续重输。
+    #[must_use]
+    pub fn vault_tampered(operation: &str, detail: String) -> Self {
+        Self::new(
+            ClientApiErrorKind::VaultTampered,
+            operation,
+            format!("{operation} 打不开本端状态：{detail}"),
         )
     }
 

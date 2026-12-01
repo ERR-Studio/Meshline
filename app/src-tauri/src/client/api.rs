@@ -29,7 +29,9 @@ pub trait ClientApi: Send + Sync {
     /// [`ClientApiErrorKind::ConfigInvalid`]: crate::client::errors::ClientApiErrorKind::ConfigInvalid
     fn startup(&self) -> Result<Startup, ClientApiError>;
 
-    /// 用一次口令解锁本端状态库（没有 OS 密钥库的机器上才用到；口令错了返回 `VaultLocked`）。
+    /// 用一次口令解锁本端状态库（没有 OS 密钥库的机器上才用到）。
+    ///
+    /// 口令错了返回 `VaultLocked`（可以重输）；文件被改过返回 `VaultTampered`（重输不会打开它）。
     fn unlock(&self, _passphrase: &str) -> Result<(), ClientApiError> {
         Err(ClientApiError::not_wired("unlock", "本端状态落盘加密"))
     }

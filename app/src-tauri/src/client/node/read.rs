@@ -8,7 +8,7 @@ use meshline_node::Capability;
 
 use super::view::{self, Labels};
 use super::{NodeClientApi, traffic};
-use crate::client::errors::ClientApiError;
+use crate::client::errors::{ClientApiError, ClientApiErrorKind};
 use crate::client::startup::{NodeStatus, Provenance, Startup};
 use crate::client::types::{ConversationDetail, ConversationView, MessagePage, MessageView};
 
@@ -22,6 +22,7 @@ impl NodeClientApi {
     pub(super) fn snapshot(&self) -> Result<Startup, ClientApiError> {
         let profile = self.host.profile()?;
         let node = self.host.attempt();
+        let failure = self.host.failure();
         Ok(Startup {
             role: profile.snapshot.clone(),
             capabilities: Capability::COMPILED_IN
@@ -36,7 +37,13 @@ impl NodeClientApi {
             },
             node: NodeStatus {
                 running: node.is_some(),
-                failure: self.host.failure().map(|failure| failure.detail),
+                failure: failure.as_ref().map(|failure| failure.detail.clone()),
+                failure_kind: failure.as_ref().map(|failure| failure.kind),
+                // 只有「锁着」这一条会变成「设口令」：别的失败里解锁根本不是下一步。
+                vault_setup: failure
+                    .as_ref()
+                    .is_some_and(|failure| failure.kind == ClientApiErrorKind::VaultLocked)
+                    && self.host.vault_setup_required(),
                 identity: node
                     .as_ref()
                     .map(|node| meshline_crypto::Fingerprint::of(&node.identity()).to_text()),

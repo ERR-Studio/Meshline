@@ -58,6 +58,8 @@ impl ClientApi for StandInClientApi {
             node: NodeStatus {
                 running: false,
                 failure: Some("替身实现不启动节点：这里的数据是样本，不是网络数据".to_owned()),
+                failure_kind: None,
+                vault_setup: false,
                 identity: None,
                 node_id: None,
             },

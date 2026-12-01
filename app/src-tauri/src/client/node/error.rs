@@ -2,6 +2,7 @@
 //! 节点的失败 → 外壳的失败。类别只按「界面该怎么说明」分，不吞掉节点给的原文。
 
 use meshline_node::NodeError;
+use meshline_node::keystore::KeystoreError;
 use meshline_node::vault::VaultError;
 
 use crate::client::errors::ClientApiError;
@@ -28,6 +29,8 @@ pub(super) fn node_failure(operation: &str, error: &NodeError) -> ClientApiError
 /// 本端状态库没有解锁。`WrongPassphrase` 必须和「文件坏了」分开：前者要再问一次口令。
 pub(super) fn vault_failure(operation: &str, error: &VaultError) -> ClientApiError {
     match error {
+        // 文件被改过：这不是能靠重输口令过去的那一关，界面的提示也不一样。
+        VaultError::Tampered { .. } => ClientApiError::vault_tampered(operation, error.to_string()),
         VaultError::PassphraseRequired { .. }
         | VaultError::WrongPassphrase { .. }
         | VaultError::KeyMissing { .. } => {
@@ -41,6 +44,11 @@ pub(super) fn vault_failure(operation: &str, error: &VaultError) -> ClientApiErr
 pub(super) fn start_failure(error: &NodeError) -> ClientApiError {
     // 锁着的状态库不是「节点坏了」：界面要问一次口令，而这两件事在界面上是两种不同的提示。
     if let NodeError::Vault(vault_error) = error {
+        return vault_failure("startup", vault_error);
+    }
+    // 身份文件本身是密文，所以「它被改过」藏在 keystore 那一层里。这一条必须按「文件变了」报：
+    // 落到下面的 `Keystore` 分支会让人去跑 init-keystore，而那只会把已有的状态锁得更死。
+    if let NodeError::Keystore(KeystoreError::Vault(vault_error)) = error {
         return vault_failure("startup", vault_error);
     }
     let hint = match error {

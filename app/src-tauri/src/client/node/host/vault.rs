@@ -11,7 +11,30 @@ use meshline_node::vault::Vault;
 use super::NodeHost;
 use crate::client::errors::ClientApiError;
 
+/// 状态库的元数据文件名（ADR-0015 §2、§5）。它在，这张盘就是一份已有状态库；它不在，解锁就是建库。
+const METADATA: &str = "vault.toml";
+
 impl NodeHost {
+    /// 这次解锁会不会**建**一份新的状态库：`keystore = "file"` 且目录里还没有 `vault.toml`。
+    ///
+    /// 升级上来的目录（加密之前写的明文状态）走这条：界面给的第一句口令就是它的口令，所以界面要先
+    /// 让人确认一遍。`keystore = "os"` 不吃口令，也就没有「设口令」这回事。
+    pub(crate) fn vault_setup_required(&self) -> bool {
+        let Ok(profile) = self.profile() else {
+            return false;
+        };
+        let Ok(config) = profile.configuration() else {
+            return false;
+        };
+        if config.node.keystore != meshline_node::config::Keystore::File {
+            return false;
+        }
+        match profile.vault_dir() {
+            Ok(dir) => !dir.join(METADATA).is_file(),
+            Err(_) => false,
+        }
+    }
+
     /// 用界面给的口令解锁本端状态库，并记下来给下一次启动用。
     ///
     /// 两条规矩：

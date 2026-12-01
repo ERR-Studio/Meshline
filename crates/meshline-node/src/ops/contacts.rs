@@ -8,18 +8,56 @@ use crate::hex;
 use crate::node::{Node, PEER_BUDGET, now_ms};
 use crate::transport;
 
+/// 这条监听地址是否可以写给别人去拨。
+fn is_dialable(address: &libp2p::Multiaddr) -> bool {
+    use libp2p::multiaddr::Protocol;
+    let mut port = None;
+    for protocol in address.iter() {
+        match protocol {
+            Protocol::Ip4(ip) if ip.is_unspecified() => return false,
+            Protocol::Ip6(ip) if ip.is_unspecified() => return false,
+            Protocol::Tcp(value) => port = Some(value),
+            _ => {}
+        }
+    }
+    matches!(port, Some(value) if value != 0)
+}
+
 impl Node {
+    /// 一个**可以对拨**的本端地址。
+    ///
+    /// `wait_listen_address` 给出的是第一个监听事件，在负载下它有时还是配置里的
+    /// `/tcp/0`——端口尚未解析，写进联系人文本就等于给对端一个拨不通的地址。这里只接受带真实端口、
+    /// 且不是通配地址的条目，等不到就报超时。
+    async fn dialable_address(&self) -> Result<libp2p::Multiaddr, NodeError> {
+        let deadline = std::time::Instant::now() + PEER_BUDGET;
+        loop {
+            if let Some(address) = self
+                .channel
+                .inner()
+                .listen_addresses()
+                .into_iter()
+                .find(is_dialable)
+            {
+                return Ok(address);
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(NodeError::Timeout {
+                    what: "a dialable listen address",
+                    after: PEER_BUDGET,
+                });
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
     /// 本端的联系人文本（二维码/短码交换的另一半：邀请 + 端点 + 设备授权）。
     ///
     /// # Errors
     ///
     /// 本端还没有监听地址、或授权记录无法编码时返回错误。
     pub async fn contact_card(&self) -> Result<String, NodeError> {
-        let address = self
-            .channel
-            .inner()
-            .wait_listen_address(PEER_BUDGET)
-            .await?;
+        let address = self.dialable_address().await?;
         let record = ContactRecord {
             offer: self.offer.to_compact_string(),
             node: hex::encode(self.local_node.as_bytes()),
@@ -46,6 +84,15 @@ impl Node {
                 identity: identity.to_string(),
             })?;
         drop(contacts);
+        self.log(
+            crate::config::LogLevel::Debug,
+            &format!(
+                "contact {} dials {node} at {addr}",
+                contact.name(),
+                node = hex::encode(contact.node.as_bytes()),
+                addr = contact.addr
+            ),
+        );
         transport::register_peer(self.channel.as_ref(), &contact).await?;
         Ok(identity)
     }

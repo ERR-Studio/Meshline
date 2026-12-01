@@ -32,6 +32,18 @@ pub enum NodeFrame {
 }
 
 impl NodeFrame {
+    /// 载荷长度（不含用途头），供属性测试核对编码长度。
+    #[cfg(test)]
+    fn body_len(&self) -> usize {
+        match self {
+            Self::PrekeyRequest | Self::SessionReady => 0,
+            Self::Prekey(bytes)
+            | Self::Hello(bytes)
+            | Self::Grant(bytes)
+            | Self::Message(bytes) => bytes.len(),
+        }
+    }
+
     /// 编成字节。
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
@@ -116,30 +128,4 @@ impl Channel for MessagePort<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_frame_kind_round_trips() {
-        let frames = [
-            NodeFrame::PrekeyRequest,
-            NodeFrame::Prekey(vec![1, 2, 3]),
-            NodeFrame::Hello(vec![4]),
-            NodeFrame::Grant(vec![5, 6]),
-            NodeFrame::Message(vec![7; 40]),
-            NodeFrame::SessionReady,
-        ];
-        for frame in frames {
-            assert_eq!(
-                NodeFrame::decode(&frame.encode()).expect("round trip"),
-                frame
-            );
-        }
-    }
-
-    #[test]
-    fn an_empty_or_unknown_payload_is_refused() {
-        assert!(NodeFrame::decode(&[]).is_err());
-        assert!(NodeFrame::decode(&[99, 1, 2]).is_err());
-    }
-}
+mod tests;

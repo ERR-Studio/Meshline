@@ -5,6 +5,7 @@ mod support;
 use std::time::Duration;
 
 use meshline_node::Node;
+use meshline_node::config::NodeConfig;
 use meshline_node::config::RoleName;
 use support::{Workspace, start_one};
 
@@ -66,6 +67,56 @@ async fn a_node_that_names_an_unimplemented_link_fails_loudly_at_startup() {
             error.to_string().contains("Bluetooth"),
             "the error names the missing capability: {error}"
         );
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn a_minimal_config_without_a_transport_section_starts() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let workspace = Workspace::new();
+        let dir = workspace.path().join("minimal");
+        std::fs::create_dir_all(&dir).expect("create the node directory");
+        let text = format!(
+            "schema_version = 1\n[node]\nroles = [\"client\"]\ndata_dir = \"{}\"\n",
+            dir.display()
+        );
+        let config = dir.join("config.toml");
+        std::fs::write(&config, text).expect("write the config file");
+        let _ = workspace.keystore("minimal");
+
+        // 省略 [transport] 的合法配置必须能起来：默认值只能是这条二进制真的能装配的那一组链路。
+        let parsed = NodeConfig::load(&config).expect("the minimal config is valid");
+        assert_eq!(parsed.roles(), vec![meshline_node::Role::Client]);
+        let node = Node::start(&config).await.expect("a minimal client starts");
+        assert!(node.is_serving().await);
+        node.shutdown().await.expect("clean shutdown");
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn the_default_storage_plane_refuses_writes_instead_of_pretending() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let workspace = Workspace::new();
+        // start_one 走生产路径：没有注入的存储面。
+        let node = start_one(&workspace, "solo", &[RoleName::Client], false, false).await;
+        assert!(
+            !node.storage().is_durable(),
+            "the in-process store is not a durable shard backend"
+        );
+        let handle = meshline_node::storage::StorageHandle(std::sync::Arc::clone(node.storage()));
+        use meshline_message::{BlobPort, SealedBytes};
+        let error = handle
+            .put(&SealedBytes::from_sealed(vec![1, 2, 3]))
+            .expect_err("no durable backend, no write");
+        assert!(
+            error.to_string().contains("durable"),
+            "the refusal names what is missing: {error}"
+        );
+        node.shutdown().await.expect("clean shutdown");
     })
     .await
     .expect("bounded");

@@ -28,6 +28,12 @@ pub struct Observation {
     pub bytes: Vec<u8>,
 }
 
+/// 观察记录最多保留多少帧。
+///
+/// 生产路径上这个包装一直开着，而不受信的对端可以一直发帧；不设上界就是一个稳定的内存泄漏。
+/// 端到端测试只关心最近的几帧，所以按「最近 N 帧」保留，丢最早的一条。
+const OBSERVATION_LIMIT: usize = 256;
+
 /// 会记下每帧字节的通道包装。
 pub struct ObservedChannel<C: Channel> {
     inner: C,
@@ -58,6 +64,9 @@ impl<C: Channel> ObservedChannel<C> {
 
     fn record(&self, direction: Direction, peer: NodeId, bytes: &[u8]) {
         if let Ok(mut log) = self.log.lock() {
+            if log.len() == OBSERVATION_LIMIT {
+                log.remove(0);
+            }
             log.push(Observation {
                 direction,
                 peer,
@@ -91,5 +100,22 @@ impl<C: Channel> Channel for ObservedChannel<C> {
 
     async fn register(&self, addr: &PeerAddr) -> Result<(), ChannelError> {
         self.inner.register(addr).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use meshline_transport::Loopback;
+
+    #[tokio::test]
+    async fn the_log_keeps_only_the_most_recent_frames() {
+        let node = NodeId::from_bytes([3; NodeId::LEN]);
+        let channel = ObservedChannel::new(Loopback::new(node, ChannelKind::Internet, 64));
+        for _ in 0..(OBSERVATION_LIMIT + 10) {
+            channel.send(&node, b"frame").await.expect("loopback");
+        }
+        let log = channel.observations();
+        assert_eq!(log.len(), OBSERVATION_LIMIT, "the log is bounded");
     }
 }

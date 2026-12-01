@@ -42,6 +42,9 @@ impl Workspace {
             .map(|role| format!("\"{}\"", role_text(*role)))
             .collect::<Vec<_>>()
             .join(", ");
+        // 端口交给内核挑（`/tcp/0`）：同一进程里多个测试、甚至并发的测试进程，都不会抢到同一个
+        // 端口。节点在 `contact_card` 里只公告**已解析**的端口，所以对端拿到的是可以拨的地址。
+        let port = 0;
         let relay_section = format!("[relay]\nenabled = {relay}\n");
         let storage_section = format!("[storage]\nenabled = {storage}\n");
         let text = format!(
@@ -53,11 +56,13 @@ impl Workspace {
              keystore = \"file\"\n\
              log_level = \"warn\"\n\
              [network]\n\
-             public_addresses = [\"/ip4/127.0.0.1/tcp/0\"]\n\
+             public_addresses = [\"/ip4/127.0.0.1/tcp/{port}\"]\n\
+             [network.nat]\n\
+             direct_timeout_ms = 3000\n\
              [transport]\n\
              enabled = [\"internet\"]\n\
              [transport.internet]\n\
-             tcp = {{ enabled = true, port = 0 }}\n\
+             tcp = {{ enabled = true, port = {port} }}\n\
              quic = {{ enabled = false, port = 0 }}\n\
              {relay_section}{storage_section}",
             dir = dir.display(),

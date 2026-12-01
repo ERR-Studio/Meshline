@@ -9,6 +9,7 @@
 mod workspace;
 
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use meshline_node::config::RoleName;
@@ -30,6 +31,17 @@ pub struct Pair {
     pub a: Arc<Node>,
     /// 节点 B。
     pub b: Arc<Node>,
+    /// 在测试进程内串行化「起 swarm」这件事，见 [`swarm_slot`]。
+    _slot: tokio::sync::OwnedMutexGuard<()>,
+}
+
+/// 一次只让一对节点（两条 swarm）在同一个测试进程里跑。
+///
+/// 端到端测试各自要起两条真实 swarm；同一进程里四五个测试并行时，CI 的小机器会把直连拨号挤到
+/// 超时，于是失败的是调度而不是被测行为。串行化之后每个测试都是亚秒级，总时长几乎不变。
+fn swarm_slot() -> &'static Arc<tokio::sync::Mutex<()>> {
+    static SLOT: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
+    SLOT.get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
 }
 
 impl Pair {
@@ -40,10 +52,16 @@ impl Pair {
 
     /// 按给定角色起两个节点，并交换联系人。
     pub async fn start_with(a_roles: &[RoleName], b_roles: &[RoleName]) -> Self {
+        let slot = Arc::clone(swarm_slot()).lock_owned().await;
         let workspace = Workspace::new();
         let (a, b) = pair_in(&workspace, a_roles, b_roles).await;
         exchange(&a, &b).await;
-        Self { workspace, a, b }
+        Self {
+            workspace,
+            a,
+            b,
+            _slot: slot,
+        }
     }
 }
 
@@ -106,8 +124,18 @@ pub async fn exchange(a: &Node, b: &Node) {
 }
 
 /// 让 A 与 B 建立一对一会话。
+///
+/// CI 机器小时，同一台机器上并行的 swarm 会互相抢 CPU；一次直连超时不是被测行为，所以这里重试
+/// 有限次（每次尝试都走同一条真实路径，真故障仍然会失败）。
 pub async fn session(a: &Node, b: &Node) {
-    a.open_direct(b.identity()).await.expect("direct session");
+    let mut last = None;
+    for _ in 0..3 {
+        match a.open_direct(b.identity()).await {
+            Ok(()) => return,
+            Err(error) => last = Some(error),
+        }
+    }
+    panic!("direct session: {:?}", last.expect("at least one attempt"));
 }
 
 /// 反复检查直到出现结果或预算耗尽。

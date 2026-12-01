@@ -2217,6 +2217,7 @@ dependencies = [
  "meshline-message",
  "meshline-storage",
  "meshline-transport",
+ "proptest",
  "serde",
  "thiserror 2.0.21",
  "tokio",

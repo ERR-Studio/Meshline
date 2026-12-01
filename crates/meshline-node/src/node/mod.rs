@@ -53,7 +53,7 @@ pub struct Node {
     pub(crate) channel: Arc<ObservedChannel<InternetChannel>>,
     pub(crate) inbox: Arc<InboxQueue>,
     pub(crate) chats: Mutex<BTreeMap<IdentityId, DirectChat>>,
-    pub(crate) seals: Mutex<BTreeMap<IdentityId, Arc<SharedSecret>>>,
+    pub(crate) seals: Mutex<BTreeMap<IdentityId, Vec<Arc<SharedSecret>>>>,
     pub(crate) bundles: Mutex<BTreeMap<IdentityId, PrekeyBundle>>,
     pub(crate) bundle_seen: Notify,
     pub(crate) ready: Mutex<Vec<IdentityId>>,

@@ -7,7 +7,7 @@
 use libp2p::Multiaddr;
 use libp2p::identity::Keypair;
 use meshline_core::NodeId;
-use meshline_internet::{DialPolicy, InternetConfig, RelayMode, endpoint_of};
+use meshline_internet::{DhtConfig, DialPolicy, InternetConfig, RelayMode, endpoint_of};
 use meshline_transport::PeerAddr;
 
 use crate::NodeError;
@@ -86,9 +86,24 @@ pub fn internet_config(config: &NodeConfig) -> Result<InternetConfig, NodeError>
         listen,
         relay,
         policy,
-        max_frame: meshline_internet::DEFAULT_MAX_FRAME,
+        max_frame: max_frame(),
+        dht: DhtConfig::default(),
     })
 }
+
+/// 单帧上限必须装得下一个密封信封：消息层的正文会被封装成定长桶，最大一档是 4 MiB，节点还要
+/// 在它外面加一个用途头。取默认的 64 KiB 会让一个合法的 20 KiB 正文在加密、上链之后才被传输层拒绝。
+#[must_use]
+pub fn max_frame() -> usize {
+    let largest = meshline_crypto::seal::bucket::BUCKETS
+        .last()
+        .copied()
+        .unwrap_or(meshline_internet::DEFAULT_MAX_FRAME);
+    largest + FRAME_HEADROOM
+}
+
+/// 用途头（1 字节）与长度前缀之外的余量，留给将来在信封外面加字段。
+const FRAME_HEADROOM: usize = 1024;
 
 fn listen_addresses(config: &NodeConfig) -> Result<Vec<Multiaddr>, NodeError> {
     if !config.network.public_addresses.is_empty() {
@@ -170,3 +185,6 @@ pub async fn register_peer(
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

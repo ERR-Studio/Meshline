@@ -16,32 +16,46 @@ use meshline_storage::{Ciphertext, ErasurePolicy, NodeCapacity, StorageService, 
 pub struct StoragePlane {
     service: Arc<StorageService>,
     fixed_policy: Option<ErasurePolicy>,
+    durable: bool,
     stored: Mutex<Vec<Vec<u8>>>,
 }
 
 impl StoragePlane {
-    /// 用注入的存储服务装配。
+    /// 用注入的存储服务装配。注入的实现（测试、或将来的持久化后端）负责把分片真正放到别处。
     #[must_use]
     pub fn new(service: Arc<StorageService>, fixed_policy: Option<ErasurePolicy>) -> Self {
         Self {
             service,
             fixed_policy,
+            durable: true,
             stored: Mutex::new(Vec::new()),
         }
     }
 
     /// 一台节点自己的存储面：候选节点是它自己和已知的存储对端。
     ///
-    /// 只有一个候选节点时存储服务会拒绝写入（`C-STO-3`：任何对象都不得只存在于一个节点），
-    /// 节点宁可报错也不悄悄把整个对象留在本地。
+    /// **这个存储面不写盘，也不把分片送到对端。** `StorageService::in_memory` 只把分片放进本进程的
+    /// 映射表，重启即失，对端什么也收不到——那恰好是 `C-STO-3` 禁止的「对象只存在于一个节点」。
+    /// 所以它标记为不可持久：写入会明确失败并说明欠账，而不是先报成功再丢数据。
+    ///
+    /// 等到 `meshline-storage` 的持久化、网络化分片后端落地，这个构造函数换成那个后端；在那之前
+    /// 只有装配层注入的存储面（测试里的进程内集群）才会接受写入。
     #[must_use]
     pub fn local(node: NodeId, peers: &[NodeId], fixed_policy: Option<ErasurePolicy>) -> Self {
         let mut nodes = vec![NodeCapacity::unlimited(node)];
         nodes.extend(peers.iter().map(|peer| NodeCapacity::unlimited(*peer)));
-        Self::new(
-            Arc::new(StorageService::in_memory(nodes, storage_seed(node))),
+        Self {
+            service: Arc::new(StorageService::in_memory(nodes, storage_seed(node))),
             fixed_policy,
-        )
+            durable: false,
+            stored: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// 这个存储面是否承诺把它们送达别处的节点并保留下来。
+    #[must_use]
+    pub const fn is_durable(&self) -> bool {
+        self.durable
     }
 
     /// 底层的存储服务。
@@ -65,11 +79,23 @@ impl StoragePlane {
     ///
     /// 对象不存在时返回 `Ok(None)`；分片搬运或重建失败时返回错误。
     pub fn ciphertext(&self, id: &BlobId) -> Result<Option<Ciphertext>, BlobError> {
+        self.require_durable()?;
         self.service
             .retrieve_ciphertext(id)
             .map_err(|error| BlobError::Rejected {
                 reason: storage_reason(&error),
             })
+    }
+
+    fn require_durable(&self) -> Result<(), BlobError> {
+        if self.durable {
+            Ok(())
+        } else {
+            Err(BlobError::Unavailable {
+                pending: "a durable, network-backed shard store (meshline-storage backend); the \
+                          in-process store loses shards on restart and sends nothing to peers",
+            })
+        }
     }
 
     fn policy_for(&self, len: usize) -> ErasurePolicy {
@@ -80,6 +106,7 @@ impl StoragePlane {
 
 impl BlobPort for StoragePlane {
     fn put(&self, ciphertext: &SealedBytes) -> Result<BlobId, BlobError> {
+        self.require_durable()?;
         if let Ok(mut stored) = self.stored.lock() {
             stored.push(ciphertext.as_bytes().to_vec());
         }

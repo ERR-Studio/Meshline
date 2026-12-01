@@ -10,6 +10,9 @@ use meshline_crypto::{MetadataOpener, Opener, PrekeyBundle, SessionHello};
 use crate::error::NodeError;
 use crate::node::{Node, PEER_BUDGET, now_ms};
 
+/// 每个对端保留几份会话封装密钥（够覆盖「重新握手之后再取旧附件」这种时序）。
+const SEAL_HISTORY: usize = 4;
+
 impl Node {
     /// 记下「对端已经接受会话」。
     pub(crate) async fn mark_ready(&self, from: NodeId) -> Result<(), NodeError> {
@@ -109,14 +112,29 @@ impl Node {
             &trust,
         )?;
         let device = hello.device().clone();
-        self.seals
-            .lock()
-            .await
-            .insert(sender.id(), std::sync::Arc::new(session.sealing_secret()));
+        self.remember_seal(sender.id(), session.sealing_secret())
+            .await;
         let mut service = self.message.lock().await;
         service.trust_device(sender, device.clone(), contact.registry.clone());
         service.install_session(&device, session);
         Ok(())
+    }
+
+    /// 记下一个对端的封装密钥，保留最近几次会话的。
+    ///
+    /// 附件是用**收到它时那条会话**的密钥封的；重新握手会生成新密钥，若只留最新一份，之前收到的
+    /// 附件就再也打不开了。所以按对端保留最近 [`SEAL_HISTORY`] 份，解密时逐一试。
+    pub(crate) async fn remember_seal(
+        &self,
+        peer: IdentityId,
+        secret: meshline_crypto::SharedSecret,
+    ) {
+        let mut seals = self.seals.lock().await;
+        let history = seals.entry(peer).or_default();
+        if history.len() == SEAL_HISTORY {
+            history.remove(0);
+        }
+        history.push(std::sync::Arc::new(secret));
     }
 
     /// 取回一条收到的附件并解封成本端明文。
@@ -131,7 +149,7 @@ impl Node {
         from: IdentityId,
         blob: &BlobId,
     ) -> Result<Vec<u8>, NodeError> {
-        let secret = self
+        let secrets = self
             .seals
             .lock()
             .await
@@ -146,12 +164,23 @@ impl Node {
                 .ok_or(meshline_message::BlobError::Rejected {
                     reason: "the storage plane does not hold this object",
                 })?;
-        let opener = Opener::new(
-            self.keystore.identity().public(),
-            self.keystore.device(),
-            &secret,
-        );
-        let envelope = MetadataOpener::open(&opener, ciphertext.as_bytes())?;
-        Ok(envelope.payload().to_vec())
+        let mut last = None;
+        for secret in secrets.iter().rev() {
+            let opener = Opener::new(
+                self.keystore.identity().public(),
+                self.keystore.device(),
+                secret,
+            );
+            match MetadataOpener::open(&opener, ciphertext.as_bytes()) {
+                Ok(envelope) => return Ok(envelope.payload().to_vec()),
+                Err(error) => last = Some(error),
+            }
+        }
+        Err(last.map_or(
+            NodeError::NoSession {
+                peer: from.to_string(),
+            },
+            NodeError::Crypto,
+        ))
     }
 }

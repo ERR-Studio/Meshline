@@ -135,12 +135,12 @@ impl Default for QuicSection {
     }
 }
 
+/// 默认只启用互联网通道。
+///
+/// ADR-0013 的示例里蓝牙与 Wi-Fi Direct 也在列表中，但它们的 OS 绑定尚未实现，而节点遇到未接线的
+/// 链路会拒绝启动；默认值必须是**能起来**的那一组，否则省略 `[transport]` 的合法配置反而起不来。
 fn all_channels() -> Vec<ChannelName> {
-    vec![
-        ChannelName::Internet,
-        ChannelName::Bluetooth,
-        ChannelName::WifiDirect,
-    ]
+    vec![ChannelName::Internet]
 }
 
 fn yes() -> bool {

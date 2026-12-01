@@ -94,6 +94,7 @@ pub(super) fn random_array<const N: usize>() -> Result<[u8; N], KeystoreError> {
     Ok(bytes)
 }
 
+#[cfg(unix)]
 pub(super) fn permissions_mode(metadata: &fs::Metadata) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     metadata.permissions().mode() & 0o777

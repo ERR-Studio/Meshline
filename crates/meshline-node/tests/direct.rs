@@ -99,3 +99,52 @@ async fn the_same_pair_can_send_both_ways_after_one_handshake() {
     .await
     .expect("bounded");
 }
+
+#[tokio::test]
+async fn a_rejected_send_keeps_the_session_alive() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let pair = Pair::start().await;
+        session(&pair.a, &pair.b).await;
+
+        // 超过最大封装桶的正文会被消息层在加密之前拒绝，但会话句柄必须还在。
+        let huge = vec![7_u8; 5 * 1024 * 1024];
+        let refused = pair.a.send_direct(pair.b.identity(), &huge, None).await;
+        assert!(refused.is_err(), "an oversized body is refused");
+
+        let id = pair
+            .a
+            .send_direct(pair.b.identity(), b"after the refusal", None)
+            .await
+            .expect("the session still works");
+        let received = eventually("b to hold the second message", || async {
+            pair.b.received_message(&id).await
+        })
+        .await;
+        assert_eq!(received.body(), b"after the refusal");
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn a_body_that_seals_into_a_large_bucket_still_crosses_the_wire() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let pair = Pair::start().await;
+        session(&pair.a, &pair.b).await;
+
+        // 20 KiB 的正文会被封装进 65,536 字节的定长桶；节点帧再加一个用途头，仍然必须过得去。
+        let body: Vec<u8> = (0..20 * 1024).map(|index| (index % 251) as u8).collect();
+        let id = pair
+            .a
+            .send_direct(pair.b.identity(), &body, None)
+            .await
+            .expect("a 20 KiB body is within the frame ceiling");
+        let received = eventually("b to hold the large body", || async {
+            pair.b.received_message(&id).await
+        })
+        .await;
+        assert_eq!(received.body(), body.as_slice());
+    })
+    .await
+    .expect("bounded");
+}

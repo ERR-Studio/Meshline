@@ -22,6 +22,9 @@ impl Node {
     /// 联系人不在簿里、对端在预算内没有应答、预共享包验签失败或通道发送失败时返回错误。
     pub async fn open_direct(&self, peer: IdentityId) -> Result<(), NodeError> {
         let contact = self.contact_or_err(peer).await?;
+        // 这一次是新的握手：上一次的「已就绪」不能替它回答，否则发起方会立刻返回并把新会话的
+        // 第一条消息送在一个还没装好钥匙的对端上。
+        self.ready.lock().await.retain(|ready| *ready != peer);
         self.send_frame(contact.node, NodeFrame::Prekey(self.prekey_bytes()?))
             .await?;
         self.send_frame(contact.node, NodeFrame::PrekeyRequest)
@@ -36,10 +39,7 @@ impl Node {
             now_ms(),
         )?;
         let secret = session.sealing_secret();
-        self.seals
-            .lock()
-            .await
-            .insert(peer, std::sync::Arc::new(session.sealing_secret()));
+        self.remember_seal(peer, session.sealing_secret()).await;
         let conversation = Conversation::direct(self.identity(), peer);
         let publisher = conversation.publisher(self.identity())?;
         let chat = DirectChat::new(conversation, publisher, peer, bundle.device().id(), session)?;
@@ -81,15 +81,17 @@ impl Node {
         let address = BTreeMap::from([(chat.peer_device(), contact.node)]);
         let id = message_id()?;
         let now = now_ms();
-        let outcome = {
+        // 无论发送链在哪一步失败，会话句柄都要放回去：一次被拒的发送不该让这个对端从此「没有会话」。
+        let outcome: Result<(), NodeError> = async {
             let mut service = self.message.lock().await;
             service.send(&mut chat, id, body, attachment, now)?;
             service.commit(&id)?;
             service
                 .dispatch(&id, &MessagePort::new(self.channel.as_ref()), &address)
                 .await?;
-            Ok::<(), NodeError>(())
-        };
+            Ok(())
+        }
+        .await;
         self.chats.lock().await.insert(peer, chat);
         outcome.map(|()| id)
     }

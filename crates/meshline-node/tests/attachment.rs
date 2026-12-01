@@ -85,3 +85,34 @@ async fn an_attachment_round_trips_through_the_shared_storage_plane_and_b_recons
     .await
     .expect("bounded");
 }
+
+#[tokio::test]
+async fn an_earlier_attachment_still_opens_after_a_new_handshake() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let pair = Pair::start().await;
+        session(&pair.a, &pair.b).await;
+
+        let id = pair
+            .a
+            .send_direct(pair.b.identity(), b"first", Some(ATTACHMENT))
+            .await
+            .expect("send with an attachment");
+        let received = eventually("b to hold the message", || async {
+            pair.b.received_message(&id).await
+        })
+        .await;
+        let blob = received.attachment().expect("a reference");
+
+        // B 主动再握一次手：这会生成一份新的会话封装密钥。
+        session(&pair.b, &pair.a).await;
+
+        let rebuilt = pair
+            .b
+            .load_attachment(pair.a.identity(), &blob)
+            .await
+            .expect("the attachment sealed with the earlier session still opens");
+        assert_eq!(rebuilt, ATTACHMENT);
+    })
+    .await
+    .expect("bounded");
+}

@@ -55,28 +55,27 @@ impl Node {
 
     /// 以所有者身份在一个频道上发布一条消息。
     ///
-    /// **当前限制**：`meshline_crypto::Channel` 不实现 `Clone`，`ChannelOutlet` 也只按值收下
-    /// 它、不还回来，所以一个频道对象在一次发布之后就不能再用。多发布几次需要 crypto 侧给出
-    /// `Channel: Clone` 或一个取回句柄的方法（已写进线程报告）。这里不做任何假装：第二个发布
-    /// 会报「本端没有这个频道」。
+    /// 发布只借用频道对象：每一条发布都由发布权柄现铸一张一次性凭证，所以同一个频道可以反复发布。
+    /// 频道簿的锁覆盖整次发布，因为发布序号与状态机的提交必须按同一次发布的顺序落到盘上。
     ///
     /// # Errors
     ///
     /// 频道不在本端手里、或发送链上任何一步失败时返回错误。
     pub async fn publish(&self, channel: ChannelId, body: &[u8]) -> Result<MessageId, NodeError> {
-        let held = self.channels.lock().await.remove(&channel).ok_or_else(|| {
-            NodeError::UnknownChannel {
+        let channels = self.channels.lock().await;
+        let held = channels
+            .get(&channel)
+            .ok_or_else(|| NodeError::UnknownChannel {
                 channel: hex::encode(channel.as_bytes()),
-            }
-        })?;
-        let owner = self.identity();
-        let publisher = held.conversation.publisher(owner)?;
+            })?;
+        let owner = self.keystore.identity();
+        let publisher = held.conversation.publisher(owner.id())?;
         let subscribers: Vec<IdentityId> = held.conversation.subscribers().copied().collect();
         let mut outlet = ChannelOutlet::new(
-            held.conversation,
+            held.conversation.clone(),
             publisher,
-            held.channel,
-            self.keystore.identity(),
+            &held.channel,
+            owner,
             subscribers,
         )?;
         let id = message_id()?;

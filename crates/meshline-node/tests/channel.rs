@@ -54,7 +54,18 @@ async fn a_published_channel_message_reaches_the_subscriber_and_the_subscriber_c
             matches!(refused, NodeError::UnknownChannel { .. }),
             "expected a refusal, got {refused:?}"
         );
-        // 频道仍归 A 所有，所以 A 侧的频道表不受影响（发布一次后对象已经交出去，这里只看拒绝）。
+        // 一次被拒绝的发布不能让频道从所有者手里消失：A 立刻还能在同一频道上再发一条，
+        // 说明发布只借用频道对象，一张发布凭证对应一条消息。
+        let second = pair
+            .a
+            .publish(channel, b"release notes: v1.1 fixes the installer")
+            .await
+            .expect("publish again");
+        let received = eventually("b to hold the second publication", || async {
+            pair.b.received_message(&second).await
+        })
+        .await;
+        assert_eq!(received.body(), b"release notes: v1.1 fixes the installer");
         assert_eq!(pair.b.subscriptions().await, vec![channel]);
     })
     .await

@@ -26,5 +26,8 @@ meshline-message = { path = "../meshline-message" }
 meshline-storage = { path = "../meshline-storage" }
 meshline-transport = { path = "../meshline-transport" }
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true

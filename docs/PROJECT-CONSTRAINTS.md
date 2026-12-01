@@ -278,6 +278,10 @@
 - **B1 文件长度**：单个源文件的目标是**少于 200 行**，硬上限是 **1000 行**，超过即 CI 失败。
   **不要按行数拆文件，按职责拆**：一个文件越过 200 行时，正确答案是拆出新模块，不是把文件写得再长一点。
   `scripts/check-file-size.sh` 负责检查；超过 200 行只会打印警告，超过 1000 行则失败。
+  **明示例外（仅限 200 行软警告）**：`chain/**` 不参与软警告。原因：FRAME 的 pallet 与
+  runtime 样板是宏约定——一个 pallet 的 `#[pallet::config]` + storage + events + errors + calls
+  是一个不可拆的声明块，`construct_runtime!` 是单个 item；按行数硬拆会把宏拆坏。硬上限 1000 行
+  对 `chain/**` 照常生效，没有例外。见 ADR-0008「后果」第二条。
 - **B2 排版**：`rustfmt.toml` 的 `max_width = 100` 是排版默认值，仓库没有单行宽度门禁。中文正文与文档
   注释不受宽度限制。
 - **B3 测试**：每个 PR 都要带测试，测试与被测行为同批合入。涉及密码、线协议编解码与纠删编码的路径使用属性
@@ -294,6 +298,15 @@
 - **B11 不安全的代码**：工作区禁止 `unsafe`（`unsafe_code = forbid`）。确需时先改这条规则与本规则，并在
   PR 里说明理由。
 - **B12 生成物**：不提交 `target/` 等生成物；`Cargo.lock` 要提交（这是可执行产物的仓库）。
+- **B13 链工作区**：激励链在仓库内独立的 `chain/` workspace，根 `Cargo.toml` 用 `exclude` 排除它。
+  因此根 `cargo build` 仍然只产出 `meshline-node` 一个可执行文件，`C-ROLE-1` / `C-ROLE-2` 字面成立。
+  `chain/` 是账本层基础设施，不承担 relay / storage / client 任何一种角色；`crates/` 不得依赖
+  `chain/`。链的依赖一律用 `=` 精确锁定到同一个 polkadot-sdk 发布train，记录在 `chain/VERSIONS.md`，
+  不得跟随分支或 git master。CI 为 `chain/` 单独设 job 与缓存键，根 job 不受其编译时间影响。
+  见 ADR-0008。
+- **B14 epoch 是跨模块全局参数**：结算周期（`EconomyConfig::epoch_secs`）同时决定经济结算、
+  贡献核验与审计窗口。改它等同于同时改三件事，必须走参数治理而不是顺手改一个常数；
+  链上读这个值的模块只允许通过 `EconomyProvider` 接缝读（见 ADR-0002「后果」）。
 
 ### 门禁与规则的对应
 

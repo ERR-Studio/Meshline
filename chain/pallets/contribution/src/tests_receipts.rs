@@ -421,3 +421,25 @@ fn a_receipt_claiming_more_than_its_envelope_is_dropped_without_sinking_the_batc
         assert_eq!(crate::RelayBytes::<Test>::get((epoch, RELAY)), 1_024);
     });
 }
+
+#[test]
+fn a_receipt_with_no_escrow_does_not_sink_the_rest_of_the_batch() {
+    new_test_ext(&[PAYER, RELAY]).execute_with(|| {
+        uncapped();
+        assert_ok!(crate::Pallet::<Test>::add_relay_bond(&RELAY, 1));
+        escrow_for(12, 1_024);
+        let epoch = Pallet::<Test>::epoch_now();
+        let recipient = recipient_pair();
+        // Envelope 13 was never charged, so its receipt has nothing to settle against. One dead
+        // receipt must not cost the relay the honest one beside it.
+        let dead = receipt(envelope(13), 1_024, epoch, &recipient);
+        let live = receipt(envelope(12), 1_024, epoch, &recipient);
+        let before = crate::mock::Balances::free_balance(RELAY);
+        assert_ok!(crate::Pallet::<Test>::settle_batch(
+            &RELAY,
+            epoch,
+            batch(alloc::vec![dead, live])
+        ));
+        assert!(crate::mock::Balances::free_balance(RELAY) > before);
+    });
+}

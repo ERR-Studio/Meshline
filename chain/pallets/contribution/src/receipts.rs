@@ -54,6 +54,7 @@ impl<T: crate::Config> Pallet<T> {
         let root = merkle_root(&leaves);
         let mut paid = 0u128;
         let mut reward_bytes = 0u64;
+        let mut first_error: Option<sp_runtime::DispatchError> = None;
         for item in receipts.iter() {
             let leaf = verifier::relay_digest(item);
             let due = economy.relay_fee(item.bytes);
@@ -68,23 +69,32 @@ impl<T: crate::Config> Pallet<T> {
             {
                 continue;
             }
-            let settled = <T::Ledger as EscrowSettlement<T::AccountId>>::settle_relay(
+            // Any settlement failure is that receipt's problem — a refunded, spent or self-paid
+            // escrow — and must not cost the relay the rest of its honest receipts. If nothing at all
+            // settled the batch still reports the first failure instead of pretending it worked.
+            let settled = match <T::Ledger as EscrowSettlement<T::AccountId>>::settle_relay(
                 &item.envelope,
                 relay,
                 &item.recipient_key,
                 item.bytes,
                 due - already,
                 epoch,
-            )?;
+            ) {
+                Ok(settled) => settled,
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                    continue;
+                }
+            };
             let claimed = already.saturating_add(settled.paid).min(due);
             ReceiptClaims::<T>::insert(leaf, claimed);
             if claimed >= due {
                 UsedReceipts::<T>::insert(leaf, ());
             }
-            // Reward weight follows the share of the fee that was actually paid, on the first
-            // payment only: a receipt the cap mostly withheld carried mostly-unpaid traffic, and a
-            // resubmission for the remainder must not add its bytes a second time.
-            if already == 0 && settled.paid > 0 {
+            // Reward weight follows the share of the fee actually paid. The sum over later payments
+            // is already bounded by the receipt's own bytes, because a settlement can never pay past
+            // its fee, so a remainder top-up correctly credits its own share.
+            if settled.paid > 0 {
                 let credited =
                     u64::try_from(u128::from(item.bytes).saturating_mul(settled.paid) / due.max(1))
                         .unwrap_or(item.bytes);
@@ -97,6 +107,11 @@ impl<T: crate::Config> Pallet<T> {
                     withheld: settled.withheld,
                     epoch,
                 });
+            }
+        }
+        if let Some(error) = first_error {
+            if paid == 0 {
+                return Err(error);
             }
         }
         crate::RelayBytes::<T>::mutate((epoch, relay.clone()), |settled| {

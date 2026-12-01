@@ -53,5 +53,5 @@ pub fn epoch_close() -> Weight {
 /// and pays every operator that qualifies, so the bound allows nine reads for 1024 candidates and
 /// 1024 transfers.
 pub fn emission() -> Weight {
-    weight(READ * 512 * 9 * 2 + WRITE * 512 + TRANSFER * 1_024, 4_096)
+    weight(READ * 512 * 12 * 2 + WRITE * 512 + TRANSFER * 1_024, 4_096)
 }

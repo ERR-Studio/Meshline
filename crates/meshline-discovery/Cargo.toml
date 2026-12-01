@@ -6,8 +6,18 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+blake3 = "1"
+ed25519-dalek = "3"
+getrandom = "0.3"
 thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 meshline-core = { path = "../meshline-core" }
+meshline-internet = { path = "../meshline-internet" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+libp2p.workspace = true
+proptest.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

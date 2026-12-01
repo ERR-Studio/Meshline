@@ -1,6 +1,6 @@
 //! 拨号与本地地址：驱动循环的输入口，以及供测试/运维观察的计数。
 
-use libp2p::Multiaddr;
+use libp2p::{Multiaddr, PeerId};
 
 use super::{Command, Shared};
 use std::sync::atomic::Ordering;
@@ -40,5 +40,23 @@ impl Shared {
 
     pub(crate) fn externals(&self) -> Vec<Multiaddr> {
         self.externals.lock().expect("state lock").clone()
+    }
+
+    pub(crate) fn addresses_of(&self, peer: PeerId) -> Vec<Multiaddr> {
+        self.addrs
+            .lock()
+            .expect("state lock")
+            .get(&peer)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn connected(&self) -> Vec<PeerId> {
+        self.connected
+            .lock()
+            .expect("state lock")
+            .iter()
+            .copied()
+            .collect()
     }
 }

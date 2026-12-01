@@ -33,12 +33,18 @@ pub use types::{Control, ProposalState, SpendProposal};
 /// treasury earns the right to back it.
 impl<T: Config> pallet_meshline_ledger::quota::QuotaBudget for Pallet<T> {
     fn quota_headroom() -> u128 {
+        // Roll first: without it a redemption made just after the boundary would still be judged
+        // against last window's release and last window's counter, so one actual month could spend
+        // the previous window's headroom and then the new window's as well.
+        Self::roll_window();
         let policy = Policy::<T>::get();
         let cap = ReleasedThisWindow::<T>::get() * u128::from(policy.quota_pool_bp) / 10_000;
         cap.saturating_sub(QuotaRedeemedThisWindow::<T>::get())
     }
 
     fn record_quota_redemption(amount: u128) {
+        // Recorded against the window `quota_headroom` rolled into, not a stale one.
+        Self::roll_window();
         QuotaRedeemedThisWindow::<T>::mutate(|paid| *paid = paid.saturating_add(amount));
     }
 }

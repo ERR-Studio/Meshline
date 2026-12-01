@@ -72,6 +72,12 @@ impl<T: crate::Config> Pallet<T> {
         Bonds::<T>::insert(who, bond);
         // Permanent, so withdrawing and re-bonding cannot collect a second subsidy.
         crate::Activated::<T>::insert(who, ());
+        // An unbond scheduled *before* activation must not hand the bond back early: the quota's
+        // premise is that the capital behind it stays locked for the activation window.
+        let unlock = Self::now_secs().saturating_add(economy.activation_lock_secs);
+        if UnbondAt::<T>::get(who).is_some_and(|at| at < unlock) {
+            UnbondAt::<T>::insert(who, unlock);
+        }
         let quota = economy.activation_quota;
         T::Quota::grant_quota(who, quota).map_err(|_| Error::<T>::QuotaUnavailable)?;
         Self::deposit_event(Event::Activated {

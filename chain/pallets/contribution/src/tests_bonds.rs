@@ -173,3 +173,22 @@ fn the_bond_value_matches_the_parts() {
         assert!(Pallet::<Test>::bond_value(&bond) < 1_000 * NANO_PER_COIN);
     });
 }
+
+#[test]
+fn activating_after_scheduling_an_unbond_extends_the_lock() {
+    new_test_ext(&[1]).execute_with(|| {
+        let economy = EconomyConfig::ratified();
+        // The bypass this guards: bond, schedule, wait out the short cooldown, activate, withdraw
+        // immediately — and keep a 90-day quota with no capital behind it.
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        assert_ok!(crate::Pallet::<Test>::activate(&1));
+        advance(economy.unbond_cooldown_secs);
+        assert_noop!(
+            crate::Pallet::<Test>::withdraw(&1),
+            Error::<Test>::UnbondTooEarly
+        );
+        advance(economy.activation_lock_secs - economy.unbond_cooldown_secs);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
+    });
+}

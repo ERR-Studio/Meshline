@@ -265,3 +265,22 @@ fn a_new_month_rolls_the_allowance_before_judging_a_proposal() {
         ));
     });
 }
+
+#[test]
+fn the_budget_judges_the_window_it_is_actually_in() {
+    new_test_ext().execute_with(|| {
+        use pallet_meshline_ledger::quota::QuotaBudget;
+        let id = propose(10, 5_000_000 * COIN, PurposeTag::RelaySubsidy);
+        assert_ok!(Pallet::<Test>::approve(&2, id));
+        assert_ok!(Pallet::<Test>::approve(&3, id));
+        advance(7 * 86_400);
+        assert_ok!(Pallet::<Test>::execute(id));
+        assert_eq!(Pallet::<Test>::quota_headroom(), 25_000 * COIN);
+        // Cross the boundary without anyone calling `roll_window` first: the budget rolls itself, so
+        // last window's release cannot be spent again on top of the new window's.
+        advance(MONTH_SECS);
+        assert_eq!(Pallet::<Test>::quota_headroom(), 0);
+        Pallet::<Test>::record_quota_redemption(1_000);
+        assert_eq!(crate::QuotaRedeemedThisWindow::<Test>::get(), 1_000);
+    });
+}

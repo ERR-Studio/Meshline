@@ -345,7 +345,7 @@ pub mod pallet {
         ///
         /// Permissionless and moneyless: the unspent remainder was never a balance and simply lapses.
         #[pallet::call_index(4)]
-        #[pallet::weight(crate::weights::refund_escrow())]
+        #[pallet::weight(crate::weights::expire_quota())]
         pub fn expire_quota(origin: OriginFor<T>, who: T::AccountId) -> DispatchResult {
             ensure_signed(origin)?;
             Self::drop_lapsed_quota(&who)

@@ -43,6 +43,17 @@ pub struct EmissionConfig {
     pub median_multiple: u32,
     /// Hard per-operator ceiling, in basis points of the operator pool (2%).
     pub operator_cap_bp: u32,
+    /// Per-epoch income ceiling as a share of the operator's own bond, in basis points (50%).
+    ///
+    /// The pool may not pay one operator more in an epoch than half of what it has locked. That is
+    /// what makes reward capture cost capital rather than traffic: to earn N Coin an epoch an
+    /// operator must lock roughly 2N for the lock period, and the unbond cooldown keeps that capital
+    /// from rotating. Raising this pays operators faster and makes the pool farmable by anyone with a
+    /// small bond; lowering it slows bootstrap and rewards only the deeply bonded.
+    ///
+    /// **Ratified** by the Captain on 2026-12-01 (option 1: a capital-proportional ceiling rather than
+    /// a higher `min_bond`), and reported to raiot for an ADR-0003 amendment.
+    pub bond_yield_cap_bp: u32,
     /// How many epochs an unallocated remainder may be carried before it folds into the next tier.
     pub max_carry_epochs: u32,
     /// Capacity multiplier of one relay circuit slot in GiB-equivalents.
@@ -78,6 +89,7 @@ impl EmissionConfig {
             pass_lookback_epochs: 30,
             median_multiple: 4,
             operator_cap_bp: 200,
+            bond_yield_cap_bp: 5_000,
             max_carry_epochs: 4,
             relay_slot_gib: 10,
             storage_gib_weight: 1,
@@ -100,6 +112,12 @@ impl EmissionConfig {
     #[must_use]
     pub const fn operator_ceiling(&self, operator_pot: u128) -> u128 {
         operator_pot * self.operator_cap_bp as u128 / 10_000
+    }
+
+    /// The most one operator may earn in an epoch from the capital it has at risk.
+    #[must_use]
+    pub const fn bond_income_cap(&self, bond: u128) -> u128 {
+        bond * self.bond_yield_cap_bp as u128 / 10_000
     }
 }
 

@@ -171,7 +171,10 @@ impl<T: crate::Config> Pallet<T> {
                 .checked_mul(*weight)
                 .map(|scaled| scaled / weight_total)
                 .unwrap_or(0)
-                .min(ceiling);
+                .min(ceiling)
+                // Reward capture costs capital: an operator cannot earn more in an epoch than its own
+                // bond allows, whatever the pot and its weight say.
+                .min(cfg.bond_income_cap(Self::bond_value(&Bonds::<T>::get(&share.who))));
             if due == 0 {
                 continue;
             }

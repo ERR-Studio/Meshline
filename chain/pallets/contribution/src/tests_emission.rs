@@ -61,9 +61,10 @@ fn an_epoch_pays_the_validator_slice_and_then_the_operators() {
         let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
         // 15% of the pool balance goes to the validator slice.
         assert_eq!(balance_of(7_780), 150_000 * COIN);
-        // The operator pot is 85%, and each of two operators is capped at 2% of it.
+        // The operator pot is 85%; each of two operators is capped by the 2% pot ceiling and, below
+        // it, by what its own bond may earn in an epoch.
         let pot = 850_000 * COIN;
-        let ceiling = pot * 200 / 10_000;
+        let ceiling = (pot * 200 / 10_000).min(100 * COIN / 2);
         assert_eq!(balance_of(1) - one, ceiling);
         assert_eq!(balance_of(2) - two, ceiling);
         assert_eq!(Emitted::<Test>::get(), 150_000 * COIN + 2 * ceiling);
@@ -250,5 +251,44 @@ fn withdrawing_ends_the_service_clock() {
         let before = balance_of(1);
         let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
         assert_eq!(balance_of(1), before);
+    });
+}
+
+#[test]
+fn the_minimum_bond_operator_cannot_out_earn_its_bond() {
+    new_test_ext(&[1]).execute_with(|| {
+        // A pot far larger than the bond could ever claim: the bond ceiling is what binds.
+        pot(10_000_000 * COIN);
+        eligible(1, 100);
+        let before = balance_of(1);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        let bond = 100 * COIN;
+        let cap = Emission::<Test>::get().bond_income_cap(bond);
+        assert_eq!(cap, bond * 5_000 / 10_000);
+        assert_eq!(
+            balance_of(1) - before,
+            cap,
+            "the bond ceiling binds, not the pot"
+        );
+        // What the ceiling refused stays owed through the usual carry path.
+        assert!(EmissionCarry::<Test>::get().0 > 0);
+    });
+}
+
+#[test]
+fn a_larger_bond_earns_proportionally_more_up_to_the_pot_ceiling() {
+    new_test_ext(&[1, 2]).execute_with(|| {
+        // Pot 100,000 Coin: its 2% per-operator ceiling is 2,000, above both bond ceilings below.
+        pot(100_000 * COIN);
+        eligible(1, 100);
+        eligible(2, 900);
+        let (one, two) = (balance_of(1), balance_of(2));
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        let small = balance_of(1) - one;
+        let large = balance_of(2) - two;
+        // 100 Coin bond allows 50, a 900 Coin bond allows 450.
+        assert_eq!(small, 50 * COIN);
+        assert_eq!(large, 450 * COIN);
+        assert_eq!(large, 9 * small, "the ceiling scales with capital at risk");
     });
 }

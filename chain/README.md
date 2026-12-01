@@ -88,6 +88,14 @@ at most four epochs before it folds into the next tier. Eligibility is the ADR's
 at least `min_bond` (100 Coin), `min_service_days` (30) in service, a `min_pass_bp` (99%) pass rate over
 `pass_lookback_epochs` (30), and no revocation. Every number is in `EmissionConfig`.
 
+The per-epoch income ceiling is the **smaller** of `operator_cap_bp` (2%) of the operator pot and
+`bond_yield_cap_bp` (50%) of the operator's own bond, so reward capture costs capital rather than
+traffic: to earn N Coin an epoch an operator must have roughly 2N locked, and the 14-day unbond cooldown
+keeps that capital from rotating. Raising the share pays operators faster and makes the pool farmable
+with a small bond; lowering it slows bootstrap and rewards only the deeply bonded.
+**已由 Captain 拍板 2026-12-01** (option 1: a capital-proportional ceiling rather than a higher
+`min_bond`), and reported to raiot for an ADR-0003 amendment rather than edited into the ADR here.
+
 Two seams, deliberately left open and named here so nobody assumes they are closed:
 
 1. **The validator slice lands in `ValidatorPool`, not on the block author.** The runtime has no

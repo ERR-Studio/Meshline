@@ -67,15 +67,17 @@ pub(super) fn publish_new(key: &StateKey, path: &Path, plaintext: &[u8]) -> Resu
     match installed {
         Ok(()) => sync_dir(&dir),
         // exFAT / FAT / 部分 FUSE 与网络挂载没有硬链接。那里退回「独占创建再写」：不覆盖的保证仍在
-        // （`create_new` 由内核判定），但内容不在临时文件里预演，掉电可能留下半份文件——这一条写进
-        // 文档，只在这种文件系统上出现。
+        // （`create_new` 由内核判定）。写失败时把半份文件删掉、写成功后照样 fsync 目录，所以这一条
+        // 与临时文件那条给出同一个结果：要么完整的一份，要么没有。差别只在掉电瞬间——见
+        // `docs/at-rest-encryption.md`。
         Err(source)
             if matches!(
                 source.kind(),
                 std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
             ) =>
         {
-            install_exclusive(path, &sealed)
+            install_exclusive(path, &sealed)?;
+            sync_dir(&dir)
         }
         Err(source) => Err(VaultError::Io {
             what: "installing a new sealed state file",
@@ -92,13 +94,16 @@ fn install_exclusive(path: &Path, sealed: &[u8]) -> Result<(), VaultError> {
         what: "creating a new sealed state file",
         source,
     })?;
-    handle
-        .write_all(sealed)
-        .and_then(|()| handle.sync_all())
-        .map_err(|source| VaultError::Io {
+    if let Err(source) = handle.write_all(sealed).and_then(|()| handle.sync_all()) {
+        // 半份文件顶着正式名字比「没有文件」更糟：重试会被 `create_new` 拒掉，读又读不出来。
+        drop(handle);
+        let _ = std::fs::remove_file(path);
+        return Err(VaultError::Io {
             what: "writing a new sealed state file",
             source,
-        })
+        });
+    }
+    Ok(())
 }
 
 /// 原子发布一段字节（已经是要写的内容）。`vault.toml` 用它，因为那份文件本身不加密。

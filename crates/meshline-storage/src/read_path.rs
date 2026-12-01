@@ -1,0 +1,75 @@
+//! 读取路径：凑 k 个分片、逐片校验摘要、重建密文、在端侧解密（规格 §4、C-STO-4）。
+//!
+//! 失败一律关闭：少一个分片就报 [`StorageError::ThresholdNotMet`]，摘要不符就报
+//! [`StorageError::DigestMismatch`]，不存在「先返回能读的部分」这种降级。
+
+use crate::{
+    StorageError, ciphertext::Ciphertext, codec::ErasureCoder, manifest::ObjectManifest,
+    shard::Shard, store::ShardStore, write_path::ContentSealer,
+};
+
+/// 取回仍然存在的分片，并逐片核对清单里的摘要。
+///
+/// 节点上没有的分片留空（交给门槛判定），摘要不符则立刻失败：损坏比缺失更值得报警。
+///
+/// # Errors
+///
+/// 分片搬运失败，或某一片的字节与摘要不符时返回错误。
+pub fn gather(
+    store: &dyn ShardStore,
+    manifest: &ObjectManifest,
+) -> Result<Vec<Shard>, StorageError> {
+    let mut shards = Vec::with_capacity(manifest.shards.len());
+    for slot in &manifest.shards {
+        let Some(bytes) = store.get(&slot.node, &manifest.key(slot.index))? else {
+            continue;
+        };
+        let shard = Shard {
+            index: slot.index,
+            bytes,
+            digest: slot.digest,
+        };
+        if !shard.verify() {
+            return Err(StorageError::DigestMismatch { index: slot.index });
+        }
+        shards.push(shard);
+    }
+    shards.sort_unstable_by_key(|shard| shard.index);
+    Ok(shards)
+}
+
+/// 按清单重建密文。
+///
+/// # Errors
+///
+/// 可用分片少于门槛，或重建失败时返回错误。
+pub fn recover_ciphertext(
+    store: &dyn ShardStore,
+    coder: &dyn ErasureCoder,
+    manifest: &ObjectManifest,
+) -> Result<Ciphertext, StorageError> {
+    let shards = gather(store, manifest)?;
+    let have = u16::try_from(shards.len()).map_err(|_| StorageError::Internal {
+        reason: "live shard count does not fit in a 16-bit index",
+    })?;
+    let need = manifest.threshold();
+    if have < need {
+        return Err(StorageError::ThresholdNotMet { have, need });
+    }
+    coder.reconstruct(manifest.policy, manifest.shape()?, &shards)
+}
+
+/// 取回明文：重建密文之后才解密，解密只发生在持有密钥的端侧。
+///
+/// # Errors
+///
+/// 重建失败，或密文无法用当前密钥解开时返回错误。
+pub fn recover_plaintext(
+    store: &dyn ShardStore,
+    coder: &dyn ErasureCoder,
+    sealer: &dyn ContentSealer,
+    manifest: &ObjectManifest,
+) -> Result<Vec<u8>, StorageError> {
+    let ciphertext = recover_ciphertext(store, coder, manifest)?;
+    sealer.open(&ciphertext)
+}

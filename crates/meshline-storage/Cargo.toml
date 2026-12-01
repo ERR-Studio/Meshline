@@ -9,6 +9,16 @@ publish = false
 thiserror.workspace = true
 meshline-core = { path = "../meshline-core" }
 meshline-incentive = { path = "../meshline-incentive" }
+# Reed-Solomon over GF(256). 选它而不是手写伽罗瓦域算术：矩阵、引擎与测试都是评审过的，
+# 手写场运算是最容易悄悄写错又最难发现的一类代码。许可证 MIT AND BSD-3-Clause，两者都在
+# deny.toml 的 allow 列表里。
+reed-solomon-simd = "3.1"
+# 分片摘要只用来发现传输或落盘损坏，是非密码学摘要；密码学哈希要等规格 §9#5 的评审，
+# 因此这里刻意不引入 sha2/blake3。默认特性关掉，只留 xxhash64，依赖面只有 cfg-if。
+twox-hash = { version = "2.1", default-features = false, features = ["xxhash64"] }
+
+[dev-dependencies]
+proptest = "1.12"
 
 [lints]
 workspace = true

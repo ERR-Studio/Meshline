@@ -32,8 +32,16 @@ export interface ClientApi {
   /** 保存一个换来的公钥。真实节点接线之前一律返回 `node-not-wired`。 */
   addContact(exchange: ContactExchange): Promise<Contact>;
 
-  /** Coin 余额。真实节点接线之前一律返回 `node-not-wired`，不显示编造的数字。 */
+  /** Coin 余额。链客户端接通之前返回 `stand-in`，并在 `standIn` 里指名替身。 */
   coinBalance(): Promise<CoinBalance>;
+
+  /**
+   * 订阅节点推过来的消息。返回退订函数。
+   *
+   * 这是「收到的消息不用刷新就出现」的唯一通道：节点收到就推，UI 不轮询。外壳没有这条通道时
+   * 实现可省略，但真实节点后端一定提供它。
+   */
+  onIncomingMessage?(handler: (message: Message) => void): Promise<() => void>;
 }
 
 /** 判断一次调用是否失败，并收窄成 `ClientApiFailure`。 */

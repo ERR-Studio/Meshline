@@ -1,9 +1,11 @@
 //! Tauri 外壳的 ClientApi 实现：这里是唯一一处「UI 如何拿到数据」的传输代码。
 //!
 //! 它自己不产生任何数据，也不伪造成功：每个方法把结果转给外壳里的 Rust `ClientApi`，
-//! 失败原样抛成 [`ClientApiFailureError`]。Rust 侧的替身实现是 `StandInClientApi`。
+//! 失败原样抛成 [`ClientApiFailureError`]。Rust 侧的实现是 `NodeClientApi`（真节点）。
+//! 收到的消息由外壳 emit `meshline://message` 事件推来，这里只负责把它接上，不轮询。
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 import type { ClientApi } from './client';
 import { ClientApiFailureError, normalizeFailure } from './errors';
@@ -38,5 +40,7 @@ export function createTauriClient(): ClientApi {
         value: exchange.value,
       }),
     coinBalance: () => call<CoinBalance>('coinBalance', 'coin_balance'),
+    onIncomingMessage: async (handler) =>
+      listen<Message>('meshline://message', (event) => handler(event.payload)),
   };
 }

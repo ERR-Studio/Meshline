@@ -5,56 +5,7 @@
 
 use serde::Serialize;
 
-/// 角色配置的来源：文件，或普通用户设备的默认值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RoleOrigin {
-    /// 从配置文件读到。
-    File,
-    /// 文件不存在，按 C-ROLE-3 以客户端角色启动。
-    Default,
-}
-
-/// 数据来源。`stand-in` 时界面必须持续标注，避免把样本当成真实网络数据。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Provenance {
-    /// 真实节点。
-    #[serde(rename = "node")]
-    Node,
-    /// 明确标注的内存替身实现。
-    #[serde(rename = "stand-in")]
-    StandIn,
-}
-
-/// 启动画面需要的角色信息。角色只能来自配置文件或默认值，没有命令行开关这条路。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RoleSnapshot {
-    /// 已启用的角色，客户端始终在其中。
-    pub roles: Vec<String>,
-    /// 配置里声明的第一条公网地址（multiaddr）。
-    pub public_address: Option<String>,
-    /// 配置里的人类可读标签，只用于显示。
-    pub profile_name: Option<String>,
-    /// 角色取自哪个路径。
-    pub source: String,
-    /// 来源方式。
-    pub origin: RoleOrigin,
-}
-
-/// 启动快照。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Startup {
-    /// 角色。
-    pub role: RoleSnapshot,
-    /// 编译进这份二进制的全部能力，与角色无关（C-ROLE-4）。
-    pub capabilities: Vec<String>,
-    /// 节点版本。
-    pub node_version: String,
-    /// 数据来源。
-    pub provenance: Provenance,
-}
+pub use crate::client::startup::{NodeStatus, Provenance, RoleOrigin, RoleSnapshot, Startup};
 
 /// 会话类型。恰好三种（C-CONV-1）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

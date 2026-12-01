@@ -1,10 +1,20 @@
-//! 外壳的后端层：接缝（`api`）、线上形状（`types`）、唯一实现（`standin`）与它的只读样本（`catalogue`）。
+//! 外壳的后端层：接缝（`api`）、失败形状（`errors`）、线上形状（`types`、`startup`）、
+//! 真实实现（`node`），以及**只在测试里编译**的替身（`standin`、`catalogue`）。
 
 pub mod api;
-pub mod catalogue;
-pub mod standin;
+pub mod errors;
+pub mod node;
+pub mod startup;
 pub mod types;
 
-pub use api::{ClientApi, ClientApiError};
+#[cfg(test)]
+pub mod catalogue;
+#[cfg(test)]
+pub mod standin;
+
+pub use api::ClientApi;
+pub use errors::{ClientApiError, ClientApiErrorKind};
+pub use node::NodeClientApi;
+#[cfg(test)]
 pub use standin::StandInClientApi;
-pub use types::RoleSnapshot;
+pub use startup::{NodeStatus, Provenance, RoleOrigin, RoleSnapshot, Startup};

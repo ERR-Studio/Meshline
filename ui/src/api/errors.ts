@@ -4,6 +4,9 @@ import type { ClientApiErrorKind, ClientApiFailure } from './types';
 
 const KIND_DETAIL: Record<ClientApiErrorKind, string> = {
   'node-not-wired': '这件事需要真实节点，当前外壳里的客户端是明确标注的替身实现',
+  'node-unavailable': '节点没有起来：原因见上方，界面不会显示空列表代替它',
+  'stand-in': '这条路径上仍然是一个有名字的替身实现，不提供真实数值',
+  'internal': '外壳内部的一次失败，原因见详情',
   'shell-unavailable': '界面没有运行在 Tauri 外壳里，取不到任何后端',
   'not-found': '所要的会话或消息不在当前数据里',
   'config-invalid': '角色配置文件读不出来，或写的内容不合法',
@@ -27,10 +30,12 @@ export function normalizeFailure(operation: string, cause: unknown): ClientApiFa
     const kind = (cause as { kind?: unknown }).kind;
     if (typeof kind === 'string' && kind in KIND_DETAIL) {
       const detail = (cause as { detail?: unknown }).detail;
+      const standIn = (cause as { standIn?: unknown }).standIn;
       return {
         kind: kind as ClientApiErrorKind,
         operation,
         detail: typeof detail === 'string' ? detail : KIND_DETAIL[kind as ClientApiErrorKind],
+        ...(typeof standIn === 'string' ? { standIn } : {}),
       };
     }
   }

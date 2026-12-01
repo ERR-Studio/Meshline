@@ -162,6 +162,31 @@ export async function loadBalance(): Promise<void> {
   }
 }
 
+/**
+ * 一条节点推过来的消息落进记录：会话窗口开着时它直接出现在对话里，不需要刷新，也不是轮询来的。
+ *
+ * 同一条消息重复推来（传输层重发）按编号去重，界面不会出现两份。
+ */
+export function applyIncoming(message: Message): void {
+  if (session.selectedId === message.conversationId && !session.messages.some((existing) => existing.id === message.id)) {
+    session.messages = [...session.messages, message];
+  }
+  const current = session.conversations.find((item) => item.id === message.conversationId);
+  if (current !== undefined) {
+    const updated: Conversation = { ...current, lastMessageAtMs: message.sentAtMs };
+    session.conversations = [updated, ...session.conversations.filter((item) => item.id !== current.id)];
+  }
+}
+
+/** 接上节点的事件流。外壳没有这条通道时不报错：界面照样能读，只是收不到主动推送。 */
+export async function subscribeIncoming(): Promise<void> {
+  const api = client;
+  if (api === null || api.onIncomingMessage === undefined) {
+    return;
+  }
+  await api.onIncomingMessage(applyIncoming);
+}
+
 /** 当前选中的会话。 */
 export function selectedConversation(): Conversation | null {
   return session.conversations.find((item) => item.id === session.selectedId) ?? null;

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::client::api::ClientApiError;
+use crate::client::errors::ClientApiError;
 
 /// 指向角色配置文件的环境变量。命令行 `--config` 优先于它。
 pub const CONFIG_ENV: &str = "MESHLINE_CONFIG";

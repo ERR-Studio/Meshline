@@ -16,8 +16,12 @@ export type Role = 'client' | 'relay' | 'storage' | 'bootstrap';
 /** 本端身份在会话里的位置。Channel 订阅者不是成员（规格「会话类型」），因此单独取值。 */
 export type SelfRole = 'owner' | 'member' | 'subscriber';
 
-/** 数据从哪来：真实节点，还是明确标注的替身实现。 */
-export type Provenance = 'node' | 'stand-in';
+/**
+ * 数据从哪来：真实节点、明确标注的替身实现，或者节点根本没起来。
+ *
+ * 没有第四种取值：不存在「样本数据配上一个看起来像实时」的状态。
+ */
+export type Provenance = 'node' | 'stand-in' | 'unavailable';
 
 /** 角色快照。角色只可能来自配置文件或客户端默认值，没有「命令行开关」这个来源（C-ROLE-3）。 */
 export interface RoleSnapshot {
@@ -32,6 +36,17 @@ export interface RoleSnapshot {
   readonly origin: 'file' | 'default';
 }
 
+/** 节点的运行状态。没起来时 `failure` 就是界面要显示的原因。 */
+export interface NodeStatus {
+  readonly running: boolean;
+  /** 起不来时的原因原文。 */
+  readonly failure?: string;
+  /** 本端身份指纹（`MHL1-…`），供线下核对。 */
+  readonly identity?: string;
+  /** 本端的通道标识。 */
+  readonly nodeId?: string;
+}
+
 /** 启动画面需要的一切。UI 显示的角色只能来自这里，不得自行推断。 */
 export interface Startup {
   readonly role: RoleSnapshot;
@@ -39,6 +54,10 @@ export interface Startup {
   readonly capabilities: readonly string[];
   readonly nodeVersion: string;
   readonly provenance: Provenance;
+  /** 节点状态。 */
+  readonly node: NodeStatus;
+  /** 这条路径上仍然由替身顶着的部分，名字即界面要显示的名字（例如 IncentiveClientStandIn）。 */
+  readonly standIns: readonly string[];
 }
 
 /** 会话列表中的一项。 */
@@ -86,10 +105,13 @@ export interface Contact {
 /** 受检的错误类别。UI 按类别给出固定文案，不解析后端字符串。 */
 export type ClientApiErrorKind =
   | 'node-not-wired'
+  | 'node-unavailable'
+  | 'stand-in'
   | 'shell-unavailable'
   | 'not-found'
   | 'config-invalid'
-  | 'invalid-request';
+  | 'invalid-request'
+  | 'internal';
 
 /** ClientApi 的失败值。`node-not-wired` 表示这件事需要真实节点，替身实现不假装成功。 */
 export interface ClientApiFailure {
@@ -97,4 +119,6 @@ export interface ClientApiFailure {
   /** 被拒绝的操作名，例如 `sendMessage`。 */
   readonly operation: string;
   readonly detail: string;
+  /** 顶着这条路径的替身实现的名字（只有 `stand-in` 类别带它）。 */
+  readonly standIn?: string;
 }

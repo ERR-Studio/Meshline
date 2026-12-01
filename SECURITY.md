@@ -9,7 +9,7 @@
 
 ## 报告
 
-**不要公开提 issue。**
+**不要在公开的 issue 里写问题细节。**
 
 1. 首选：仓库 **Security** 标签 → **Report a vulnerability**（GitHub 私有漏洞报告）。内容只有维护者
    能看到，后续沟通、修复与披露协调都在那里进行。这个入口需要仓库所有者先在 Settings → Code security

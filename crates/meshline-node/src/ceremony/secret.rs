@@ -27,6 +27,10 @@ const SCHEMA_VERSION: u32 = 1;
 const NOTE: &str = "the seven genesis private keys. No node reads this file at runtime: a node boots from the public artifact alone. Losing four or more of these keys freezes the bootstrap list at its current version; regenerating while at least four are alive is the only safe response to partial loss.";
 
 /// 使用者可读写的权限位。
+///
+/// 只在 Unix 上有意义：Windows 的文件权限是 ACL，`OpenOptions::mode` 不起作用，仪式在那边的私钥
+/// 文件拿的是父目录继承下来的 ACL，不是 0600。这与 `keystore/file.rs` 里记的是同一条欠账。
+#[cfg(unix)]
 const SECRET_MODE: u32 = 0o600;
 
 /// 私钥文件已存在且没有 `force` 时拒绝。调用方在写任何东西之前调用它，好让错误在人来得及反应的地方

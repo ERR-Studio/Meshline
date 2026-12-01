@@ -7,7 +7,9 @@
 use super::super::source::Source;
 #[cfg(unix)]
 use super::super::source::read_fd;
-use super::{TEST_PASSPHRASE, temp};
+use super::TEST_PASSPHRASE;
+#[cfg(unix)]
+use super::temp;
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 

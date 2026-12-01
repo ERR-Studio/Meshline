@@ -10,6 +10,7 @@
 //! [`VaultError::WrongPassphrase`]——界面不必按「口令是从哪来的」分情况。
 
 use std::io::Read;
+#[cfg(unix)]
 use std::path::Path;
 
 use super::error::VaultError;

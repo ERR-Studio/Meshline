@@ -137,11 +137,8 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-/// 目录项也要落盘，否则掉电之后文件在、目录里没有它。
-///
-/// Windows 上 `File::open` 打不开目录（要 `FILE_FLAG_BACKUP_SEMANTICS`），所以那一步在那里直接跳过，
-/// 与本 crate 其它落盘路径的欠账一致：Windows 的「目录项耐久」还没有实现。
-#[cfg(unix)]
+/// 目录项也要落盘，否则掉电之后文件在、目录里没有它。平台的差别（Windows 上这一步是空操作）在
+/// [`crate::fs_sync`] 里，与本 crate 其它落盘路径同一条欠账。
 fn sync_dir(dir: &Path) -> Result<(), VaultError> {
     crate::fs_sync::sync_dir(dir).map_err(|source| VaultError::Io {
         what: "syncing a state directory",

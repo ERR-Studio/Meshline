@@ -59,15 +59,14 @@ fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
         .expect("a sends through the node");
     assert_eq!(sent.body, SECRET);
     assert!(sent.from_self);
-    assert_ne!(
-        sent.state,
-        MessageState::Delivered,
-        "the first state is before the receiver confirms"
-    );
-    // 发送不写本地草稿式的假状态：三态只由节点推进。
+    // 发送返回的状态只可能是三态之一：界面那边不造状态，节点说什么就是什么。这里不钉「一定是
+    // 未投递」——回环上的确认可能比这次读取还快，那不是缺陷。「没确认就不显示已投递」由
+    // `tests/restart.rs` 用一条对端真的够不着的消息来验，那一条是确定的。
     assert!(matches!(
         sent.state,
-        MessageState::LocalPendingChain | MessageState::OnChainPendingDelivery
+        MessageState::LocalPendingChain
+            | MessageState::OnChainPendingDelivery
+            | MessageState::Delivered
     ));
 
     // 发送端：节点把状态推到终点。

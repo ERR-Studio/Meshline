@@ -69,6 +69,14 @@ pub trait ShardStore: Send + Sync {
         key: &ShardKey,
         expected: ShardDigest,
     ) -> Result<Option<Vec<u8>>, StorageError>;
+
+    /// 这个仓库里的分片能不能活过一次重启。
+    ///
+    /// 默认是假的，而且**只有实现方自己知道**：远端仓库不能替对端回答这个问题——协议里没有对端
+    /// 的持久性声明，而对端的内存就是丢失。所以一个未经声明的远端确认不能被当成持久。
+    fn survives_restart(&self) -> bool {
+        false
+    }
 }
 
 type StoredKey = (NodeId, ShardKey);
@@ -170,5 +178,19 @@ impl ShardStore for InMemoryShardStore {
             Some(_) => Err(StorageError::DigestMismatch { index: key.index }),
             None => Ok(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_in_memory_store_does_not_survive_a_restart() {
+        let store = InMemoryShardStore::new();
+        assert!(
+            !store.survives_restart(),
+            "a table in memory is gone with the process; nothing may claim otherwise"
+        );
     }
 }

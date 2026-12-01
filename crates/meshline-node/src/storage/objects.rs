@@ -6,7 +6,9 @@
 use std::sync::atomic::Ordering;
 
 use meshline_core::BlobId;
-use meshline_storage::{Ciphertext, ErasurePolicy, ObjectManifest, StorageError, policy_for_size};
+use meshline_storage::{
+    Ciphertext, ErasurePolicy, ObjectManifest, ShardStore, StorageError, policy_for_size,
+};
 
 use super::StoragePlane;
 
@@ -47,18 +49,23 @@ impl StoragePlane {
     }
 
     /// 按最近一次写入的结果改写 `durable`。
+    ///
+    /// 判据只有一条：**每一片都落在活得过重启的仓库里**。本端仓库自己回答这一点（内存表答否）；
+    /// 落在别处的分片一律答否——协议里没有对端的持久性声明，一个确认只说明「我收到了」，不说明
+    /// 「我重启之后还在」。分片落盘之后，这条就会开始说真话。
     pub(super) fn record(&self, manifest: Option<&ObjectManifest>) {
         let Some(local) = self.local else {
             return;
         };
-        let spread = manifest.is_some_and(|manifest| {
+        let survives = self.shards.survives_restart();
+        let everywhere_durable = manifest.is_some_and(|manifest| {
             manifest
                 .stripes
                 .iter()
                 .flat_map(|stripe| &stripe.slots)
-                .any(|slot| slot.node != local)
+                .all(|slot| slot.node == local && survives)
         });
-        self.durable.store(spread, Ordering::Relaxed);
+        self.durable.store(everywhere_durable, Ordering::Relaxed);
     }
 
     pub(super) fn policy_for(&self, len: usize) -> ErasurePolicy {

@@ -73,7 +73,7 @@ impl StoragePlane {
             remote: None,
             endpoint: None,
             bridge: AsyncBridge::new("meshline-storage")?,
-            durable: AtomicBool::new(true),
+            durable: AtomicBool::new(false),
             stored: Mutex::new(Vec::new()),
         })
     }
@@ -122,10 +122,11 @@ impl StoragePlane {
         })
     }
 
-    /// 这个存储面是否真的把分片放到了别处并保留下来。
+    /// 最近一次写入的分片是否都落在**活得过重启**的仓库里。
     ///
-    /// 取的是**最近一次写入的真实结果**：所有分片都被对端确认过、且至少有一片落在别的节点上，
-    /// 才是 `true`。构造参数不影响它。
+    /// 构造参数不影响它，配置也不影响它。对端确认只说明「收到了」；协议里没有对端的持久性
+    /// 声明，而对端的内存就是丢失，所以只要有一片在别处，答案就是 `false`——直到分片真的落盘、
+    /// 并且对端能声明自己也落了盘。这一条宁可保守，也不拿一句「已持久」去换一次丢数据。
     #[must_use]
     pub fn is_durable(&self) -> bool {
         self.durable.load(Ordering::Relaxed)

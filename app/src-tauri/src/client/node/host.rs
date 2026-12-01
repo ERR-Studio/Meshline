@@ -8,8 +8,11 @@
 //! - **记录**：发出去与收进来的消息都落在 [`Transcript`] 里。
 //! - **事件**：节点推来的消息由 [`super::pump`] 接住，记进记录并转给外壳的 sink。
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use meshline_core::IdentityId;
 use meshline_node::Node;
 use meshline_node::contacts::{Contact, ContactBook};
 use meshline_node::node::now_ms;
@@ -41,6 +44,16 @@ pub(super) struct NodeHost {
     transcript: Arc<Mutex<Transcript>>,
     /// 事件推给谁。没有 sink 时事件只落进记录。
     sink: Mutex<Option<Sink>>,
+    /// 已经与哪些对端握过手（会话在本端成立）。
+    handshaked: Mutex<BTreeSet<IdentityId>>,
+    /// 每个对端最近一次发送的时间。
+    sent_at: Mutex<BTreeMap<IdentityId, Instant>>,
+    /// 每个对端最近一次「已投递」确认的时间。
+    confirmed_at: Mutex<BTreeMap<IdentityId, Instant>>,
+    /// 每个对端一把发送锁：同一对端的握手与发送不并发。
+    send_locks: Mutex<BTreeMap<IdentityId, Arc<AsyncMutex<()>>>>,
+    /// 先于本端记录到达的确认。确认可能比 `send_direct` 的返回值早，那时本端还不知道它属于哪个会话。
+    early_confirmations: Mutex<BTreeSet<meshline_core::MessageId>>,
 }
 
 impl NodeHost {
@@ -54,6 +67,11 @@ impl NodeHost {
             start_lock: AsyncMutex::new(()),
             transcript: Arc::new(Mutex::new(Transcript::default())),
             sink: Mutex::new(None),
+            handshaked: Mutex::new(BTreeSet::new()),
+            sent_at: Mutex::new(BTreeMap::new()),
+            confirmed_at: Mutex::new(BTreeMap::new()),
+            send_locks: Mutex::new(BTreeMap::new()),
+            early_confirmations: Mutex::new(BTreeSet::new()),
         }
     }
 
@@ -110,7 +128,7 @@ impl NodeHost {
                 if let Ok(mut state) = self.start.lock() {
                     state.node = Some(Arc::clone(&node));
                 }
-                pump::spawn(&node, Arc::clone(self));
+                pump::spawn(&node, self);
                 Ok(node)
             }
             Err(error) => {
@@ -153,6 +171,97 @@ impl NodeHost {
     /// 本端记录。
     pub(super) fn transcript(&self) -> &Arc<Mutex<Transcript>> {
         &self.transcript
+    }
+
+    /// 同一对端的发送排队走：一次握手 + 一次发送，不会两条同时在路上。
+    pub(super) fn send_lock(&self, peer: IdentityId) -> Arc<AsyncMutex<()>> {
+        let mut locks = match self.send_locks.lock() {
+            Ok(locks) => locks,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        Arc::clone(locks.entry(peer).or_default())
+    }
+
+    /// 记下「这个对端的会话在本端成立」。
+    pub(super) fn mark_handshaked(&self, peer: IdentityId) {
+        if let Ok(mut peers) = self.handshaked.lock() {
+            peers.insert(peer);
+        }
+    }
+
+    /// 记下一条消息刚发出去。
+    pub(super) fn note_sent(&self, peer: IdentityId) {
+        if let Ok(mut sent) = self.sent_at.lock() {
+            sent.insert(peer, Instant::now());
+        }
+    }
+
+    /// 一条确认到了，但本端还不知道它属于哪个会话（消息记录还没写进去）。
+    pub(super) fn remember_confirmation(&self, id: meshline_core::MessageId) {
+        if let Ok(mut ids) = self.early_confirmations.lock() {
+            ids.insert(id);
+        }
+    }
+
+    /// 这条消息的确认是不是先到过。取走之后不再重复计数。
+    pub(super) fn take_confirmation(&self, id: &meshline_core::MessageId) -> bool {
+        self.early_confirmations
+            .lock()
+            .map(|mut ids| ids.remove(id))
+            .unwrap_or(false)
+    }
+
+    /// 记下这个对端确认收到了一条消息（「已投递」推进）。
+    pub(super) fn note_confirmed(&self, peer: IdentityId) {
+        if let Ok(mut confirmed) = self.confirmed_at.lock() {
+            confirmed.insert(peer, Instant::now());
+        }
+    }
+
+    /// 是否还需要握手：本端还没与它对过手，或者上一次发送一直没有被确认。
+    ///
+    /// 后一种情况是对端重启的痕迹：它的会话在内存里没了，而本端那条消息停在「已上链待投递」。
+    pub(super) fn needs_handshake(&self, peer: IdentityId) -> bool {
+        let handshaked = self
+            .handshaked
+            .lock()
+            .map(|peers| peers.contains(&peer))
+            .unwrap_or(false);
+        if !handshaked {
+            return true;
+        }
+        self.outstanding_send(peer)
+    }
+
+    fn outstanding_send(&self, peer: IdentityId) -> bool {
+        let sent = self
+            .sent_at
+            .lock()
+            .ok()
+            .and_then(|sent| sent.get(&peer).copied());
+        let confirmed = self
+            .confirmed_at
+            .lock()
+            .ok()
+            .and_then(|confirmed| confirmed.get(&peer).copied());
+        match (sent, confirmed) {
+            (Some(sent), Some(confirmed)) => confirmed < sent,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    /// 在确认到来之前等一下：同一会话下连续发送不该因为「还没确认」就重新握手。
+    ///
+    /// 等不到就说明那条消息大概到不了对端（对端重启过），这时重新握手是唯一能恢复的路。
+    pub(super) async fn wait_confirmed(&self, peer: IdentityId, budget: Duration) {
+        let deadline = Instant::now() + budget;
+        while self.outstanding_send(peer) {
+            if Instant::now() >= deadline {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     fn recorded_node(&self) -> Option<Arc<Node>> {

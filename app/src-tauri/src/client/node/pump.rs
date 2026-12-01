@@ -33,41 +33,61 @@ pub(crate) enum UiEvent {
     },
 }
 
-/// 订阅节点的事件流，直到通道关闭。
-pub(super) fn spawn(node: &Arc<Node>, host: Arc<NodeHost>) {
+/// 订阅节点的事件流，直到通道关闭或宿主消失。
+///
+/// 这里只持 [`std::sync::Weak`]，而且**只在拿到事件之后才升级**：宿主拥有运行时，运行时拥有这个
+/// 任务，跨越 `await` 的强引用会让「丢掉客户端」永远关不掉节点。
+pub(super) fn spawn(node: &Arc<Node>, host: &Arc<NodeHost>) {
     let mut events = node.subscribe();
+    let host = Arc::downgrade(host);
     tokio::spawn(async move {
         loop {
-            match events.recv().await {
-                Ok(NodeEvent::Received(message)) => {
+            let event = match events.recv().await {
+                Ok(event) => event,
+                // 订阅者慢了，最早的几条被丢掉。丢掉的入站消息没有第二条路径能补回来（节点的重发
+                // 会被它自己去重），所以这里把漏掉的条数如实交给界面，而不是当作没发生。
+                Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                    if let Some(host) = host.upgrade() {
+                        host.emit(UiEvent::Gap {
+                            dropped: usize::try_from(dropped).unwrap_or(usize::MAX),
+                        });
+                    }
+                    continue;
+                }
+                Err(_) => return,
+            };
+            let Some(host) = host.upgrade() else {
+                return;
+            };
+            match event {
+                NodeEvent::Received(message) => {
                     let view = received(&host, &message);
                     if let Ok(mut transcript) = host.transcript().lock() {
                         transcript.record(view.clone(), None);
                     }
                     host.emit(UiEvent::Message(view));
                 }
-                Ok(NodeEvent::Advanced { id, state }) => {
+                NodeEvent::Advanced { id, state } => {
                     let conversation_id = host
                         .transcript()
                         .lock()
                         .ok()
                         .and_then(|transcript| transcript.conversation_of(&id));
-                    if let Some(conversation_id) = conversation_id {
-                        host.emit(UiEvent::State {
-                            conversation_id,
-                            message_id: id.to_string(),
-                            state: view::state(state),
-                        });
+                    let Some(conversation_id) = conversation_id else {
+                        // 确认可以先于本端的记录到达；先收着，记录落地时再算。
+                        host.remember_confirmation(id);
+                        continue;
+                    };
+                    // 会话标识就是发送方身份：这条确认证明那条会话在对端是活的。
+                    if let Ok(peer) = view::peer(&conversation_id) {
+                        host.note_confirmed(peer);
                     }
-                }
-                // 订阅者慢了，最早的几条被丢掉。丢掉的入站消息没有第二条路径能补回来（节点的重发
-                // 会被它自己去重），所以这里把漏掉的条数如实交给界面，而不是当作没发生。
-                Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                    host.emit(UiEvent::Gap {
-                        dropped: usize::try_from(dropped).unwrap_or(usize::MAX),
+                    host.emit(UiEvent::State {
+                        conversation_id,
+                        message_id: id.to_string(),
+                        state: view::state(state),
                     });
                 }
-                Err(_) => break,
             }
         }
     });

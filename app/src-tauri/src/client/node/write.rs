@@ -8,6 +8,9 @@ use super::{NodeClientApi, error, view};
 use crate::client::errors::ClientApiError;
 use crate::client::types::{CoinBalance, ContactView, MessageView};
 
+/// 等上一次发送被确认的窗口。信封在此之内没被确认，就当作对端的会话已经没了。
+const CONFIRM_BUDGET: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl NodeClientApi {
     /// 发一条消息：握手、发送、问状态，一步都不跳过。
     pub(super) fn deliver(
@@ -24,12 +27,12 @@ impl NodeClientApi {
         let peer = view::peer(conversation_id)?;
         self.host.run(async {
             let node = self.host.ensure_node().await?;
-            // 每一条消息都重新握手。缓存「这个对端已经握过手」看着更省，但对端重启之后它的会话
-            // 在内存里已经没了，而本端缓存仍然为真——发送会静默地停在「已上链待投递」，没有任何
-            // 信号能把缓存纠正回来。重新握手的代价是一次往返，换的是「发出去就一定有人能解」。
-            node.open_direct(peer)
-                .await
-                .map_err(|error| error::node_failure("sendMessage", &error))?;
+            // 同一对端的握手 + 发送排队走：两条消息同时重握手会让接收端只留最后一条会话，而帧之间
+            // 的到达顺序不受保证。
+            let lock = self.host.send_lock(peer);
+            let _guard = lock.lock().await;
+            self.session_for(&node, peer).await?;
+            self.host.note_sent(peer);
             let id = node
                 .send_direct(peer, body.as_bytes(), None)
                 .await
@@ -49,6 +52,10 @@ impl NodeClientApi {
             };
             if let Ok(mut transcript) = self.host.transcript().lock() {
                 transcript.record(message.clone(), Some(id));
+            }
+            // 确认可能比这条记录先到：那时它没找到会话，只能先收着。
+            if self.host.take_confirmation(&id) {
+                self.host.note_confirmed(peer);
             }
             Ok(message)
         })
@@ -74,6 +81,31 @@ impl NodeClientApi {
                     )
                 })
         })
+    }
+
+    /// 发送之前确认会话还活着。
+    ///
+    /// 不无条件重握手：每次重握手都会让接收端换掉当前会话，而帧的到达顺序不受保证——上一条消息
+    /// 可能还没被解开，新的 Hello 已经替换了它的钥匙。所以先等上一次发送被确认；确认不了（对端
+    /// 重启过，它的会话在内存里没了）才重新握手。
+    async fn session_for(
+        &self,
+        node: &meshline_node::Node,
+        peer: meshline_core::IdentityId,
+    ) -> Result<(), ClientApiError> {
+        if !self.host.needs_handshake(peer) {
+            return Ok(());
+        }
+        // 上一条还没被确认时，先给它一个确认的窗口：同一会话下连发不该变成连着手。
+        self.host.wait_confirmed(peer, CONFIRM_BUDGET).await;
+        if !self.host.needs_handshake(peer) {
+            return Ok(());
+        }
+        node.open_direct(peer)
+            .await
+            .map_err(|error| error::node_failure("sendMessage", &error))?;
+        self.host.mark_handshaked(peer);
+        Ok(())
     }
 
     /// Coin 余额：节点在跑，但这条路上仍然只有替身。

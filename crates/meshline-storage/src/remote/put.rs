@@ -24,10 +24,16 @@ impl ShardService {
     }
 
     fn release_peer(&self, peer: &NodeId, lock: &Arc<tokio::sync::Mutex<()>>) {
-        if Arc::strong_count(lock) > 2 {
+        let Ok(mut peers) = self.peers.lock() else {
             return;
-        }
-        if let Ok(mut peers) = self.peers.lock() {
+        };
+        // 同 [`super::server::ShardService::release_key`]：判定与移除在同一把表锁里，否则刚克隆
+        // 走这把锁的人会和下一个新建锁的人同时进临界区。
+        let lone = peers
+            .get(peer)
+            .is_some_and(|entry| Arc::ptr_eq(entry, lock))
+            && Arc::strong_count(lock) <= 2;
+        if lone {
             peers.remove(peer);
         }
     }
@@ -84,9 +90,28 @@ impl ShardService {
 
     /// 拼好的整片：核对摘要，然后按一整片收下。
     ///
-    /// 提交是幂等的：一次提交的回执丢了、对端重发同一条提交帧时，那一片**已经**在仓库里了，
-    /// 这里按「收下了」回答，而不是把一个已经成功的写入报成格式错误。
+    /// 整条提交路径（查重、拼装、落盘）都在这个对端的临界区里，所以重复提交只有两种下场：第一
+    /// 条还在写时它排在后面等，写完之后查重命中、答「收下了」；或者它先到、第一条排在后面等。
+    /// 两种都不会被报成格式错误——一次已经成功的写入不该因为回执丢了而失败。
     pub(super) async fn commit(
+        &self,
+        from: &NodeId,
+        key: &ShardKey,
+        digest: ShardDigest,
+        meta: ChunkMeta,
+    ) -> Reply {
+        let Some(lock) = self.peer_lock(from) else {
+            return Reply::Refused(Refusal::Unavailable);
+        };
+        let reply = {
+            let _held = lock.lock().await;
+            self.commit_locked(from, key, digest, meta).await
+        };
+        self.release_peer(from, &lock);
+        reply
+    }
+
+    async fn commit_locked(
         &self,
         from: &NodeId,
         key: &ShardKey,
@@ -99,7 +124,7 @@ impl ShardService {
             _ => {}
         }
         match self.assemblies.commit(from, key, meta) {
-            Ok(bytes) => self.store_put(from, key, &digest, &bytes).await,
+            Ok(bytes) => self.store_put_locked(from, key, &digest, &bytes).await,
             Err(refusal) => Reply::Refused(refusal),
         }
     }

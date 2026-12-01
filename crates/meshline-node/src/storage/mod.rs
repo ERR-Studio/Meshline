@@ -31,8 +31,9 @@ use std::sync::{Arc, Mutex};
 
 use meshline_core::NodeId;
 use meshline_storage::{
-    ContentBlobIds, ErasurePolicy, PeerAuth, PeerSet, QuotaConfig, ReedSolomon, RemoteShardStore,
-    ReplySink, RequestPolicy, RoutedStore, ShardServer, ShardService, StorageService,
+    ContentBlobIds, ErasurePolicy, FileManifests, PeerAuth, PeerSet, QuotaConfig, ReedSolomon,
+    RemoteShardStore, ReplySink, RequestPolicy, RoutedStore, ShardServer, ShardService,
+    StorageService,
 };
 use meshline_transport::Channel;
 
@@ -102,6 +103,13 @@ impl StoragePlane {
         serving: bool,
         root: Option<PathBuf>,
     ) -> Result<Self, NodeError> {
+        // 清单和分片是一件事的两半：分片在盘上而清单不在，对象等于丢了。两者同一个仓库根。
+        let manifests = match &root {
+            Some(root) => Some(Arc::new(
+                FileManifests::open(FileManifests::beside(root)).map_err(NodeError::Storage)?,
+            )),
+            None => None,
+        };
         let shards = match root {
             Some(root) => LocalShards::disk(root)?,
             None => LocalShards::memory(),
@@ -115,13 +123,17 @@ impl StoragePlane {
         let server = Some(ShardServer::new(endpoint, replies));
         let afar: Arc<dyn meshline_storage::ShardStore> = remote.clone();
         let routed = Arc::new(RoutedStore::new(local, here, afar));
-        let service = Arc::new(StorageService::with_peers(
+        let service = StorageService::with_peers(
             Arc::new(ReedSolomon::new()),
             Arc::clone(&routed) as Arc<dyn meshline_storage::ShardStore>,
             Arc::new(ContentBlobIds::new()),
             peers,
             seed_of(local),
-        ));
+        );
+        let service = Arc::new(match manifests {
+            Some(files) => service.with_persisted_manifests(files),
+            None => service,
+        });
         Ok(Self {
             service,
             fixed_policy,

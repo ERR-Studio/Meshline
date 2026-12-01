@@ -68,6 +68,15 @@ impl StorageService {
         }
     }
 
+    /// 把清单也落到这套仓库的盘上：重启之后对象仍然找得到自己的分片。
+    ///
+    /// 装配之后才能挂：账本一旦开始被共享，插进去的记录就不会再回填到新挂的目录里。
+    #[must_use]
+    pub fn with_persisted_manifests(mut self, files: Arc<crate::disk::FileManifests>) -> Self {
+        self.objects.attach(files);
+        self
+    }
+
     /// 全内存装配：Reed-Solomon + 内存分片仓库 + 计数器标识。
     ///
     /// `meshline-node` 在真实后端与真实标识源接入前用它起步；测试也用它。

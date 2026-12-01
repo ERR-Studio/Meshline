@@ -93,11 +93,15 @@ impl FileShardStore {
     }
 
     fn release_key(&self, key: &ShardKey, lock: &Arc<tokio::sync::Mutex<()>>) {
-        // 还握着的人不止本端一个时留着这把锁，别让后来者拿到一把新的、绕过排队。
-        if Arc::strong_count(lock) > 2 {
+        let Ok(mut keys) = self.keys.lock() else {
             return;
-        }
-        if let Ok(mut keys) = self.keys.lock() {
+        };
+        // 判定与移除必须在同一把表锁里：先看计数、再取锁的话，中间可以有人刚把同一把锁克隆走，
+        // 而条目已经被删掉——下一个人就会建一把新的，两个人同时写同一个键。
+        // 表里那份 + 本端这份 = 2 说明没有别人握着。
+        let lone = keys.get(key).is_some_and(|entry| Arc::ptr_eq(entry, lock))
+            && Arc::strong_count(lock) <= 2;
+        if lone {
             keys.remove(key);
         }
     }

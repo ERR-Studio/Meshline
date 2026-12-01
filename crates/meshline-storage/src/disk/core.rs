@@ -19,6 +19,8 @@ use crate::{MAX_SHARD_BYTES, StorageError, store::ShardKey};
 pub(super) struct Disk {
     pub(super) root: PathBuf,
     accounting: Mutex<Accounting>,
+    /// 哪些目录层已经确认落盘：每个目录在一个进程里只 fsync 一次。
+    dirs: layout::DurableDirs,
 }
 
 impl Disk {
@@ -32,6 +34,7 @@ impl Disk {
         Ok(Self {
             root,
             accounting: Mutex::new(accounting),
+            dirs: layout::DurableDirs::new(),
         })
     }
 
@@ -60,7 +63,7 @@ impl Disk {
                 reason: "a different shard already occupies that key",
             });
         }
-        layout::publish(&self.root, &path, bytes).map_err(step(
+        layout::publish(&self.root, &self.dirs, &path, bytes).map_err(step(
             "a shard file could not be written and fsynced into place",
         ))?;
         self.lock()?.record(owner, key, bytes.len() as u64);

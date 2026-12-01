@@ -64,11 +64,41 @@ pub(super) fn publish_new(key: &StateKey, path: &Path, plaintext: &[u8]) -> Resu
     let installed = std::fs::hard_link(&temp, path);
     // 链接装好之后临时名就没用了；删不掉只留下一个 0600 的密文临时文件，不影响状态。
     let _ = std::fs::remove_file(&temp);
-    installed.map_err(|source| VaultError::Io {
-        what: "installing a new sealed state file",
+    match installed {
+        Ok(()) => sync_dir(&dir),
+        // exFAT / FAT / 部分 FUSE 与网络挂载没有硬链接。那里退回「独占创建再写」：不覆盖的保证仍在
+        // （`create_new` 由内核判定），但内容不在临时文件里预演，掉电可能留下半份文件——这一条写进
+        // 文档，只在这种文件系统上出现。
+        Err(source)
+            if matches!(
+                source.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            install_exclusive(path, &sealed)
+        }
+        Err(source) => Err(VaultError::Io {
+            what: "installing a new sealed state file",
+            source,
+        }),
+    }
+}
+
+fn install_exclusive(path: &Path, sealed: &[u8]) -> Result<(), VaultError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    set_private(&mut options);
+    let mut handle = options.open(path).map_err(|source| VaultError::Io {
+        what: "creating a new sealed state file",
         source,
     })?;
-    sync_dir(&dir)
+    handle
+        .write_all(sealed)
+        .and_then(|()| handle.sync_all())
+        .map_err(|source| VaultError::Io {
+            what: "writing a new sealed state file",
+            source,
+        })
 }
 
 /// 原子发布一段字节（已经是要写的内容）。`vault.toml` 用它，因为那份文件本身不加密。

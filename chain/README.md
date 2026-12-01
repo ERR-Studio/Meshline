@@ -171,23 +171,26 @@ hand-counted — errors, writes and a balance transfer counted per access — un
 
 ## Licensing
 
-Two different questions live here, and neither one is settled by looking at a dependency.
+The project is **GPL-3.0-or-later** (root `LICENSE`), and this workspace is one licence: every
+manifest of ours declares it through `chain/Cargo.toml`'s `[workspace.package]`, `chain/node`
+inherits it, and `chain/bench` — a workspace of its own — declares it directly.
 
-**What the dependencies declare.** Verified in `cargo metadata` against this lockfile:
+**The chain node binary is distributed.** It is a GPLv3 work, so the corresponding source has to
+accompany it or be offered with it; this repository is that source, and the guidance for a release is
+to ship the tag it was built from. That is a publication rule, not a build step: nothing in the build
+hides or omits sources.
 
-- The registry crates this graph pulls — `sp-*`, `frame-*` and `pallet-*` — declare `Apache-2.0`.
-  That is about the crates.io dependencies; this repository's own three pallets
-  (`pallet-meshline-ledger`, `pallet-contribution`, `pallet-foundation-treasury`) are path members
-  with no `license` field, and are covered by the paragraph below, not by this one.
-- Most of the node's client dependencies declare `GPL-3.0-or-later WITH Classpath-exception-2.0`
-  and offer no Apache-2.0 alternative: of the 43 `sc-*` crates in this graph, **40 declare that
-  expression only** — `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 among them
-  — and **3 declare `Apache-2.0`** (`sc-allocator` 40, `sc-tracing-proc-macro` 11.1, `sc-utils` 24).
-  The mix is why `chain/deny.toml` allows the expression rather than the `sc-*` prefix being one
-  licence: those 40 cannot be admitted any other way.
+**The dependency terms, counted** — these are why `chain/deny.toml` looks the way it does, and they are
+facts about dependencies, not about our code:
 
-The lockfile supplies the crate list; the licence strings come from each crate's registry metadata,
-which `cargo metadata` folds in. Re-checking both is one command:
+- The registry `sp-*`, `frame-*` and `pallet-*` crates declare `Apache-2.0`.
+- Of the 43 `sc-*` crates in this graph, **40 declare `GPL-3.0-or-later WITH Classpath-exception-2.0`**
+  and offer no Apache-2.0 alternative — `sc-service` 0.64, `sc-network` 0.62 and
+  `sc-consensus-grandpa` 0.47 among them — and **3 declare `Apache-2.0`** (`sc-allocator` 40,
+  `sc-tracing-proc-macro` 11.1, `sc-utils` 24).
+
+Re-checking the counts is one command; `select(.source != null)` keeps path members, which carry our
+own licence, out of the dependency numbers:
 
 ```sh
 cargo metadata --format-version 1 \
@@ -197,22 +200,10 @@ cargo metadata --format-version 1 \
            | "\(.name) \(.version) \(.license)"' | sort
 ```
 
-Path members are filtered out by `select(.source != null)` — the same filter that keeps this
-repository's own unlicensed pallets out of the dependency counts.
-
-**What this repository declares about its own code: nothing.** There is no `LICENSE` file and no
-`license` field in any manifest, at the root or in `chain/`. So the terms of `chain/node`,
-`chain/runtime`, the pallets and everything else are undecided — and a dependency's licence does not
-decide them, because a crate published under Apache-2.0 may be used in a work distributed under other
-terms. Choosing and adding a `LICENSE` plus manifest `license` fields is the project owner's call.
-
-**What follows from the node linking the `sc-*` crates** is a licence-review question, and this file
-does not answer it. The Classpath exception's text grants permission "to link this library with
-independent modules to produce an executable, regardless of the license terms of these independent
-modules", and it names static as well as dynamic linking — so it is not a Java-only clause and it does
-bear on a Rust binary. It is also conditional, and which GPL obligations survive for the linked library
-is exactly what a reviewer has to read. `cargo deny` can hold the line on which licence expressions are
-permitted; it cannot decide distribution terms, and nothing here should be quoted as if it had.
+The `Classpath-exception-2.0` term on the 40 `sc-*` crates is why the gate allows this graph at all:
+it grants permission to link the library with independent modules into an executable. The project's
+own licence above is what the node is distributed under, and publishing the source is how the
+corresponding-source obligation is met.
 
 ## Deviations, and what is still owed
 

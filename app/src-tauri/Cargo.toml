@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 description = "Meshline 桌面外壳：Tauri v2，加载 ui/ 的构建产物，并从配置文件读取角色。所有节点运行的仍是 meshline-node 这一份产物。"
 publish = false
+license = "GPL-3.0-or-later"
 
 # 独立 workspace：Tauri 依赖需要 webkit2gtk 等系统库，不能混进根工作区的
 # fmt / clippy / test 门禁，否则那些 job 会在没有系统库的 runner 上失败。

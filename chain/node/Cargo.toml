@@ -3,6 +3,7 @@ name = "meshline-chain-node"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 build = "build.rs"
 description = "The Meshline incentive chain's node: Aura authoring, GRANDPA finality, JSON-RPC."

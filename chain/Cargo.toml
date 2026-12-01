@@ -36,6 +36,7 @@ version = "0.0.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 # --- polkadot-sdk train `2611.0.0` (see chain/VERSIONS.md) ---

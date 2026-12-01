@@ -28,6 +28,26 @@ ignore = [
   # crypto-bigint arrives with frame-support's ecdsa/k256 support, which this chain does not use for
   # any settlement path; the constant-time issue needs secret scalars in that backend.
   { id = "RUSTSEC-2026-0387", reason = "ecdsa support from frame-support is unused by this chain's settlement" },
+  # The hickory DNS crates arrive through `libp2p-dns` (sc-network -> libp2p), which the node uses to
+  # resolve `/dns/` components of peer multiaddrs. They are not on the settlement path: no chain
+  # state, no extrinsic and no consensus decision goes through them. Every one of these advisories is
+  # a DNS parsing, DNSSEC-validation or compression-cost defect, and the pinned train resolves
+  # hickory-proto to versions the advisory database lists as having no fixed release yet
+  # (chain/VERSIONS.md forbids moving the train). Re-review each on any sc-network or libp2p-dns bump.
+  { id = "RUSTSEC-2026-0119", reason = "hickory-proto via libp2p-dns; peer-address DNS only, no fixed release for the pinned version" },
+  { id = "RUSTSEC-2026-0487", reason = "hickory-proto via libp2p-dns; peer-address DNS only, no fixed release for the pinned version" },
+  { id = "RUSTSEC-2026-0489", reason = "hickory-proto via libp2p-dns; peer-address DNS only, no fixed release for the pinned version" },
+  { id = "RUSTSEC-2026-0490", reason = "hickory-proto zone-file lexer via libp2p-dns; the node never parses zone files" },
+  { id = "RUSTSEC-2026-0491", reason = "hickory-proto via libp2p-dns; peer-address DNS only, no fixed release for the pinned version" },
+  { id = "RUSTSEC-2026-0505", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0511", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0512", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0514", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0530", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0531", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0550", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0551", reason = "hickory-proto DNSSEC validation via libp2p-dns; the node resolves plain names and validates no DNSSEC" },
+  { id = "RUSTSEC-2026-0381", reason = "webpki-roots bundle via rustls; the node verifies no TLS peer and the list is rebuilt on each crate bump" },
 ]
 
 [licenses]
@@ -48,6 +68,22 @@ allow = [
     "Unlicense",
     "CC0-1.0",
     "MPL-2.0",
+    # 40 of the 43 `sc-*` crates in this graph declare exactly this expression and no Apache-2.0
+    # alternative (`sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 among them);
+    # the other three, `sc-utils`, `sc-allocator` and `sc-tracing-proc-macro`, declare Apache-2.0.
+    # The registry `sp-*`, `frame-*` and `pallet-*` crates declare Apache-2.0; the repository's own
+    # three pallets are path members that declare no licence at all, so they are not part of that
+    # count. This entry is what admits most of the node's client half; removing it fails the gate
+    # rather than tidying an unused option.
+    #
+    # What that means for the node binary's distribution terms is a licence-review question, not
+    # something this file settles: see `chain/README.md` §Licensing and the B10 note in
+    # `docs/PROJECT-CONSTRAINTS.md`. cargo-deny enforces which expressions are permitted, not what
+    # the project's own licence is - and the repository currently declares no `license` at all.
+    "GPL-3.0-or-later WITH Classpath-exception-2.0",
+    # webpki-roots ships Mozilla's root certificate list, which is data under this licence: it covers
+    # only the certificate bundle, no code in the node or runtime.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 

@@ -77,12 +77,16 @@ pub async fn pair_in(
             meshline_node::transport::node_id(&keystore).expect("transport identity")
         })
         .collect();
-    let service = StorageService::in_memory(
-        ids.iter()
-            .map(|id| NodeCapacity::unlimited(*id))
-            .collect::<Vec<_>>(),
-        7,
-    );
+    // 一个集群至少要有 ceil((k+m)/m) 个放了分片的节点（ADR-0005：10+4 要 4 个）。这里只起两个
+    // 真实节点，所以存储面再登记一个确定性的第三个成员，用来承载内存分片仓库里的那一份。
+    let witness = meshline_core::NodeId::from_bytes([0x5a; meshline_core::NodeId::LEN]);
+    let nodes = ids
+        .iter()
+        .copied()
+        .chain(std::iter::once(witness))
+        .map(NodeCapacity::unlimited)
+        .collect::<Vec<_>>();
+    let service = StorageService::in_memory(nodes, 7);
     let plane = Arc::new(StoragePlane::new(Arc::new(service), None));
     let a = Node::start_with_plane(&config_a, Some(Arc::clone(&plane)))
         .await

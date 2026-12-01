@@ -64,9 +64,19 @@ async fn an_attachment_round_trips_through_the_storage_service_and_b_reconstruct
             .manifest(&blob)
             .expect("the manifest is readable")
             .expect("the object exists");
+        let placed: usize = manifest
+            .stripes
+            .iter()
+            .map(|stripe| stripe.slots.len())
+            .sum();
         assert!(
-            manifest.shards.len() >= usize::from(manifest.policy.total_shards()),
+            placed >= manifest.policy.total_shards() as usize,
             "every shard of the stripe was placed"
+        );
+        assert_eq!(
+            usize::from(manifest.stripe_count),
+            manifest.stripes.len(),
+            "the manifest describes every stripe of the object"
         );
     })
     .await

@@ -4,6 +4,7 @@
 //! 在规格 §9#5 的 ADR 落地后提供。
 #![allow(dead_code)]
 
+pub mod flaky;
 pub mod harness;
 
 use std::sync::{Arc, Mutex};

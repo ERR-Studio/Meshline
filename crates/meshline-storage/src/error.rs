@@ -62,6 +62,9 @@ pub enum StorageError {
         /// 失败原因。
         reason: &'static str,
     },
+    /// 改参计划或修复计划所依据的清单已经被取代。
+    #[error("the plan is stale: the manifest it was built from has been superseded")]
+    StalePlan,
     /// 软删除的链上留痕被拒绝。
     #[error("tombstone was rejected by the chain client")]
     Chain,

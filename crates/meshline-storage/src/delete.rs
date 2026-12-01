@@ -6,6 +6,8 @@
 use meshline_core::BlobId;
 use meshline_incentive::{ChainClient, ChainReceipt, IncentiveError, TombstoneTarget};
 
+use crate::{StorageError, service::StorageService};
+
 /// 本端可见性。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Visibility {
@@ -52,6 +54,32 @@ pub fn record_tombstone(
     blob: &BlobId,
 ) -> Result<ChainReceipt, IncentiveError> {
     chain.record_tombstone(TombstoneTarget::Blob(*blob))
+}
+
+impl StorageService {
+    /// 软删除：先留链上痕迹，再把对象标记为本端隐藏。
+    ///
+    /// 顺序是刻意的：链上没成功就不隐藏，避免出现「本地看不见、账上也没有」的中间状态。分片
+    /// 一个也不动——规格禁止远程擦除，本 crate 也没有这样的入口。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在时返回 `Ok(None)`；链客户端拒绝该标记时返回 [`StorageError::Chain`]。
+    pub fn soft_delete(
+        &self,
+        blob: &BlobId,
+        at_ms: u64,
+        chain: &dyn ChainClient,
+    ) -> Result<Option<SoftDelete>, StorageError> {
+        if self.record(blob)?.is_none() {
+            return Ok(None);
+        }
+        record_tombstone(chain, blob).map_err(|_| StorageError::Chain)?;
+        let record = SoftDelete::new(*blob, at_ms);
+        self.objects
+            .with_mut(blob, |object| object.deleted = Some(record))?;
+        Ok(Some(record))
+    }
 }
 
 #[cfg(test)]

@@ -10,7 +10,8 @@ use crate::{
 
 /// 取回仍然存在的分片，并逐片核对清单里的摘要。
 ///
-/// 节点上没有的分片留空（交给门槛判定），摘要不符则立刻失败：损坏比缺失更值得报警。
+/// 取不到的分片留空交给门槛判定：节点上没有这一片，和节点根本不可达，对读取是同一件事——
+/// 只要健康分片仍够 k 个就得读出来（C-STO-5）。摘要不符则立刻失败：损坏比缺失更值得报警。
 ///
 /// # Errors
 ///
@@ -21,7 +22,7 @@ pub fn gather(
 ) -> Result<Vec<Shard>, StorageError> {
     let mut shards = Vec::with_capacity(manifest.shards.len());
     for slot in &manifest.shards {
-        let Some(bytes) = store.get(&slot.node, &manifest.key(slot.index))? else {
+        let Ok(Some(bytes)) = store.get(&slot.node, &manifest.key(slot.index)) else {
             continue;
         };
         let shard = Shard {

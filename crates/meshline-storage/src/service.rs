@@ -139,6 +139,7 @@ impl StorageService {
                 current: manifest.clone(),
                 superseded: Vec::new(),
                 deleted: None,
+                next_generation: FIRST_GENERATION.saturating_add(1),
             },
         )?;
         Ok(manifest)
@@ -171,6 +172,13 @@ impl StorageService {
         };
         read_path::recover_plaintext(self.store.as_ref(), self.coder.as_ref(), sealer, &manifest)
             .map(Some)
+    }
+}
+
+/// 对象不在账本里，或已在本端隐藏。
+pub(crate) fn unknown_object() -> StorageError {
+    StorageError::Internal {
+        reason: "the object is unknown or hidden locally",
     }
 }
 

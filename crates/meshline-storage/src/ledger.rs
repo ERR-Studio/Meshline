@@ -23,6 +23,10 @@ pub struct ManagedObject {
     pub superseded: Vec<SupersededManifest>,
     /// 软删除记录；有值即本端隐藏。
     pub deleted: Option<SoftDelete>,
+    /// 下一个可以留给迁移的世代号。
+    ///
+    /// 迁移世代在受理计划时就预留，避免两份基于同一份旧清单的计划写进同一个键。
+    pub next_generation: u32,
 }
 
 impl ManagedObject {
@@ -30,6 +34,26 @@ impl ManagedObject {
     #[must_use]
     pub fn is_visible(&self) -> bool {
         self.deleted.is_none()
+    }
+}
+
+impl super::StorageService {
+    /// 账本里的对象总数，包含已软删除的。
+    ///
+    /// # Errors
+    ///
+    /// 账本锁被毒化时返回错误。
+    pub fn len(&self) -> Result<usize, StorageError> {
+        self.objects.len()
+    }
+
+    /// 账本里是否一个对象都没有。
+    ///
+    /// # Errors
+    ///
+    /// 账本锁被毒化时返回错误。
+    pub fn is_empty(&self) -> Result<bool, StorageError> {
+        self.objects.is_empty()
     }
 }
 
@@ -72,6 +96,15 @@ impl ObjectLedger {
     pub(crate) fn insert(&self, blob: BlobId, object: ManagedObject) -> Result<(), StorageError> {
         self.guard()?.insert(blob, object);
         Ok(())
+    }
+
+    /// 预留下一个迁移世代；对象不存在时返回 `None`。
+    pub(crate) fn reserve_generation(&self, blob: &BlobId) -> Result<Option<u32>, StorageError> {
+        Ok(self.guard()?.get_mut(blob).map(|object| {
+            let reserved = object.next_generation;
+            object.next_generation = object.next_generation.saturating_add(1);
+            reserved
+        }))
     }
 
     /// 就地修改一个对象的记录；对象不存在时返回 `None`。

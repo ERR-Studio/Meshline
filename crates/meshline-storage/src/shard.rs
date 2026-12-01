@@ -8,8 +8,11 @@ const DIGEST_SEED: u64 = 0x6d65_7368_6c69_6e65;
 /// 分片完整性摘要。
 ///
 /// 非密码学摘要（xxh3-64）：它只负责发现传输、落盘或核对过程中的损坏，不承担认证责任——
-/// 密文的真实性由端侧 AEAD 在解封时判定。换成评审过的密码学哈希（规格 §9#5）时，只需改
-/// [`ShardDigest::of`] 一处，调用方与清单格式都不用动。
+/// 密文的真实性由端侧 AEAD 在解封时判定。
+///
+/// TODO(ADR-0006)：ADR-0006 定为 BLAKE3，落地后把 [`ShardDigest::of`] 换掉（宽度从 u64 变成
+/// 32 字节，`ShardDigest` 换内部表示即可，清单格式与调用方不动）。在此之前保持 xxh3-64，
+/// 两个哈希函数并存不值得这份耦合。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ShardDigest(u64);
 

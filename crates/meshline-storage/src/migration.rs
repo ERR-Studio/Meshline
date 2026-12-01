@@ -4,6 +4,10 @@
 //! 生成一份取代旧清单的新清单；旧分片集合进入 [`SUPERSEDE_GRACE_MS`] 宽限期，期内仍可按旧清单
 //! 读回，期满之后才可以回收。
 //!
+//! 世代号由账本在受理迁移时**预留**（见 [`crate::service::StorageService::plan_migration`]），
+//! 不是由计划自己推算：两份都基于同一份旧清单的计划如果各自算 `generation + 1`，第二次执行就会
+//! 写进第一次已经占用的键。
+//!
 //! 整个过程只搬密文：重建用旧分片，重编码用新参数，没有任何一步需要内容密钥，因此明文永远不
 //! 会离开密封器边界。
 
@@ -22,6 +26,17 @@ use crate::{
 /// 旧分片集合被新清单取代之后仍须保留的宽限期：30 天（ADR-0005）。
 pub const SUPERSEDE_GRACE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
+/// 一次改参请求。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MigrationRequest {
+    /// 目标编码参数。
+    pub policy: ErasurePolicy,
+    /// 账本为这次迁移预留的世代，必须晚于当前清单的世代。
+    pub to_generation: u32,
+    /// 取代发生的时刻，毫秒；宽限期从这里起算。
+    pub at_ms: u64,
+}
+
 /// 一次改参迁移。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MigrationPlan {
@@ -29,13 +44,15 @@ pub struct MigrationPlan {
     pub blob: BlobId,
     /// 旧参数。
     pub from: ErasurePolicy,
+    /// 计划所依据的旧清单世代；执行时用它拒绝过期计划。
+    pub from_generation: u32,
     /// 新参数。
     pub to: ErasurePolicy,
     /// 取代旧清单的新清单。
     pub manifest: ObjectManifest,
     /// 新参数下的全部分片，按序号与 `manifest.shards` 对应。
     pub shards: Vec<Shard>,
-    /// 迁移完成后不再被新清单引用的旧槽位——由于分片键含世代，这就是旧集合的全部。
+    /// 迁移完成后不再被新清单引用的旧槽位——分片键含世代，所以这就是旧集合的全部。
     ///
     /// 代价是同一份内容在保留期内存两份；收益是回滚与并读都不需要任何节点配合。
     pub retained: Vec<ShardSlot>,
@@ -84,44 +101,35 @@ impl MigrationPlan {
 ///
 /// # Errors
 ///
-/// 旧分片不足重建门槛、或新参数的编码与分布无法完成时返回错误。
+/// 预留世代不晚于当前世代、旧分片不足重建门槛、或新参数的编码与分布无法完成时返回错误。
 pub fn plan(
     store: &dyn ShardStore,
     coder: &dyn ErasureCoder,
     manifest: &ObjectManifest,
-    new_policy: ErasurePolicy,
+    request: MigrationRequest,
     nodes: &[NodeCapacity],
     seed: u64,
-    now_ms: u64,
 ) -> Result<MigrationPlan, StorageError> {
-    let ciphertext = read_path::recover_ciphertext(store, coder, manifest)?;
-    let encoded = coder.encode(&ciphertext, new_policy)?;
-    let placements = placement::plan(new_policy, encoded.shard_bytes, nodes, seed)?;
-    let next = ObjectManifest::new(
-        manifest.blob,
-        manifest.next_generation(),
-        &encoded,
-        &placements,
-    )?;
+    if request.to_generation <= manifest.generation {
+        return Err(StorageError::Internal {
+            reason: "the reserved generation must follow the current one",
+        });
+    }
 
-    let retained = manifest
-        .shards
-        .iter()
-        .filter(|old| {
-            !next.shards.iter().any(|new| {
-                new.index == old.index && new.node == old.node && new.digest == old.digest
-            })
-        })
-        .copied()
-        .collect();
+    let ciphertext = read_path::recover_ciphertext(store, coder, manifest)?;
+    let encoded = coder.encode(&ciphertext, request.policy)?;
+    let placements = placement::plan(request.policy, encoded.shard_bytes, nodes, seed)?;
+    let next = ObjectManifest::new(manifest.blob, request.to_generation, &encoded, &placements)?;
+    let retained = manifest.shards.clone();
 
     Ok(MigrationPlan {
         blob: manifest.blob,
         from: manifest.policy,
-        to: new_policy,
+        from_generation: manifest.generation,
+        to: request.policy,
         manifest: next,
         shards: encoded.shards,
         retained,
-        superseded_at_ms: now_ms,
+        superseded_at_ms: request.at_ms,
     })
 }

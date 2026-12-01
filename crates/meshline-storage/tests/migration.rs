@@ -4,7 +4,7 @@ mod common;
 
 use common::harness::Harness;
 use common::policy;
-use meshline_storage::{ErasurePolicy, SUPERSEDE_GRACE_MS};
+use meshline_storage::{ErasurePolicy, SUPERSEDE_GRACE_MS, StorageError};
 
 #[test]
 fn migration_supersedes_the_manifest_and_keeps_the_old_set() {
@@ -65,16 +65,70 @@ fn the_superseded_manifest_stays_readable_through_the_grace_window() {
 }
 
 #[test]
+fn a_plan_built_from_a_superseded_manifest_is_refused() {
+    let case = Harness::store_object(10, 4, 3000);
+    let first = case
+        .service
+        .plan_migration(&case.blob, policy(6, 3), 1_000)
+        .expect("first plan");
+    let second = case
+        .service
+        .plan_migration(&case.blob, policy(4, 4), 2_000)
+        .expect("second plan");
+
+    assert_eq!(first.from_generation, 0);
+    assert_eq!(second.from_generation, 0);
+    assert_ne!(
+        first.manifest.generation, second.manifest.generation,
+        "each plan reserves its own generation"
+    );
+
+    first.apply(case.store.as_ref()).expect("apply first");
+    case.service.apply_migration(&first).expect("commit first");
+
+    // 就算过期计划的分片已经被写进存储，它写的也是自己预留的世代，碰不到任何在用世代。
+    second
+        .apply(case.store.as_ref())
+        .expect("apply second shards");
+
+    let error = case.service.apply_migration(&second).err();
+    assert!(
+        matches!(error, Some(StorageError::StalePlan)),
+        "a plan built from a superseded manifest must be refused, got {error:?}"
+    );
+
+    assert_eq!(
+        case.service.policy_of(&case.blob).expect("policy"),
+        policy(6, 3)
+    );
+    let retained = case.service.retained_sets(&case.blob).expect("retained");
+    assert_eq!(retained.len(), 1);
+    for superseded in &retained {
+        let recovered = meshline_storage::read_path::recover_plaintext(
+            case.store.as_ref(),
+            &meshline_storage::ReedSolomon,
+            &common::XorSealer(common::harness::KEY),
+            &superseded.manifest,
+        )
+        .expect("every retained generation stays readable");
+        assert_eq!(recovered, case.plaintext);
+    }
+    assert_eq!(case.read().expect("read").expect("visible"), case.plaintext);
+}
+
+#[test]
 fn a_migration_target_equal_to_the_current_policy_still_works() {
     let case = Harness::store_object(4, 4, 900);
     let plan = case
         .service
         .plan_migration(&case.blob, ErasurePolicy::new(4, 4).expect("policy"), 1)
         .expect("plan");
-    assert!(
-        plan.retained.is_empty(),
-        "identical shards need no retention"
+    assert_eq!(
+        plan.retained.len(),
+        8,
+        "a new generation is written, so the old set is retained too"
     );
+    assert_eq!(plan.manifest.generation, 1);
     plan.apply(case.store.as_ref()).expect("apply");
     assert_eq!(case.read().expect("read").expect("visible"), case.plaintext);
 }

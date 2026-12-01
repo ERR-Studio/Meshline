@@ -97,16 +97,32 @@ impl ObjectManifest {
         self.policy.total_shards()
     }
 
+    /// 把若干分片的落点改到别的节点。
+    ///
+    /// 清单的内容（参数、世代、摘要、长度）不可变，变的只是「这一片住在哪」：修复把分片搬到新
+    /// 节点之后必须记账，否则清单指向的还是空位置。
+    ///
+    /// # Errors
+    ///
+    /// 某个序号在清单里不存在时返回错误。
+    pub fn relocate(&mut self, moves: &[(u16, NodeId)]) -> Result<(), StorageError> {
+        for (index, node) in moves {
+            let slot = self
+                .shards
+                .iter_mut()
+                .find(|slot| slot.index == *index)
+                .ok_or(StorageError::Internal {
+                    reason: "the manifest has no slot for that shard index",
+                })?;
+            slot.node = *node;
+        }
+        Ok(())
+    }
+
     /// 某个分片的寻址键。
     #[must_use]
     pub fn key(&self, index: u16) -> ShardKey {
         ShardKey::new(self.blob, self.generation, index)
-    }
-
-    /// 下一个世代的清单标识。
-    #[must_use]
-    pub const fn next_generation(&self) -> u32 {
-        self.generation.saturating_add(1)
     }
 
     /// 某个分片序号的槽位。

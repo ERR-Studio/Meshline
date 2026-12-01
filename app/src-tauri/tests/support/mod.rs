@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -18,6 +18,15 @@ use meshline_node::node::now_ms;
 pub const BUDGET: Duration = Duration::from_secs(90);
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// 把路径渲染成 TOML 基本字符串能装下的内容：Windows 的反斜杠在 `"…"` 里是转义符，
+/// `C:\Users\runner` 的 `\U` 不是合法转义，不转义整份配置就读不出来。
+fn toml_path(path: &Path) -> String {
+    path.display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
 
 /// 同一进程里一次只让一组节点跑。
 pub fn slot() -> std::sync::MutexGuard<'static, ()> {
@@ -63,7 +72,7 @@ impl NodeDir {
              [transport.internet]\n\
              tcp = {{ enabled = true, port = 0 }}\n\
              quic = {{ enabled = false, port = 0 }}\n",
-            dir = dir.display()
+            dir = toml_path(dir)
         );
         let config = dir.join("config.toml");
         std::fs::write(&config, text).expect("write the config");

@@ -124,7 +124,7 @@ async fn a_minimal_config_without_a_transport_section_starts() {
         std::fs::create_dir_all(&dir).expect("create the node directory");
         let text = format!(
             "schema_version = 1\n[node]\nroles = [\"client\"]\ndata_dir = \"{}\"\n",
-            dir.display()
+            support::toml_path(&dir)
         );
         let config = dir.join("config.toml");
         std::fs::write(&config, text).expect("write the config file");

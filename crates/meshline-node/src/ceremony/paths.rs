@@ -11,7 +11,26 @@ use super::CeremonyError;
 /// 调用前父目录应当已经建好，否则规范路径拿不到，就只能按字面比——那种情况由 [`prepare_parents`]
 /// 之后的第二次检查兜住。
 pub(super) fn same_destination(public: &Path, secret: &Path) -> bool {
-    key(public) == key(secret)
+    key(public) == key(secret) || same_inode(public, secret)
+}
+
+/// 两个路径是不是同一个 inode 上的两个硬链接。
+///
+/// `canonicalize` 只解开符号链接与 `.`/`..`，硬链接的两个名字各有各的写法，所以它答不了这一题：
+/// 两份材料要落在同一个 inode 上，只能问文件系统自己。
+#[cfg(unix)]
+fn same_inode(public: &Path, secret: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(one), Ok(two)) = (fs::metadata(public), fs::metadata(secret)) else {
+        return false;
+    };
+    one.dev() == two.dev() && one.ino() == two.ino()
+}
+
+#[cfg(not(unix))]
+fn same_inode(_public: &Path, _secret: &Path) -> bool {
+    // 非 Unix 平台上硬链接的等价判断要平台绑定，尚未接入（报告里已记这条欠账）。
+    false
 }
 
 /// 拒绝符号链接的落点。

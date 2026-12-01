@@ -82,8 +82,10 @@ pub struct Created {
 
 /// 跑一次仪式：生成七把密钥、签发创世版本、写公开构件与私钥文件。
 ///
-/// 写盘顺序是有意的：先写公开构件，再写私钥文件。私钥文件的「拒绝覆盖」检查在**写任何东西之前**
-/// 做，所以一次被拒绝的仪式不留半份材料；公开构件万一写坏可以重跑，私钥文件则只该写一次。
+/// 写盘顺序是有意的：**先写私钥文件，再写公开构件**。私钥是这个网络的根信任，公开构件随时可以由
+/// 它重新签发；反过来（先写构件）一旦中途失败，就留下了一份「谁也没有对应私钥」的构件。两个落点的
+/// 全部检查（拒绝覆盖、拒绝链接、拒绝同一路径或同一 inode）都在**写任何东西之前**做完，所以被拒绝
+/// 的仪式不留半份材料。
 ///
 /// 条目按顺序各取一把创世公钥当运营者（第 i 条取第 i 把，超过七条循环），于是初始列表天然带着
 /// [`MIN_ENTRIES`] 个不同运营者，`Chain::offer` 的两条路径从一开始就都是通的。
@@ -132,17 +134,17 @@ pub fn create(request: &Request) -> Result<Created, CeremonyError> {
     // 启动才发现。
     artifact.chain()?;
 
-    public::write(
-        &request.public,
-        "the public genesis artifact",
-        public::render(&artifact),
-    )?;
     secret::write(
         &request.secret,
         &seeds,
         &artifact.genesis_keys,
         request.issued_at,
         request.force,
+    )?;
+    public::write(
+        &request.public,
+        "the public genesis artifact",
+        public::render(&artifact),
     )?;
     Ok(Created {
         public: request.public.clone(),

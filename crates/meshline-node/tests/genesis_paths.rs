@@ -74,3 +74,28 @@ fn a_symlinked_output_is_refused() {
         "the secret file still holds the ceremony's keys"
     );
 }
+
+/// 两个路径是同一个 inode 上的硬链接时，`--public` 的写入会落在私钥文件上。
+///
+/// `canonicalize` 解不开硬链接，所以这一条靠文件系统自己答：拒绝，并且私钥文件一个字节都不动。
+#[cfg(unix)]
+#[test]
+fn a_hard_linked_output_is_refused() {
+    let workspace = Workspace::new();
+    let first = ceremony::create(&request(workspace.path(), false)).expect("the first ceremony");
+    let before = std::fs::read(&first.secret).expect("the secret file");
+    let alias = workspace.path().join("artifact.toml");
+    std::fs::hard_link(&first.secret, &alias).expect("hard link");
+    let mut request = request(workspace.path(), true);
+    request.public = alias;
+    let error = ceremony::create(&request).expect_err("refused");
+    assert!(matches!(
+        error,
+        ceremony::CeremonyError::SameDestination { .. }
+    ));
+    assert_eq!(
+        std::fs::read(&first.secret).expect("untouched"),
+        before,
+        "the shared inode still holds the ceremony's keys"
+    );
+}

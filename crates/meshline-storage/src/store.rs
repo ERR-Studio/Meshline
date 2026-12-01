@@ -1,17 +1,17 @@
 //! 分片到存储节点的搬运接缝。
 //!
-//! 这是 P2/P3 真实传输接管的地方：真实实现把分片发给互联网通道或本地链路，本 crate 只定义
-//! 「把一段字节交给某个节点、再取回来」这两件事。
+//! 这是真实传输接管的地方：远端实现把分片交给 [`meshline_transport::Channel`] 另一头的节点，
+//! 本 crate 只定义「把一段字节交给某个节点、再取回来」这两件事。trait 是 async 的，因为真正的
+//! 搬运要等链路——同步签名会逼着实现方在某处阻塞运行时。
 //!
 //! 这里**故意没有删除方法**：规格 C-MSG-4 禁止服务端撤回与远程擦除，软删除只改本端可见性并
-//! 留链上痕迹。分片一旦离开本端，就不存在从本端召回它的入口。
+//! 留链上痕迹。分片一旦离开本端，就不存在从本端召回它的入口。线上协议里保留了一个删除用途
+//! 只为了让对端能明确拒绝它，见 [`crate::remote`]。
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
-
+use async_trait::async_trait;
 use meshline_core::{BlobId, NodeId};
 
-use crate::StorageError;
+use crate::{StorageError, shard::ShardDigest};
 
 /// 一个分片的寻址键：对象标识 + 清单世代 + 条带 + 条带内序号。
 ///
@@ -42,110 +42,78 @@ impl ShardKey {
     }
 }
 
+/// 一个所有者在一个仓库里占用的量。
+///
+/// 配额按所有者记账，而记账必须与**实际持有的字节**一致：落盘的仓库能给出这份量，重启之后
+/// 依然给得出同一个数；内存仓库只能给出此刻表里的大小。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Held {
+    /// 已持有的字节数。
+    pub bytes: u64,
+    /// 已持有的分片数。
+    pub shards: u32,
+}
+
+impl Held {
+    /// 一片都没有。
+    pub const EMPTY: Self = Self {
+        bytes: 0,
+        shards: 0,
+    };
+}
+
 /// 分片搬运边界。
+#[async_trait]
 pub trait ShardStore: Send + Sync {
     /// 把一个分片放到某个节点。
     ///
+    /// 落盘的仓库在返回 `Ok` 之前已经 fsync 并发布：返回成功就是「重启之后还在」。fsync 失败
+    /// 必须返回错误，不允许把一次没落盘的写入说成成功。
+    ///
     /// # Errors
     ///
-    /// 链路不可达、节点拒绝或本地队列写满时返回错误。
-    fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError>;
+    /// 链路不可达、节点拒绝、本地队列写满或字节没能落盘时返回错误。
+    async fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError>;
 
     /// 从某个节点取回一个分片；该节点上没有这个分片时返回 `Ok(None)`。
     ///
-    /// # Errors
+    /// `expected` 是清单里那一片的摘要，取回的字节必须与它相符。摘要由**调用方**给出而不是由
+    /// 对端自称，所以对端无法用一段自洽的错误字节换取读取路径的信任。
     ///
-    /// 链路不可达或读失败时返回错误。真假由调用方按清单摘要判定。
-    fn get(&self, node: &NodeId, key: &ShardKey) -> Result<Option<Vec<u8>>, StorageError>;
-}
-
-type StoredKey = (NodeId, ShardKey);
-
-/// 内存实现：测试双，也是真实后端接入前 `meshline-node` 的占位。
-#[derive(Default)]
-pub struct InMemoryShardStore {
-    shards: Mutex<BTreeMap<StoredKey, Vec<u8>>>,
-}
-
-impl InMemoryShardStore {
-    /// 新建一个空的分片仓库。
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// 模拟一个节点丢失或损坏了某个分片。这是本地故障注入，不是远程擦除接口。
+    /// `shard_bytes` 是清单里这一片的大小：远端实现按它给回执留传输预算，而不是按请求的大小。
     ///
     /// # Errors
     ///
-    /// 内部锁被毒化时返回错误。
-    pub fn lose(&self, node: &NodeId, key: &ShardKey) -> Result<bool, StorageError> {
-        self.with(|shards| shards.remove(&(*node, *key)).is_some())
-    }
-
-    /// 翻转某个分片的一个字节，模拟线上或落盘损坏。
-    ///
-    /// # Errors
-    ///
-    /// 分片不存在或内部锁被毒化时返回错误。
-    pub fn flip_byte(
+    /// 链路不可达、读失败，或取回的字节与 `expected` 不符时返回错误。
+    async fn get(
         &self,
         node: &NodeId,
         key: &ShardKey,
-        offset: usize,
-    ) -> Result<(), StorageError> {
-        self.with(|shards| {
-            let bytes = shards.get_mut(&(*node, *key)).ok_or(StorageError::Store {
-                reason: "shard is not present on that node",
-            })?;
-            if bytes.is_empty() {
-                return Err(StorageError::Store {
-                    reason: "shard is empty",
-                });
-            }
-            let slot = offset % bytes.len();
-            bytes[slot] ^= 0x01;
-            Ok(())
-        })?
-    }
+        expected: ShardDigest,
+        shard_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StorageError>;
 
-    /// 已存的分片数量。
+    /// 这个仓库里的分片能不能活过一次重启。
     ///
-    /// # Errors
+    /// 默认是假的，而且**只有实现方自己知道**：远端仓库要替对端回答，靠的是对端在回执里签下的
+    /// 持久性声明，而不是本端的猜测。
+    fn survives_restart(&self) -> bool {
+        false
+    }
+
+    /// 这个仓库为一个所有者实际持有的字节数与片数；实现答不出时给 `None`。
     ///
-    /// 内部锁被毒化时返回错误。
-    pub fn len(&self) -> Result<usize, StorageError> {
-        self.with(|shards| shards.len())
+    /// 配额用它把记账对齐到真实持有量：重启之后第一次收到这个对端的写入时，账本从仓库里读出
+    /// 事实，而不是从零开始。
+    fn held(&self, _owner: &NodeId) -> Option<Held> {
+        None
     }
 
-    /// 是否一片都没有。
+    /// `node` 上的这一片是否**已知**落在活得过重启的仓库里。
     ///
-    /// # Errors
-    ///
-    /// 内部锁被毒化时返回错误。
-    pub fn is_empty(&self) -> Result<bool, StorageError> {
-        self.with(|shards| shards.is_empty())
-    }
-
-    fn with<R>(
-        &self,
-        act: impl FnOnce(&mut BTreeMap<StoredKey, Vec<u8>>) -> R,
-    ) -> Result<R, StorageError> {
-        let mut guard = self.shards.lock().map_err(|_| StorageError::Internal {
-            reason: "the shard store lock is poisoned",
-        })?;
-        Ok(act(&mut guard))
-    }
-}
-
-impl ShardStore for InMemoryShardStore {
-    fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
-        self.with(|shards| {
-            shards.insert((*node, *key), bytes.to_vec());
-        })
-    }
-
-    fn get(&self, node: &NodeId, key: &ShardKey) -> Result<Option<Vec<u8>>, StorageError> {
-        self.with(|shards| shards.get(&(*node, *key)).cloned())
+    /// 这是 `durable` 的唯一依据：本端仓库看自己的持久性，远端仓库看对端在回执里签下的声明。
+    /// 答不出来就是 `false`——宁可保守，也不拿一句「已持久」去换一次丢数据。
+    fn holds_durably(&self, _node: &NodeId, _key: &ShardKey) -> bool {
+        false
     }
 }

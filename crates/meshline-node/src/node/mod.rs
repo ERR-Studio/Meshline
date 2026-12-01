@@ -48,10 +48,10 @@ pub(crate) struct HeldChannel {
 /// 装配完成、正在服务的节点。
 pub struct Node {
     pub(crate) config: NodeConfig,
-    pub(crate) keystore: Keystore,
+    pub(crate) keystore: Arc<Keystore>,
     pub(crate) offer: ContactOffer,
     pub(crate) local_node: NodeId,
-    pub(crate) contacts: Mutex<ContactBook>,
+    pub(crate) contacts: Arc<Mutex<ContactBook>>,
     pub(crate) storage: Arc<StoragePlane>,
     pub(crate) ledger: Arc<EmbeddedLedger>,
     pub(crate) message: Mutex<MessageService>,

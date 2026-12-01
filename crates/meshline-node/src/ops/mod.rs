@@ -9,3 +9,4 @@ mod contacts;
 mod direct;
 mod link;
 mod session;
+mod shards;

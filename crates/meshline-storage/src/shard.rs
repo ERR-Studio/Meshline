@@ -25,6 +25,12 @@ impl ShardDigest {
         Self(truncated)
     }
 
+    /// 由线上或清单里的定长字节还原。字节来源不受信，本类型只负责持有。
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; DIGEST_LEN]) -> Self {
+        Self(bytes)
+    }
+
     /// 摘要字节，用于清单存储与比较。
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; DIGEST_LEN] {

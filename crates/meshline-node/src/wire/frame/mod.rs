@@ -1,10 +1,12 @@
-//! 节点之间的一帧，以及把消息服务的报文装进这一层外壳的通道包装。
+//! 节点之间的一帧：用途头加在服务交上来的字节外面。
+//!
+//! 通道外衣（请求与回执两个方向）在 [`ports`]。
 
-use async_trait::async_trait;
-use meshline_core::NodeId;
-use meshline_transport::{
-    Capability, Channel, ChannelError, ChannelKind, Inbound, PeerAddr, Receipt,
-};
+mod ports;
+
+pub use ports::{MessagePort, ReplyPort, ShardPort};
+
+use meshline_transport::{ChannelError, ChannelKind};
 
 /// 一帧的用途标识。它在链路上是明文，所以只表达路由用途，不表达任何身份或时间信息。
 const KIND_PREKEY_REQUEST: u8 = 0;
@@ -13,6 +15,8 @@ const KIND_HELLO: u8 = 2;
 const KIND_GRANT: u8 = 3;
 const KIND_MESSAGE: u8 = 4;
 const KIND_SESSION_READY: u8 = 5;
+const KIND_SHARD_REQUEST: u8 = 6;
+const KIND_SHARD_REPLY: u8 = 7;
 
 /// 节点之间的一帧。
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -29,6 +33,10 @@ pub enum NodeFrame {
     Message(Vec<u8>),
     /// 「本端已经接受你的会话」。没有载荷，只用来让发起方不必猜时机。
     SessionReady,
+    /// 一条分片请求（`meshline-storage` 的帧字节）。
+    ShardRequest(Vec<u8>),
+    /// 一条分片回执。只交给在等它的那次请求，不触发任何应答。
+    ShardReply(Vec<u8>),
 }
 
 impl NodeFrame {
@@ -40,7 +48,9 @@ impl NodeFrame {
             Self::Prekey(bytes)
             | Self::Hello(bytes)
             | Self::Grant(bytes)
-            | Self::Message(bytes) => bytes.len(),
+            | Self::Message(bytes)
+            | Self::ShardRequest(bytes)
+            | Self::ShardReply(bytes) => bytes.len(),
         }
     }
 
@@ -54,6 +64,8 @@ impl NodeFrame {
             Self::Grant(bytes) => (KIND_GRANT, bytes),
             Self::Message(bytes) => (KIND_MESSAGE, bytes),
             Self::SessionReady => (KIND_SESSION_READY, &[]),
+            Self::ShardRequest(bytes) => (KIND_SHARD_REQUEST, bytes),
+            Self::ShardReply(bytes) => (KIND_SHARD_REPLY, bytes),
         };
         let mut out = Vec::with_capacity(1 + body.len());
         out.push(kind);
@@ -79,51 +91,13 @@ impl NodeFrame {
             KIND_GRANT => Ok(Self::Grant(body)),
             KIND_MESSAGE => Ok(Self::Message(body)),
             KIND_SESSION_READY => Ok(Self::SessionReady),
+            KIND_SHARD_REQUEST => Ok(Self::ShardRequest(body)),
+            KIND_SHARD_REPLY => Ok(Self::ShardReply(body)),
             _ => Err(ChannelError::Malformed {
                 kind: ChannelKind::Internet,
                 reason: "unknown node frame kind",
             }),
         }
-    }
-}
-
-/// 把消息服务的报文装进节点帧的外壳。
-///
-/// `MessageService::dispatch` 只认 `Channel`，而它交出来的字节是封好的报文本身。节点必须给每
-/// 一段加上用途头，收件端才知道该把它交给消息服务——否则一段密封信封的首字节会被当成用途标识。
-pub struct MessagePort<'a> {
-    inner: &'a dyn Channel,
-}
-
-impl<'a> MessagePort<'a> {
-    /// 包住一条真实通道。
-    #[must_use]
-    pub const fn new(inner: &'a dyn Channel) -> Self {
-        Self { inner }
-    }
-}
-
-#[async_trait]
-impl Channel for MessagePort<'_> {
-    fn kind(&self) -> ChannelKind {
-        self.inner.kind()
-    }
-
-    fn capability(&self) -> Capability {
-        self.inner.capability()
-    }
-
-    async fn send(&self, peer: &NodeId, payload: &[u8]) -> Result<Receipt, ChannelError> {
-        let framed = NodeFrame::Message(payload.to_vec()).encode();
-        self.inner.send(peer, &framed).await
-    }
-
-    async fn recv(&self) -> Result<Inbound, ChannelError> {
-        self.inner.recv().await
-    }
-
-    async fn register(&self, addr: &PeerAddr) -> Result<(), ChannelError> {
-        self.inner.register(addr).await
     }
 }
 

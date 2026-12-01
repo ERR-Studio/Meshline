@@ -4,7 +4,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{XorSealer, nodes, payload, policy};
+use common::{XorSealer, done, nodes, payload, policy};
 use meshline_core::BlobId;
 use meshline_storage::{
     CountingBlobIds, InMemoryShardStore, ReedSolomon, ShardKey, ShardStore, StorageError,
@@ -28,13 +28,12 @@ fn harness(data_shards: u16, parity_shards: u16, len: usize) -> Harness {
         5,
     );
     let plaintext = payload(len);
-    let manifest = service
-        .store_plaintext(
-            &XorSealer(0xff),
-            &plaintext,
-            policy(data_shards, parity_shards),
-        )
-        .expect("store");
+    let manifest = done(service.store_plaintext(
+        &XorSealer(0xff),
+        &plaintext,
+        policy(data_shards, parity_shards),
+    ))
+    .expect("store");
     Harness {
         service,
         store,
@@ -66,8 +65,10 @@ impl Harness {
     }
 
     fn read(&self) -> Result<Option<Vec<u8>>, StorageError> {
-        self.service
-            .retrieve_plaintext(&XorSealer(0xff), &self.blob)
+        done(
+            self.service
+                .retrieve_plaintext(&XorSealer(0xff), &self.blob),
+        )
     }
 }
 
@@ -123,9 +124,7 @@ fn a_bit_flip_is_detected_before_reconstruction() {
 fn a_truncated_shard_is_rejected() {
     let case = harness(4, 4, 1024);
     let (node, key) = case.slots()[0];
-    case.store
-        .put(&node, &key, &[0_u8; 3])
-        .expect("short shard");
+    done(case.store.put(&node, &key, &[0_u8; 3])).expect("short shard");
 
     let error = case.read().err();
     assert!(

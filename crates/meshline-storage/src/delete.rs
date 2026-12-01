@@ -76,8 +76,10 @@ impl StorageService {
         }
         record_tombstone(chain, blob).map_err(|_| StorageError::Chain)?;
         let record = SoftDelete::new(*blob, at_ms);
-        self.objects
-            .with_mut(blob, |object| object.deleted = Some(record))?;
+        self.objects.with_mut(blob, |object| {
+            object.deleted = Some(record);
+            Ok(())
+        })?;
         Ok(Some(record))
     }
 }

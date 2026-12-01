@@ -4,16 +4,16 @@ mod common;
 
 use std::sync::Arc;
 
+use common::done;
 use common::harness::Harness;
 use common::{XorSealer, flaky::UnreachableNodes, nodes, payload, policy};
 use meshline_storage::{CountingBlobIds, ReedSolomon, StorageError, StorageService};
 
 #[test]
 fn a_healthy_object_needs_no_repair() {
-    let case = Harness::store_object(10, 4, 2048);
+    let case = done(Harness::store_object(10, 4, 2048));
     assert!(
-        case.service
-            .plan_repair(&case.blob)
+        done(case.service.plan_repair(&case.blob))
             .expect("plan")
             .is_none()
     );
@@ -21,12 +21,10 @@ fn a_healthy_object_needs_no_repair() {
 
 #[test]
 fn repair_rebuilds_exactly_the_lost_shards() {
-    let case = Harness::store_object(10, 4, 5000);
+    let case = done(Harness::store_object(10, 4, 5000));
     case.lose(3);
 
-    let plan = case
-        .service
-        .plan_repair(&case.blob)
+    let plan = done(case.service.plan_repair(&case.blob))
         .expect("plan")
         .expect("degraded");
     assert_eq!(plan.len(), 3);
@@ -46,35 +44,38 @@ fn repair_rebuilds_exactly_the_lost_shards() {
         assert!(shard.verify());
     }
 
-    plan.apply(case.store.as_ref()).expect("apply");
+    done(plan.apply(case.store.as_ref())).expect("apply");
     assert!(
-        case.service
-            .plan_repair(&case.blob)
+        done(case.service.plan_repair(&case.blob))
             .expect("plan")
             .is_none(),
         "after repair the object is whole again"
     );
-    assert_eq!(case.read().expect("read").expect("visible"), case.plaintext);
+    assert_eq!(
+        done(case.read()).expect("read").expect("visible"),
+        case.plaintext
+    );
 }
 
 #[test]
 fn repair_never_needs_a_key() {
-    let case = Harness::store_object(6, 3, 1200);
+    let case = done(Harness::store_object(6, 3, 1200));
     case.lose(2);
-    let plan = case
-        .service
-        .plan_repair(&case.blob)
+    let plan = done(case.service.plan_repair(&case.blob))
         .expect("plan")
         .expect("degraded");
-    plan.apply(case.store.as_ref()).expect("apply");
-    assert_eq!(case.read().expect("read").expect("visible"), case.plaintext);
+    done(plan.apply(case.store.as_ref())).expect("apply");
+    assert_eq!(
+        done(case.read()).expect("read").expect("visible"),
+        case.plaintext
+    );
 }
 
 #[test]
 fn repair_below_the_threshold_is_refused() {
-    let case = Harness::store_object(10, 4, 3000);
+    let case = done(Harness::store_object(10, 4, 3000));
     case.lose(5);
-    let error = case.service.plan_repair(&case.blob).err();
+    let error = done(case.service.plan_repair(&case.blob)).err();
     assert!(
         matches!(
             error,
@@ -97,9 +98,8 @@ fn repair_rebuilds_in_place_so_the_read_path_can_see_it() {
         13,
     );
     let plaintext = payload(1200);
-    let manifest = service
-        .store_plaintext(&XorSealer(0x5a), &plaintext, policy(4, 3))
-        .expect("store");
+    let manifest =
+        done(service.store_plaintext(&XorSealer(0x5a), &plaintext, policy(4, 3))).expect("store");
 
     let slot = manifest.stripes[0].slots[0];
     store
@@ -107,8 +107,7 @@ fn repair_rebuilds_in_place_so_the_read_path_can_see_it() {
         .lose(&slot.node, &manifest.key(0, slot.index))
         .expect("lose");
 
-    let plan = service
-        .plan_repair(&manifest.blob)
+    let plan = done(service.plan_repair(&manifest.blob))
         .expect("plan")
         .expect("one lost shard is repairable");
     assert_eq!(plan.replacements.len(), 1);
@@ -117,14 +116,15 @@ fn repair_rebuilds_in_place_so_the_read_path_can_see_it() {
         "repair puts it back"
     );
 
-    plan.apply(store.as_ref()).expect("apply");
+    done(plan.apply(store.as_ref())).expect("apply");
     assert!(
-        service.plan_repair(&manifest.blob).expect("plan").is_none(),
+        done(service.plan_repair(&manifest.blob))
+            .expect("plan")
+            .is_none(),
         "the repaired shard is visible to sampling again"
     );
     assert_eq!(
-        service
-            .retrieve_plaintext(&XorSealer(0x5a), &manifest.blob)
+        done(service.retrieve_plaintext(&XorSealer(0x5a), &manifest.blob))
             .expect("read")
             .expect("visible"),
         plaintext
@@ -144,15 +144,13 @@ fn a_thin_spare_set_still_repairs() {
         13,
     );
     let plaintext = payload(1200);
-    let manifest = service
-        .store_plaintext(&XorSealer(0x5a), &plaintext, policy(4, 3))
-        .expect("store");
+    let manifest =
+        done(service.store_plaintext(&XorSealer(0x5a), &plaintext, policy(4, 3))).expect("store");
 
     let victim = manifest.stripes[0].slots[0].node;
     store.take_down(victim);
 
-    let plan = service
-        .plan_repair(&manifest.blob)
+    let plan = done(service.plan_repair(&manifest.blob))
         .expect("plan")
         .expect("one lost shard is repairable with two spare nodes");
     assert_eq!(plan.replacements.len(), 1);
@@ -161,14 +159,15 @@ fn a_thin_spare_set_still_repairs() {
         "never repair onto the node that just failed"
     );
 
-    service.apply_repair(&plan).expect("apply");
+    done(service.apply_repair(&plan)).expect("apply");
     assert!(
-        service.plan_repair(&manifest.blob).expect("plan").is_none(),
+        done(service.plan_repair(&manifest.blob))
+            .expect("plan")
+            .is_none(),
         "the relocated shard is recorded, so the object is whole again"
     );
     assert_eq!(
-        service
-            .retrieve_plaintext(&XorSealer(0x5a), &manifest.blob)
+        done(service.retrieve_plaintext(&XorSealer(0x5a), &manifest.blob))
             .expect("read")
             .expect("visible"),
         plaintext

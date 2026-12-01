@@ -35,6 +35,8 @@ pub struct Contact {
     pub registry: DeviceRegistry,
     /// 对端交给我们的授权记录原文，写回联系人簿时要逐字节还给文件。
     pub authorizations: Vec<DeviceAuthorization>,
+    /// 对端在邀请里声明自己对外承接存储分片。
+    pub storage: bool,
 }
 
 impl Contact {

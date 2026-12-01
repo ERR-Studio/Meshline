@@ -3,6 +3,8 @@
 //! 每个变体都代表一次「失败关闭」：读取路径要么拿回完整密文，要么给出具体原因，不存在返回部分
 //! 数据、返回明文或用空内容顶替的分支。
 
+use meshline_core::NodeId;
+
 /// 存储层的失败原因。
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -73,6 +75,15 @@ pub enum StorageError {
     /// 改参计划或修复计划所依据的清单已经被取代。
     #[error("the plan is stale: the manifest it was built from has been superseded")]
     StalePlan,
+    /// 盘上写入或读取失败：fsync、rename、建目录或读回文件本身出错了。
+    ///
+    /// 这不是「对端拒绝了」，而是本端没能把字节安全地放下去。写入路径必须因此**失败**，不能
+    /// 把一次没有落盘的写入说成成功——那正是「假持久性」。
+    #[error("local shard storage failed: {reason}")]
+    Disk {
+        /// 哪一步失败（建目录、写、fsync、rename、读回）。
+        reason: &'static str,
+    },
     /// 软删除的链上留痕被拒绝。
     #[error("tombstone was rejected by the chain client")]
     Chain,
@@ -80,6 +91,39 @@ pub enum StorageError {
     #[error("storage invariant broken: {reason}")]
     Internal {
         /// 被破坏的不变量。
+        reason: &'static str,
+    },
+    /// 对端在预算内一次都没有应答。这是**不可达**，不是损坏：读取路径按「这一片此刻取不到」
+    /// 处理，不会把它当成内容有问题。
+    ///
+    /// `attempts` 为 0 表示这一片根本没发出去——对端刚刚被判为不可达，还在冷却期里。
+    #[error("peer {node} is unreachable after {attempts} attempt(s)")]
+    Unreachable {
+        /// 没有应答的对端。
+        node: NodeId,
+        /// 一共试了几次。
+        attempts: u8,
+    },
+    /// 对端明确拒绝了这个分片（配额、身份、越权）。拒绝是答复，不是沉默：不重试。
+    #[error("peer {node} refused the shard: {reason}")]
+    Refused {
+        /// 拒绝的对端。
+        node: NodeId,
+        /// 对端给出的理由。
+        reason: &'static str,
+    },
+    /// 对端没有通过本端的信任校验：不是联系人，或设备已吊销、已过期。
+    #[error("peer {node} is not a trusted storage peer: {reason}")]
+    Untrusted {
+        /// 没通过校验的对端。
+        node: NodeId,
+        /// 具体是哪一条没通过。
+        reason: &'static str,
+    },
+    /// 线上字节不合格：长度越界、版本不符、用途未知或键对不上。
+    #[error("shard frame rejected: {reason}")]
+    Frame {
+        /// 具体原因。
         reason: &'static str,
     },
 }

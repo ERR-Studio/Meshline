@@ -17,10 +17,12 @@ use crate::{
     ids::{BlobIdSource, CountingBlobIds},
     ledger::{ManagedObject, ObjectLedger},
     manifest::ObjectManifest,
+    memory::InMemoryShardStore,
+    peers::{FixedPeers, PeerSet},
     placement::NodeCapacity,
     read_path,
     reed_solomon::ReedSolomon,
-    store::{InMemoryShardStore, ShardStore},
+    store::ShardStore,
     write_path::ContentSealer,
 };
 
@@ -29,9 +31,29 @@ pub struct StorageService {
     pub(crate) coder: Arc<dyn ErasureCoder>,
     pub(crate) store: Arc<dyn ShardStore>,
     pub(crate) ids: Arc<dyn BlobIdSource>,
-    pub(crate) nodes: Vec<NodeCapacity>,
+    pub(crate) peers: Arc<dyn PeerSet>,
     pub(crate) seed: u64,
     pub(crate) objects: ObjectLedger,
+}
+
+impl StorageService {
+    /// 账本里的对象总数，包含已软删除的。挂了盘时以盘上的记录为准。
+    ///
+    /// # Errors
+    ///
+    /// 账本锁被毒化、或盘上的清单数不过来时返回错误。
+    pub fn len(&self) -> Result<usize, StorageError> {
+        self.objects.len()
+    }
+
+    /// 账本里是否一个对象都没有。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`StorageService::len`]。
+    pub fn is_empty(&self) -> Result<bool, StorageError> {
+        self.objects.is_empty()
+    }
 }
 
 impl StorageService {
@@ -44,14 +66,35 @@ impl StorageService {
         nodes: Vec<NodeCapacity>,
         seed: u64,
     ) -> Self {
+        Self::with_peers(coder, store, ids, Arc::new(FixedPeers::new(nodes)), seed)
+    }
+
+    /// 用一份「每次写入时重新问一次」的节点集合装配。
+    #[must_use]
+    pub fn with_peers(
+        coder: Arc<dyn ErasureCoder>,
+        store: Arc<dyn ShardStore>,
+        ids: Arc<dyn BlobIdSource>,
+        peers: Arc<dyn PeerSet>,
+        seed: u64,
+    ) -> Self {
         Self {
             coder,
             store,
             ids,
-            nodes,
+            peers,
             seed,
             objects: ObjectLedger::new(),
         }
+    }
+
+    /// 把清单也落到这套仓库的盘上：重启之后对象仍然找得到自己的分片。
+    ///
+    /// 装配之后才能挂：账本一旦开始被共享，插进去的记录就不会再回填到新挂的目录里。
+    #[must_use]
+    pub fn with_persisted_manifests(mut self, files: Arc<crate::disk::FileManifests>) -> Self {
+        self.objects.attach(files);
+        self
     }
 
     /// 全内存装配：Reed-Solomon + 内存分片仓库 + 计数器标识。
@@ -91,11 +134,16 @@ impl StorageService {
     /// # Errors
     ///
     /// 分片搬运、摘要校验或重建失败时返回错误。
-    pub fn retrieve_ciphertext(&self, blob: &BlobId) -> Result<Option<Ciphertext>, StorageError> {
+    pub async fn retrieve_ciphertext(
+        &self,
+        blob: &BlobId,
+    ) -> Result<Option<Ciphertext>, StorageError> {
         let Some(manifest) = self.manifest(blob)? else {
             return Ok(None);
         };
-        read_path::recover_ciphertext(self.store.as_ref(), self.coder.as_ref(), &manifest).map(Some)
+        read_path::recover_ciphertext(self.store.as_ref(), self.coder.as_ref(), &manifest)
+            .await
+            .map(Some)
     }
 
     /// 取回明文；解密只发生在持有内容密钥的端侧。
@@ -103,7 +151,7 @@ impl StorageService {
     /// # Errors
     ///
     /// 重建失败或密文无法解开时返回错误。
-    pub fn retrieve_plaintext(
+    pub async fn retrieve_plaintext(
         &self,
         sealer: &dyn ContentSealer,
         blob: &BlobId,
@@ -112,6 +160,7 @@ impl StorageService {
             return Ok(None);
         };
         read_path::recover_plaintext(self.store.as_ref(), self.coder.as_ref(), sealer, &manifest)
+            .await
             .map(Some)
     }
 }

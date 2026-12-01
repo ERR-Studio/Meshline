@@ -29,7 +29,7 @@ pub struct Harness {
 
 impl Harness {
     /// 存一份 `len` 字节的内容，参数为 k+m。
-    pub fn store_object(data_shards: u16, parity_shards: u16, len: usize) -> Self {
+    pub async fn store_object(data_shards: u16, parity_shards: u16, len: usize) -> Self {
         let store = Arc::new(InMemoryShardStore::new());
         let service = StorageService::new(
             Arc::new(ReedSolomon::new()),
@@ -45,6 +45,7 @@ impl Harness {
                 &plaintext,
                 policy(data_shards, parity_shards),
             )
+            .await
             .expect("store");
         Self {
             service,
@@ -78,8 +79,10 @@ impl Harness {
     }
 
     /// 通过服务取回明文。
-    pub fn read(&self) -> Result<Option<Vec<u8>>, StorageError> {
-        self.service.retrieve_plaintext(&XorSealer(KEY), &self.blob)
+    pub async fn read(&self) -> Result<Option<Vec<u8>>, StorageError> {
+        self.service
+            .retrieve_plaintext(&XorSealer(KEY), &self.blob)
+            .await
     }
 
     /// 仓库里现存的分片数量。

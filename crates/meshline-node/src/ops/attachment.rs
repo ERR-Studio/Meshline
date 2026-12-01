@@ -72,12 +72,11 @@ impl Node {
             .into_iter()
             .chain(history.iter().rev().cloned())
             .collect();
-        let ciphertext =
-            self.storage
-                .ciphertext(blob)?
-                .ok_or(meshline_message::BlobError::Rejected {
-                    reason: "the storage plane does not hold this object",
-                })?;
+        let ciphertext = self.storage.read_ciphertext(blob).await?.ok_or(
+            meshline_message::BlobError::Rejected {
+                reason: "the storage plane does not hold this object",
+            },
+        )?;
         let mut last = None;
         for secret in &secrets {
             let opener = Opener::new(

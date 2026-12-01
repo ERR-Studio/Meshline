@@ -82,20 +82,16 @@ impl StorageService {
         plan.apply(self.store.as_ref()).await?;
         let swapped = self.objects.with_mut(&plan.blob, |object| {
             if object.current.generation != plan.from_generation {
-                return false;
+                return Err(StorageError::StalePlan);
             }
             let replaced = std::mem::replace(&mut object.current, plan.manifest.clone());
             object.superseded.push(SupersededManifest {
                 manifest: replaced,
                 superseded_at_ms: plan.superseded_at_ms,
             });
-            true
+            Ok(())
         })?;
-        match swapped {
-            Some(true) => Ok(()),
-            Some(false) => Err(StorageError::StalePlan),
-            None => Err(unknown_object()),
-        }
+        swapped.ok_or_else(unknown_object)
     }
 
     /// 执行一次修复计划，并把重建分片的新落点写回当前清单。
@@ -120,10 +116,7 @@ impl StorageService {
             object.current.relocate(&moves)?;
             Ok(object.current.clone())
         })?;
-        match updated {
-            Some(result) => result,
-            None => Err(unknown_object()),
-        }
+        updated.ok_or_else(unknown_object)
     }
 
     /// 一个对象上仍处于保留期的旧清单。

@@ -40,6 +40,7 @@ pub mod lifecycle;
 pub mod manifest;
 pub mod memory;
 pub mod migration;
+mod object;
 pub mod peers;
 pub mod placement;
 pub mod planner;

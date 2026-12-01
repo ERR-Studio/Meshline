@@ -1,9 +1,6 @@
-//! 本端对象账本。
+//! 本端对象账本：按对象标识索引清单与软删除记录。
 //!
-//! 账本只存在端侧：它按对象标识索引清单与软删除记录，既不是服务端状态，也不成为任何人取回
-//! 内容的必要条件——内容本身在分片仓库里，账本丢了就只是失去了「怎么拼回去」的记忆。
-//!
-//! 表是缓存，盘上的记录才是事实：挂上 [`FileManifests`] 之后，插入先落盘再记账，查不到就去盘上
+//! 表是缓存，盘上的记录才是事实：挂上 [`FileManifests`] 之后，写入先落盘再记账，查不到就去盘上
 //! 找回来。于是「分片活过重启、清单也活过重启」才成立——只活一半等于对象丢了。
 
 use std::collections::BTreeMap;
@@ -11,33 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use meshline_core::BlobId;
 
-use crate::{
-    StorageError, delete::SoftDelete, disk::FileManifests, manifest::ObjectManifest,
-    supersede::SupersededManifest,
-};
+use crate::{StorageError, disk::FileManifests, manifest::ObjectManifest};
 
-/// 服务侧持有的一个对象。
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct ManagedObject {
-    /// 当前清单。
-    pub current: ObjectManifest,
-    /// 已被取代、仍在宽限期内的旧清单。
-    pub superseded: Vec<SupersededManifest>,
-    /// 软删除记录；有值即本端隐藏。
-    pub deleted: Option<SoftDelete>,
-    /// 下一个可以留给迁移的世代号。
-    ///
-    /// 迁移世代在受理计划时就预留，避免两份基于同一份旧清单的计划写进同一个键。
-    pub next_generation: u32,
-}
-
-impl ManagedObject {
-    /// 当前是否本端可见。
-    #[must_use]
-    pub fn is_visible(&self) -> bool {
-        self.deleted.is_none()
-    }
-}
+pub use crate::object::ManagedObject;
 
 /// 按对象标识索引的清单表。
 #[derive(Default)]
@@ -142,24 +115,29 @@ impl ObjectLedger {
     /// 改完落盘：软删除如果不留痕，重启之后那份内容会重新变得可见——可见性也是要活着的数据。
     ///
     /// 修改与落盘在同一个临界区里，两件事一起成立：同一个对象的两次改写不会在盘上换位（后写的
-    /// 一定后落地）；落盘失败时内存退回改之前的样子，不会出现「调用方拿到错误、账本却记住了」。
-    /// 代价是同一时刻只有一个对象在写盘——清单文件很小，这笔账划得来。
+    /// 一定后落地）；闭包返回错误、或落盘失败时，内存退回改之前的样子，半截改动既不会落盘也不会
+    /// 留在账本里。代价是同一时刻只有一个对象在写盘——清单文件很小，这笔账划得来。
     pub(crate) fn with_mut<R>(
         &self,
         blob: &BlobId,
-        act: impl FnOnce(&mut ManagedObject) -> R,
+        act: impl FnOnce(&mut ManagedObject) -> Result<R, StorageError>,
     ) -> Result<Option<R>, StorageError> {
         let mut guard = self.guard()?;
         let Some(object) = guard.get_mut(blob) else {
             return Ok(None);
         };
         let previous = object.clone();
-        let result = act(object);
+        let result = match act(object) {
+            Ok(result) => result,
+            // 闭包自己判了不成立：它可能已经改了一半，所以这里也退回原样，而不是把半截改动写下去。
+            Err(error) => {
+                *object = previous;
+                return Err(error);
+            }
+        };
         let snapshot = object.clone();
         if let Err(error) = self.persist(blob, &snapshot) {
-            if let Some(object) = guard.get_mut(blob) {
-                *object = previous;
-            }
+            *object = previous;
             return Err(error);
         }
         Ok(Some(result))
@@ -176,5 +154,45 @@ impl ObjectLedger {
     /// 账本里是否一个对象都没有。
     pub(crate) fn is_empty(&self) -> Result<bool, StorageError> {
         Ok(self.len()? == 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ErasurePolicy;
+
+    fn record() -> ManagedObject {
+        let blob = BlobId::from_bytes([0x01; BlobId::LEN]);
+        let current = ObjectManifest {
+            blob,
+            generation: 0,
+            policy: ErasurePolicy::new(1, 1).expect("a valid policy"),
+            ciphertext_len: 1,
+            stripe_count: 1,
+            stripes: Vec::new(),
+        };
+        ManagedObject {
+            current,
+            superseded: Vec::new(),
+            deleted: None,
+            next_generation: 0,
+        }
+    }
+
+    #[test]
+    fn a_closure_that_refuses_leaves_the_record_as_it_was() {
+        let ledger = ObjectLedger::new();
+        let blob = record().current.blob;
+        ledger
+            .insert(blob, record())
+            .expect("the record is written");
+        let refused = ledger.with_mut(&blob, |object| {
+            object.next_generation = 99;
+            Err::<(), _>(StorageError::StalePlan)
+        });
+        assert!(refused.is_err(), "the caller sees the refusal");
+        let kept = ledger.record(&blob).expect("readable").expect("present");
+        assert_eq!(kept.next_generation, 0, "no half a change is kept");
     }
 }

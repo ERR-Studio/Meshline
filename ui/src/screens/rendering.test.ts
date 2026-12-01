@@ -35,11 +35,17 @@ describe('渲染结果', () => {
     expect(wrapper.text()).toContain('订阅者只能接收');
   });
 
-  it('Channel 所有者视图同样没有输入控件（发布入口等节点接线后再做）', () => {
-    const wrapper = mount(ChannelView, {
+  it('Channel 所有者视图有发布框，但订阅者视图没有（发布入口接的是频道密钥，不是会话发送）', () => {
+    const owner = mount(ChannelView, {
       props: { conversation: conversation('channel', 'owner') },
     });
-    expect(wrapper.findAll('textarea')).toHaveLength(0);
+    expect(owner.findAll('textarea')).toHaveLength(1);
+    expect(owner.text()).toContain('发布');
+    // 正对照：同一条 Channel 换成订阅者，输入控件一个都不剩。
+    const subscriber = mount(ChannelView, {
+      props: { conversation: conversation('channel', 'subscriber') },
+    });
+    expect(subscriber.findAll('textarea')).toHaveLength(0);
   });
 
   it('私聊视图作为正对照，确实渲染出输入框', () => {

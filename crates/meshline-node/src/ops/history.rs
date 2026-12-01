@@ -78,6 +78,11 @@ impl Node {
         self.history.hide(conversation, id)
     }
 
+    /// 一条本端发出的消息落在哪个会话。状态推进事件只带消息编号，界面靠它找回会话。
+    pub async fn message_conversation(&self, id: MessageId) -> Option<ConversationRef> {
+        self.sent.lock().ok().and_then(|sent| sent.find(&id))
+    }
+
     /// 一条消息在历史里的位置（测试与界面核对用）。
     ///
     /// # Errors

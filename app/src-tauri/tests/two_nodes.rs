@@ -17,6 +17,12 @@ use support::{NodeDir, eventually};
 
 const SECRET: &str = "潮水六点转向";
 
+/// 会话标识的文本形式：三种会话共用一套命名空间，所以私聊也带 `direct:` 前缀。
+/// 联系人标识仍然是裸的身份十六进制（那是身份，不是会话）。
+fn direct(identity: &str) -> String {
+    format!("direct:{identity}")
+}
+
 #[test]
 fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
     let _slot = support::slot();
@@ -45,7 +51,7 @@ fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
     // 会话列表来自节点自己的联系人簿，不是样本。
     let conversations = a.conversations().expect("a's conversations");
     assert_eq!(conversations.len(), 1, "exactly the one contact");
-    assert_eq!(conversations[0].id, contact_b.id);
+    assert_eq!(conversations[0].id, direct(&contact_b.id));
     assert_eq!(conversations[0].subtitle, contact_b.fingerprint);
 
     let sent = a
@@ -85,7 +91,7 @@ fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
     assert_eq!(message.id, sent.id);
     assert!(!message.from_self);
     assert_eq!(message.state, MessageState::Delivered);
-    assert_eq!(message.conversation_id, contact_a.id);
+    assert_eq!(message.conversation_id, direct(&contact_a.id));
     assert_eq!(
         message.sender_label, "app-test",
         "the sender's display name"
@@ -106,6 +112,6 @@ fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
     // B 的会话列表也看得到这条会话，并带着最后一条消息的时间。
     let b_conversations = b.conversations().expect("b's conversations");
     assert_eq!(b_conversations.len(), 1);
-    assert_eq!(b_conversations[0].id, contact_a.id);
+    assert_eq!(b_conversations[0].id, direct(&contact_a.id));
     assert!(b_conversations[0].last_message_at_ms.is_some());
 }

@@ -3,16 +3,18 @@
 import { reactive } from 'vue';
 
 import type { ClientApi } from '../api/client';
-import { failureOf } from '../api/errors';
+import { failureOf, required } from '../api/errors';
 import type {
   ClientApiFailure,
   CoinBalance,
   Contact,
   ContactExchange,
   Conversation,
+  ConversationDetail,
   Message,
   MessageGapEvent,
   MessageStateEvent,
+  MessagePage,
   MessageState,
   Startup,
 } from '../api/types';
@@ -34,6 +36,18 @@ export interface SessionState {
   drafts: Record<string, string | undefined>;
   /** 每个会话是否有一条正在发送的消息。放在 store 而不是组件里：切走再切回来不能绕开它。 */
   sending: Record<string, boolean | undefined>;
+  /** 每个会话各自的管理失败原因（改群名、增删成员）。失败跟着会话走。 */
+  manageFailures: Record<string, ClientApiFailure | undefined>;
+  /** 当前会话的详情：成员、所有者与本端的位置。 */
+  detail: ConversationDetail | null;
+  detailFailure: ClientApiFailure | null;
+  /** 下一页历史的游标；null 表示没有更多。 */
+  nextCursor: number | null;
+  /** 最近一次新建会话的失败原因。 */
+  createFailure: ClientApiFailure | null;
+  /** 是否正在取下一页。 */
+  loadingMore: boolean;
+  moreFailure: ClientApiFailure | null;
   balance: CoinBalance | null;
   balanceFailure: ClientApiFailure | null;
   /** 读不到联系人卡片时的原因；卡片为空与读失败是两件事。 */
@@ -57,6 +71,13 @@ export const session = reactive<SessionState>({
   sendFailures: {},
   drafts: {},
   sending: {},
+  manageFailures: {},
+  detail: null,
+  detailFailure: null,
+  nextCursor: null,
+  createFailure: null,
+  loadingMore: false,
+  moreFailure: null,
   balance: null,
   balanceFailure: null,
   contactCardFailure: null,
@@ -125,26 +146,100 @@ export async function refreshConversations(): Promise<void> {
   }
 }
 
-/** 打开一个会话并取它的消息。在 A 的响应回来之前切到 B 时，A 的响应会被丢弃。 */
+/**
+ * 打开一个会话：取第一页历史与它的详情。在 A 的响应回来之前切到 B 时，A 的响应会被丢弃。
+ *
+ * 历史来自节点的盘上（`data_dir/history/`），所以重启之后打开同一个会话仍然看得到以前的消息。
+ */
 export async function openConversation(id: string): Promise<void> {
   const generation = ++transcriptGeneration;
   session.selectedId = id;
   session.screen = 'chat';
   session.messages = [];
   session.messagesFailure = null;
+  session.nextCursor = null;
+  session.moreFailure = null;
+  session.detail = null;
+  session.detailFailure = null;
+  await Promise.all([loadFirstPage(id, generation), loadDetail(id, generation)]);
+}
+
+/** 一页历史。有游标接口就用游标，没有就退回第一页（旧后端只有这一条读路径）。 */
+async function fetchPage(id: string, after: number | null): Promise<MessagePage> {
+  const client = api('messages');
+  if (client.messagesPage !== undefined) {
+    return client.messagesPage(id, after);
+  }
+  const messages = await client.messages(id);
+  return { messages, next: null };
+}
+
+async function loadFirstPage(id: string, generation: number): Promise<void> {
   try {
-    const messages = await api('messages').messages(id);
+    const page = await fetchPage(id, null);
     if (generation !== transcriptGeneration) {
       return;
     }
     // 快照回来之前推过来的消息不能被这一行覆盖掉：合并、按编号去重，快照在前。
-    const snapshot = messages.filter((message) => message.conversationId === id).map(withState);
+    const snapshot = page.messages.filter((message) => message.conversationId === id).map(withState);
     session.messages = mergeById(snapshot, session.messages.map(withState));
+    session.nextCursor = page.next;
   } catch (cause) {
     if (generation !== transcriptGeneration) {
       return;
     }
     session.messagesFailure = failureOf('messages', cause);
+  }
+}
+
+/**
+ * 取下一页（更晚的）历史，接在列表末尾。
+ *
+ * 游标是节点的日志序号：页与页之间不会重复，也不会跳过已经写进日志的消息。
+ */
+export async function loadMore(): Promise<void> {
+  const id = session.selectedId;
+  if (id === null || session.nextCursor === null || session.loadingMore) {
+    return;
+  }
+  const generation = transcriptGeneration;
+  session.loadingMore = true;
+  session.moreFailure = null;
+  try {
+    const page = await fetchPage(id, session.nextCursor);
+    if (generation !== transcriptGeneration || session.selectedId !== id) {
+      return;
+    }
+    const seen = new Set(session.messages.map((message) => message.id));
+    const next = page.messages
+      .filter((message) => message.conversationId === id && !seen.has(message.id))
+      .map(withState);
+    session.messages = [...session.messages, ...next];
+    session.nextCursor = page.next;
+  } catch (cause) {
+    session.moreFailure = failureOf('messages', cause);
+  } finally {
+    session.loadingMore = false;
+  }
+}
+
+/** 会话详情（成员、所有者）。后端没有这条接口时保持 `null`，界面显示失败原因而不是编成员。 */
+async function loadDetail(id: string, generation: number): Promise<void> {
+  const current = api('conversation');
+  if (current.conversation === undefined) {
+    return;
+  }
+  try {
+    const detail = await current.conversation(id);
+    if (generation !== transcriptGeneration || session.selectedId !== id) {
+      return;
+    }
+    session.detail = detail;
+  } catch (cause) {
+    if (generation !== transcriptGeneration) {
+      return;
+    }
+    session.detailFailure = failureOf('conversation', cause);
   }
 }
 
@@ -177,6 +272,108 @@ export async function sendMessage(conversationId: string, body: string): Promise
   } finally {
     delete session.sending[conversationId];
   }
+}
+
+/**
+ * 在 Channel 上以所有者身份发布。失败时原样记在会话名下，界面显示节点给的原因。
+ *
+ * 订阅者没有这条路径：界面上那个输入框只在 `selfRole === 'owner'` 时才存在。
+ */
+export async function publishMessage(conversationId: string, body: string): Promise<boolean> {
+  if (session.sending[conversationId] === true) {
+    return false;
+  }
+  const generation = transcriptGeneration;
+  session.sending[conversationId] = true;
+  delete session.sendFailures[conversationId];
+  try {
+    const client = api('publish');
+    const message = await required(client.publish, 'publish').call(client, conversationId, body);
+    if ((session.drafts[conversationId] ?? '').trim() === body.trim()) {
+      delete session.drafts[conversationId];
+    }
+    if (generation === transcriptGeneration && session.selectedId === conversationId) {
+      session.messages = mergeById(session.messages, [withState(message)]);
+    }
+    return true;
+  } catch (cause) {
+    session.sendFailures[conversationId] = failureOf('publish', cause);
+    return false;
+  } finally {
+    delete session.sending[conversationId];
+  }
+}
+
+/** 建一个群：返回新会话的标识，失败返回 `null` 并把原因记在 `createFailure` 上。 */
+export async function createGroup(name: string, members: readonly string[]): Promise<string | null> {
+  return create('createGroup', (client) =>
+    required(client.createGroup, 'createGroup').call(client, name, members),
+  );
+}
+
+/** 建一个 Channel：返回新会话的标识，失败返回 `null`。 */
+export async function createChannel(name: string, subscribers: readonly string[]): Promise<string | null> {
+  return create('createChannel', (client) =>
+    required(client.createChannel, 'createChannel').call(client, name, subscribers),
+  );
+}
+
+async function create(
+  operation: string,
+  work: (client: ClientApi) => Promise<ConversationDetail>,
+): Promise<string | null> {
+  session.createFailure = null;
+  try {
+    const detail = await work(api(operation));
+    await refreshConversations();
+    return detail.id;
+  } catch (cause) {
+    session.createFailure = failureOf(operation, cause);
+    return null;
+  }
+}
+
+/** 管理动作：改群名、增删成员。授权在节点里做，失败原样交给界面。 */
+export async function manageGroup(
+  conversationId: string,
+  work: (api: ClientApi) => Promise<unknown>,
+): Promise<boolean> {
+  delete session.manageFailures[conversationId];
+  try {
+    await work(api('manageGroup'));
+  } catch (cause) {
+    session.manageFailures[conversationId] = failureOf('manageGroup', cause);
+    return false;
+  }
+  await refreshConversations();
+  await loadDetail(session.selectedId ?? conversationId, transcriptGeneration);
+  return true;
+}
+
+/** 改群名。只有群主的记录会被接受。 */
+export async function renameGroup(conversationId: string, name: string): Promise<boolean> {
+  return manageGroup(conversationId, (client) =>
+    required(client.renameGroup, 'renameGroup').call(client, conversationId, name),
+  );
+}
+
+/** 把一个身份加进群。 */
+export async function addGroupMember(conversationId: string, memberId: string): Promise<boolean> {
+  return manageGroup(conversationId, (client) =>
+    required(client.addGroupMember, 'addGroupMember').call(client, conversationId, memberId),
+  );
+}
+
+/** 把一个身份移出群。 */
+export async function removeGroupMember(conversationId: string, memberId: string): Promise<boolean> {
+  return manageGroup(conversationId, (client) =>
+    required(client.removeGroupMember, 'removeGroupMember').call(client, conversationId, memberId),
+  );
+}
+
+/** 本端在这个会话里是不是群主/频道所有者：管理控件只在是的时候出现在组件树里。 */
+export function isOwner(conversation: Conversation): boolean {
+  return conversation.selfRole === 'owner';
 }
 
 /** 读本端的联系人卡片。失败时只记在卡片名下，不影响别的路径。 */

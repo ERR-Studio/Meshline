@@ -49,6 +49,46 @@ pub struct ConversationView {
     pub last_message_at_ms: Option<u64>,
 }
 
+/// 一页历史。`next` 非空表示还有更晚的消息，把它当 `after` 传回来就是下一页。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagePage {
+    /// 这一页的消息，由旧到新。
+    pub messages: Vec<MessageView>,
+    /// 下一页的游标。
+    pub next: Option<u64>,
+}
+
+/// 会话成员：群成员，或自己建的频道的订阅者。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberView {
+    /// 身份标识。
+    pub id: String,
+    /// 显示名：联系人给的备注名，没有备注时是身份指纹。
+    pub label: String,
+    /// 是不是本端。
+    pub is_self: bool,
+}
+
+/// 一个会话的细节：成员、所有者与标题。群视图与管理入口用它。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationDetail {
+    /// 会话标识。
+    pub id: String,
+    /// 会话类型。
+    pub kind: ConversationKind,
+    /// 标题。
+    pub title: String,
+    /// 本端在会话里的位置。管理入口只在 `owner` 时出现在组件树里。
+    pub self_role: SelfRole,
+    /// 群或频道的所有者；私聊没有。
+    pub owner: Option<String>,
+    /// 成员（群）或订阅者（自己建的频道）。
+    pub members: Vec<MemberView>,
+}
+
 /// 三态消息状态机。没有「已读」（C-SM-2、C-MSG-5）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MessageState {

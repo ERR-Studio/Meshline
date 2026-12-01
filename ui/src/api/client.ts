@@ -11,8 +11,10 @@ import type {
   Contact,
   ContactExchange,
   Conversation,
+  ConversationDetail,
   Message,
   MessageGapEvent,
+  MessagePage,
   MessageStateEvent,
   Startup,
 } from './types';
@@ -28,8 +30,39 @@ export interface ClientApi {
   /** 一个会话的消息，按时间升序。 */
   messages(conversationId: string): Promise<readonly Message[]>;
 
-  /** 发一条消息。真实节点接线之前一律返回 `node-not-wired`。 */
+  /** 发一条消息。私聊与群组走这里；Channel 没有订阅者的发送路径。 */
   sendMessage(conversationId: string, body: string): Promise<Message>;
+
+  /**
+   * 一个会话的一页历史。`after` 为空表示从头取，返回值里的 `next` 是下一页的游标。
+   *
+   * 历史在节点的盘上：进程重启之后仍然在。空历史是合法结果，界面显示空状态而不是样本。
+   */
+  messagesPage?(conversationId: string, after?: number | null): Promise<MessagePage>;
+
+  /** 一个会话的细节：成员、所有者与标题。群视图与所有者管理控件用它。 */
+  conversation?(conversationId: string): Promise<ConversationDetail>;
+
+  /** 以所有者身份在一个 Channel 上发布。订阅者没有这条路径（C-CONV-3）。 */
+  publish?(conversationId: string, body: string): Promise<Message>;
+
+  /** 建一个群。成员由身份标识给出。 */
+  createGroup?(name: string, members: readonly string[]): Promise<ConversationDetail>;
+
+  /** 改群名。只有群主签名的记录会被接受。 */
+  renameGroup?(conversationId: string, name: string): Promise<ConversationDetail>;
+
+  /** 把一个身份加进群。 */
+  addGroupMember?(conversationId: string, memberId: string): Promise<ConversationDetail>;
+
+  /** 把一个身份移出群。 */
+  removeGroupMember?(conversationId: string, memberId: string): Promise<ConversationDetail>;
+
+  /** 建一个 Channel，并把它分发给自己指定的订阅者。 */
+  createChannel?(name: string, subscribers: readonly string[]): Promise<ConversationDetail>;
+
+  /** 请频道所有者分发密钥给自己。请求发出不等于订阅成功。 */
+  subscribeChannel?(owner: string, channel: string): Promise<void>;
 
   /** 保存一个换来的公钥。 */
   addContact(exchange: ContactExchange): Promise<Contact>;

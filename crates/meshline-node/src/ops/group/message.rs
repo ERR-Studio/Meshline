@@ -56,9 +56,10 @@ impl Node {
         if let Some(held) = self.groups.lock().await.get_mut(&id) {
             held.key = Some(key);
         }
-        service.commit(&id_of_message)?;
+        // 没发出去就不上链：那会写进一条不存在的消息。
+        let state = sent.and_then(|_| service.commit(&id_of_message));
         drop(service);
-        sent?;
+        state?;
         let addresses: BTreeMap<_, _> = self
             .contacts
             .lock()

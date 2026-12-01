@@ -1,12 +1,13 @@
 //! 承载一个真的 `meshline_node::Node` 的宿主：自己的运行时、一次懒启动、一份本端记录、一条事件流。
 //!
-//! 四件事只在这里发生：
+//! 三件事只在这里发生：
 //! - **启动**：第一次有人要数据时才起节点。起不来就把失败记下来，之后每一次调用都返回同一条原因，
 //!   而不是先返回空列表让人以为「没有会话」。
 //! - **运行时**：外壳的命令跑在 Tauri 的阻塞线程池里，这里因此自带一个多线程运行时并 `block_on`；
 //!   节点要求自己在运行时上下文里启动（服务循环是 `tokio::spawn` 出去的）。
-//! - **记录**：发出去与收进来的消息都落在 [`Transcript`] 里。
-//! - **事件**：节点推来的消息由 [`super::pump`] 接住，记进记录并转给外壳的 sink。
+//! - **事件**：节点推来的消息由 [`super::pump`] 接住并转给外壳的 sink。
+//!
+//! 消息本身不在这里留副本：历史在节点的盘上（`node.data_dir/history/`），重启之后仍然在。
 
 use std::sync::{Arc, Mutex};
 
@@ -19,7 +20,6 @@ use tokio::sync::Mutex as AsyncMutex;
 use super::config::NodeProfile;
 use super::pump::{self, UiEvent};
 use super::session::Sessions;
-use super::transcript::Transcript;
 use crate::client::errors::ClientApiError;
 
 /// 外壳拿一条事件去干什么（推给窗口）。测试里可以是「什么都不做」。
@@ -39,7 +39,6 @@ pub(super) struct NodeHost {
     start: Mutex<StartState>,
     /// 让并发的第一次调用只起一个节点。
     start_lock: AsyncMutex<()>,
-    transcript: Arc<Mutex<Transcript>>,
     /// 事件推给谁。没有 sink 时事件只落进记录。
     sink: Mutex<Option<Sink>>,
     /// 每个对端的会话状态。
@@ -55,7 +54,6 @@ impl NodeHost {
             runtime,
             start: Mutex::new(StartState::default()),
             start_lock: AsyncMutex::new(()),
-            transcript: Arc::new(Mutex::new(Transcript::default())),
             sink: Mutex::new(None),
             sessions: Sessions::default(),
         }
@@ -152,11 +150,6 @@ impl NodeHost {
         ContactBook::load(path, now_ms())
             .map(|book| book.contacts().to_vec())
             .map_err(|error| ClientApiError::internal(operation, error.to_string()))
-    }
-
-    /// 本端记录。
-    pub(super) fn transcript(&self) -> &Arc<Mutex<Transcript>> {
-        &self.transcript
     }
 
     /// 每个对端的会话状态。

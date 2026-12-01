@@ -32,6 +32,7 @@ use crate::storage::StoragePlane;
 use crate::wire::{InboxQueue, ObservedChannel};
 
 pub(crate) mod channels;
+pub mod conversations;
 pub(crate) mod discovery;
 pub(crate) mod events;
 pub(crate) mod genesis;

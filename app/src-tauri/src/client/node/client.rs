@@ -1,4 +1,5 @@
-//! [`ClientApi`] 的唯一实现：每个方法只做一次转发，判断都在 [`super::read`] 与 [`super::write`]。
+//! [`ClientApi`] 的唯一实现：每个方法只做一次转发，判断都在 [`super::read`]、[`super::write`] 与
+//! [`super::manage`]。
 //!
 //! 这一层薄是刻意的：接缝的形状与 UI 一一对应，多一行判断就会在下一条后端上重复一遍。
 
@@ -6,7 +7,8 @@ use super::NodeClientApi;
 use crate::client::api::ClientApi;
 use crate::client::errors::ClientApiError;
 use crate::client::types::{
-    CoinBalance, ContactView, ConversationView, ExchangeMode, MessageView, Startup,
+    CoinBalance, ContactView, ConversationDetail, ConversationView, ExchangeMode, MessagePage,
+    MessageView, Startup,
 };
 
 impl ClientApi for NodeClientApi {
@@ -22,12 +24,72 @@ impl ClientApi for NodeClientApi {
         self.transcript_of(conversation_id)
     }
 
+    fn messages_page(
+        &self,
+        conversation_id: &str,
+        after: Option<u64>,
+    ) -> Result<MessagePage, ClientApiError> {
+        self.page_of(conversation_id, after)
+    }
+
+    fn conversation(&self, conversation_id: &str) -> Result<ConversationDetail, ClientApiError> {
+        self.detail_of(conversation_id)
+    }
+
     fn send_message(
         &self,
         conversation_id: &str,
         body: &str,
     ) -> Result<MessageView, ClientApiError> {
         self.deliver(conversation_id, body)
+    }
+
+    fn publish(&self, conversation_id: &str, body: &str) -> Result<MessageView, ClientApiError> {
+        self.publish(conversation_id, body)
+    }
+
+    fn create_group(
+        &self,
+        name: &str,
+        members: &[String],
+    ) -> Result<ConversationDetail, ClientApiError> {
+        self.create_group(name, members)
+    }
+
+    fn rename_group(
+        &self,
+        conversation_id: &str,
+        name: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        self.rename_group(conversation_id, name)
+    }
+
+    fn add_group_member(
+        &self,
+        conversation_id: &str,
+        member: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        self.add_group_member(conversation_id, member)
+    }
+
+    fn remove_group_member(
+        &self,
+        conversation_id: &str,
+        member: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        self.remove_group_member(conversation_id, member)
+    }
+
+    fn create_channel(
+        &self,
+        name: &str,
+        subscribers: &[String],
+    ) -> Result<ConversationDetail, ClientApiError> {
+        self.create_channel(name, subscribers)
+    }
+
+    fn subscribe_channel(&self, owner: &str, channel: &str) -> Result<(), ClientApiError> {
+        self.subscribe_channel(owner, channel)
     }
 
     fn add_contact(&self, mode: ExchangeMode, value: &str) -> Result<ContactView, ClientApiError> {

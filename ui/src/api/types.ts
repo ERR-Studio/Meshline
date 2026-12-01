@@ -83,6 +83,37 @@ export interface Message {
   readonly body: string;
 }
 
+/**
+ * 一页历史。`next` 非空表示还有更晚的消息，把它当 `after` 传回来就是下一页。
+ *
+ * 游标是节点的日志序号：同一条消息的游标永远不变，新消息排在它后面，所以翻页不会重复也不会跳过。
+ */
+export interface MessagePage {
+  readonly messages: readonly Message[];
+  readonly next: number | null;
+}
+
+/** 会话成员：群成员，或自己建的频道的订阅者。 */
+export interface Member {
+  readonly id: string;
+  readonly label: string;
+  readonly isSelf: boolean;
+}
+
+/**
+ * 一个会话的细节：成员、所有者与标题。
+ *
+ * `selfRole` 决定界面显示哪些管理控件：不是所有者时那些控件**不存在**（`v-if`），不是灰掉的。
+ */
+export interface ConversationDetail {
+  readonly id: string;
+  readonly kind: ConversationKind;
+  readonly title: string;
+  readonly selfRole: SelfRole;
+  readonly owner: string | null;
+  readonly members: readonly Member[];
+}
+
 /** 一条消息的状态推进。节点在接收方确认后推来，界面据此把徽标换成「已投递」。 */
 export interface MessageStateEvent {
   readonly conversationId: string;

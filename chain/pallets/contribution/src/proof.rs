@@ -265,7 +265,9 @@ impl<T: crate::Config> Pallet<T> {
         // quiet chain cannot skip a decay tier.
         let index = crate::EmissionEpoch::<T>::get();
         crate::EmissionEpoch::<T>::put(index.saturating_add(1));
-        let paid = Self::distribute_emission(index);
+        // The curve runs on its own index; eligibility is judged in the challenge epoch the proofs
+        // and absences are recorded in.
+        let paid = Self::distribute_emission(index, now);
         crate::weights::epoch_close().saturating_add(paid)
     }
 

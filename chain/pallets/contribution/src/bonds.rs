@@ -21,7 +21,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `slots` relay circuits.
     pub(crate) fn add_relay_bond(who: &T::AccountId, slots: u32) -> DispatchResult {
         ensure!(slots > 0, Error::<T>::BondTooSmall);
-        Self::mark_in_service(who);
+        Self::mark_in_service(who)?;
         let amount = Self::economy().relay_bond(slots);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -39,7 +39,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `gib` GiB of storage capacity.
     pub(crate) fn add_storage_bond(who: &T::AccountId, gib: u32) -> DispatchResult {
         ensure!(gib > 0, Error::<T>::BondTooSmall);
-        Self::mark_in_service(who);
+        Self::mark_in_service(who)?;
         let amount = Self::economy().storage_bond(gib);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -129,6 +129,10 @@ impl<T: crate::Config> Pallet<T> {
         let was_storage = bond.storage_gib > 0;
         Bonds::<T>::remove(who);
         UnbondAt::<T>::remove(who);
+        // Service ends with the bond: the reward clock restarts if the account comes back, so an
+        // unbonded gap can never be counted as thirty days in service.
+        crate::InServiceAt::<T>::remove(who);
+        crate::RewardProviders::<T>::mutate(|providers| providers.retain(|who_it| who_it != who));
         if was_storage {
             // The storage obligation ends with the bond, so the dataset commitment goes too:
             // otherwise an unbonded provider could keep proving and earning rent.
@@ -142,11 +146,22 @@ impl<T: crate::Config> Pallet<T> {
         Ok(())
     }
 
-    /// Start the eligibility clock the first time an operator bonds (ADR-0003 §2: 30 days).
-    fn mark_in_service(who: &T::AccountId) {
+    /// Start the eligibility clock the first time an operator bonds, and put it on the reward list.
+    ///
+    /// Service is continuous: `withdraw` clears the clock, so an unbonded gap is not service.
+    fn mark_in_service(who: &T::AccountId) -> DispatchResult {
         if !crate::InServiceAt::<T>::contains_key(who) {
             crate::InServiceAt::<T>::insert(who, Self::now_secs());
         }
+        crate::RewardProviders::<T>::try_mutate(|providers| {
+            if providers.contains(who) {
+                return Ok(());
+            }
+            providers
+                .try_push(who.clone())
+                .map_err(|_| Error::<T>::TooManyProviders)
+        })
+        .map_err(Into::into)
     }
 
     /// Take part of a bond as a penalty, sending it to the treasury account.

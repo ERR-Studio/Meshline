@@ -175,6 +175,13 @@ pub mod pallet {
     pub type BatchCount<T: Config> =
         StorageMap<_, Twox64Concat, (u32, T::AccountId), u32, ValueQuery>;
 
+    /// Every bonded account that may earn the pool share, kept apart from the audited list on
+    /// purpose: a relay-only operator has storage nothing to prove, so it must never join the
+    /// absence sweep (C-INC-1, C-INC-3).
+    #[pallet::storage]
+    pub type RewardProviders<T: Config> =
+        StorageValue<_, BoundedVec<T::AccountId, ConstU32<MAX_PROVIDERS>>, ValueQuery>;
+
     /// Every bonded provider, so the epoch close can find who did not answer.
     #[pallet::storage]
     pub type Providers<T: Config> =
@@ -206,7 +213,9 @@ pub mod pallet {
     #[pallet::storage]
     pub type Emitted<T> = StorageValue<_, u128, ValueQuery>;
 
-    /// Operator reward the last epochs could not allocate: `(amount, last epoch it may be paid in)`.
+    /// Operator reward the last epochs could not allocate: `(amount, first epoch it was left over)`.
+    ///
+    /// The age is what bounds the carry; re-stamping it every epoch would let old money live forever.
     #[pallet::storage]
     pub type EmissionCarry<T> = StorageValue<_, (u128, u32), ValueQuery>;
 

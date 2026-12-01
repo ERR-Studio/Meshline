@@ -1,14 +1,14 @@
 //! Paying the contribution pool out by verified capacity (ADR-0003 §2).
 //!
-//! The share is anchored to capacity that the chain has actually verified, not to bytes forwarded,
-//! not to fees received, and not to the number of identities: traffic- and fee-proportional shares
-//! are farmable by sending to yourself, and equal shares are farmable by splitting one stake into
-//! many tiny identities. Capacity costs the attacker the disk or the circuits it claims, and a PDP
+//! The share is anchored to capacity the chain has actually verified, not to bytes forwarded, not to
+//! fees received, and not to the number of identities: traffic- and fee-proportional shares are
+//! farmable by sending to yourself, and equal shares are farmable by splitting one stake into many
+//! tiny identities. Capacity costs the attacker the disk or the circuits it claims, and a PDP
 //! challenge can take it away again.
 //!
 //! Per epoch: `min(capacity_i, median_multiple * median)` weights the operator pot, each operator is
 //! capped at `operator_cap_bp` of it, and whatever is left over is carried for a few epochs before it
-//! folds into the next tier's emission rather than being destroyed.
+//! folds into a later tier rather than being destroyed or handed to validators.
 
 use frame_support::{
     traits::{
@@ -20,25 +20,50 @@ use frame_support::{
 use meshline_chain_primitives::{epoch_emission, EmissionConfig};
 
 use crate::{
-    types::Bond, Bonds, Emission, EmissionCarry, Emitted, InServiceAt, LastProof, Pallet,
-    Providers, Revoked,
+    types::Bond, BatchCount, Bonds, Datasets, Emission, EmissionCarry, Emitted, InServiceAt,
+    Pallet, Revoked, RewardProviders,
 };
 
-/// One operator's verified capacity and what it earned this epoch.
+/// One operator's verified capacity and who earned it.
 struct Share<AccountId> {
     who: AccountId,
     capacity: u128,
 }
 
 impl<T: crate::Config> Pallet<T> {
-    /// The capacity an operator has verified, in GiB-equivalents.
-    fn capacity_of(bond: &Bond) -> u128 {
-        let cfg = Emission::<T>::get();
-        u128::from(bond.storage_gib) * u128::from(cfg.storage_gib_weight)
-            + u128::from(bond.relay_slots) * u128::from(cfg.relay_slot_gib)
+    /// Capacity the chain has verified for `who`, never more than the bond backs.
+    ///
+    /// Storage counts only the shards the provider actually anchored and committed — a 100 GiB bond
+    /// over a 4 KiB dataset is worth 4 KiB here. Relay slots count only while the operator has
+    /// settled receipt batches inside the lookback, which is the only on-chain evidence that it
+    /// carried circuits at all.
+    fn verified_capacity(
+        who: &T::AccountId,
+        bond: &Bond,
+        epoch: u32,
+        cfg: &EmissionConfig,
+    ) -> u128 {
+        let storage_verified = Datasets::<T>::get(who)
+            .map(|dataset| {
+                let bytes = u64::from(dataset.shards)
+                    .saturating_mul(u64::from(dataset.chunks))
+                    .saturating_mul(4_096);
+                u32::try_from(bytes.div_ceil(1 << 30)).unwrap_or(u32::MAX)
+            })
+            .unwrap_or(0)
+            .min(bond.storage_gib);
+        let from = epoch.saturating_sub(cfg.pass_lookback_epochs);
+        let relay_served = (from..=epoch).any(|each| BatchCount::<T>::get((each, who.clone())) > 0);
+        let relay_slots = if relay_served { bond.relay_slots } else { 0 };
+        u128::from(storage_verified) * u128::from(cfg.storage_gib_weight)
+            + u128::from(relay_slots) * u128::from(cfg.relay_slot_gib)
     }
 
     /// Whether `who` may share in this epoch's pot (ADR-0003 §2).
+    ///
+    /// `epoch` is the *challenge* epoch, the same clock `LastProof` and `Absences` are recorded in;
+    /// the emission index is a different counter and comparing the two would deny rewards to honest
+    /// operators.
     fn is_eligible(who: &T::AccountId, epoch: u32, cfg: &EmissionConfig) -> bool {
         if Revoked::<T>::contains_key(who) {
             return false;
@@ -53,13 +78,9 @@ impl<T: crate::Config> Pallet<T> {
         if Self::now_secs() < since.saturating_add(u64::from(cfg.min_service_days) * 86_400) {
             return false;
         }
-        let Some(last) = LastProof::<T>::get(who) else {
-            // Never proved: no pass rate to speak of.
-            return false;
-        };
         let lookback = cfg.pass_lookback_epochs;
         let from = epoch.saturating_sub(lookback);
-        let expected = last.clamp(from, epoch).saturating_sub(from).max(1);
+        let expected = lookback.max(1);
         let missed = crate::Absences::<T>::get(who)
             .iter()
             .filter(|missed_epoch| **missed_epoch >= from)
@@ -88,78 +109,89 @@ impl<T: crate::Config> Pallet<T> {
     }
 
     /// Pay out one epoch of emission. Returns the weight it cost.
-    pub(crate) fn distribute_emission(epoch: u32) -> Weight {
+    ///
+    /// `index` drives the decay curve; `epoch` is the closing challenge epoch and drives eligibility.
+    pub(crate) fn distribute_emission(index: u32, epoch: u32) -> Weight {
         let cfg = Emission::<T>::get();
-        let emission = epoch_emission(&cfg, epoch);
-        let (carry, carry_until) = EmissionCarry::<T>::get();
-        let carried = if carry_until > epoch { carry } else { 0 };
-        let total = emission.saturating_add(carried);
-        if total == 0 {
+        let emission = epoch_emission(&cfg, index);
+        let (carried, carried_since) = EmissionCarry::<T>::get();
+        // A carry only lives for `max_carry_epochs` from the epoch that first failed to spend it;
+        // after that it stays in the pool and the later tiers pay it, as ADR-0003 §2 requires.
+        let live_carry = if index.saturating_sub(carried_since) < cfg.max_carry_epochs {
+            carried
+        } else {
+            0
+        };
+        if emission == 0 && live_carry == 0 {
             return crate::weights::emission();
         }
-        // What the pool can still pay is the real ceiling, whatever the curve says.
-        let available =
-            <T::Currency as Inspect<T::AccountId>>::balance(&T::RewardPool::get()).min(total);
-        let validator = cfg.validator_slice(available);
+        let pool = T::RewardPool::get();
+        let available = <T::Currency as Inspect<T::AccountId>>::balance(&pool);
+        // The validator slice is cut from this epoch's emission only: carried money was already
+        // reserved for operators, and routing it through the split would pay validators twice.
+        let validator = cfg.validator_slice(emission).min(available);
         if validator > 0 {
             let _ = <T::Currency as Mutate<T::AccountId>>::transfer(
-                &T::RewardPool::get(),
+                &pool,
                 &T::ValidatorPool::get(),
                 validator,
                 frame_support::traits::tokens::Preservation::Expendable,
             );
         }
-        let pot = cfg.operator_pot(available);
+        let pot = cfg
+            .operator_pot(emission)
+            .saturating_add(live_carry)
+            .min(available.saturating_sub(validator));
         let shares = Self::eligible_shares(epoch, &cfg);
         let capacities: alloc::vec::Vec<u128> = shares.iter().map(|s| s.capacity).collect();
         let clamped = Self::clamped_weights(&capacities, &cfg);
         let weight_total: u128 = clamped.iter().copied().sum();
         let ceiling = cfg.operator_ceiling(pot);
         let mut paid = 0u128;
-        if let Some(weight_total) = weight_total.into() {
-            for (share, weight) in shares.iter().zip(clamped.iter()) {
-                let due = pot
-                    .checked_mul(*weight)
-                    .map(|scaled| scaled / weight_total)
-                    .unwrap_or(0)
-                    .min(ceiling);
-                if due == 0 {
-                    continue;
-                }
-                if <T::Currency as Mutate<T::AccountId>>::transfer(
-                    &T::RewardPool::get(),
-                    &share.who,
-                    due,
-                    frame_support::traits::tokens::Preservation::Expendable,
-                )
-                .is_err()
-                {
-                    continue;
-                }
-                paid = paid.saturating_add(due);
+        for (share, weight) in shares.iter().zip(clamped.iter()) {
+            let Some(weight_total) = weight_total.into() else {
+                break;
+            };
+            let due = pot
+                .checked_mul(*weight)
+                .map(|scaled| scaled / weight_total)
+                .unwrap_or(0)
+                .min(ceiling);
+            if due == 0 {
+                continue;
             }
+            if <T::Currency as Mutate<T::AccountId>>::transfer(
+                &pool,
+                &share.who,
+                due,
+                frame_support::traits::tokens::Preservation::Expendable,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            paid = paid.saturating_add(due);
         }
-        // Unallocated stays in the pool and is carried, but only for a few epochs: after that it
-        // folds into the next tier's emission instead of being destroyed or handed to validators.
+        // Record the age of the oldest unspent tranche, so a carry cannot renew its own deadline.
         let unallocated = pot.saturating_sub(paid);
-        let keep = if unallocated > 0 && cfg.max_carry_epochs > 0 {
-            EmissionCarry::<T>::put((unallocated, epoch.saturating_add(cfg.max_carry_epochs)));
-            unallocated
+        if unallocated > 0 {
+            let since = if live_carry > 0 { carried_since } else { index };
+            EmissionCarry::<T>::put((unallocated, since));
         } else {
             EmissionCarry::<T>::put((0u128, 0u32));
-            0
-        };
+        }
         Emitted::<T>::mutate(|emitted| *emitted = emitted.saturating_add(paid + validator));
-        crate::weights::emission().saturating_add(Weight::from_parts(0, u64::from(keep as u32)))
+        crate::weights::emission()
     }
 
     fn eligible_shares(epoch: u32, cfg: &EmissionConfig) -> alloc::vec::Vec<Share<T::AccountId>> {
         let mut shares = alloc::vec::Vec::new();
-        for who in Providers::<T>::get().iter() {
+        for who in RewardProviders::<T>::get().iter() {
             if !Self::is_eligible(who, epoch, cfg) {
                 continue;
             }
-            let capacity = Self::capacity_of(&Bonds::<T>::get(who));
+            let bond = Bonds::<T>::get(who);
+            let capacity = Self::verified_capacity(who, &bond, epoch, cfg);
             if capacity > 0 {
                 shares.push(Share {
                     who: who.clone(),

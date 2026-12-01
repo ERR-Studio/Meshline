@@ -3,19 +3,25 @@
 use frame_support::{assert_ok, traits::fungible::Mutate};
 use meshline_chain_primitives::{EmissionConfig, NANO_PER_COIN};
 
-use crate::{mock::*, Emission, EmissionCarry, Emitted, Pallet};
+use crate::{mock::*, types::DatasetCommitment, Emission, EmissionCarry, Emitted, Pallet};
 
 const COIN: u128 = NANO_PER_COIN;
+/// One verified GiB: 262,144 four-KiB chunks.
+const GIB_CHUNKS: u32 = 262_144;
 
-/// Fund the reward pool and put an emission curve in place with a one-epoch tier, so a test does not
-/// need to reason about where it sits in the four-year table.
+/// Fund the reward pool and give the curve a one-epoch tier, so a test is about distribution rather
+/// than about where it sits in the four-year table.
 fn pot(funded: u128) {
     assert_ok!(<Balances as Mutate<u64>>::mint_into(
         &RewardPool::get(),
         funded
     ));
     let mut cfg = EmissionConfig::ratified();
-    cfg.tier_epochs = 1;
+    // The curve pays exactly what the pool holds in one epoch, so the test sees the whole pot.
+    cfg.pool = funded;
+    // One long tier and a denominator of one: every epoch in a test pays the whole pool, so the
+    // assertions are about distribution rather than about the halving table.
+    cfg.tier_epochs = 1_000;
     cfg.tier_denominator = 1;
     Emission::<Test>::put(cfg);
 }
@@ -24,12 +30,24 @@ fn balance_of(who: u64) -> u128 {
     crate::mock::Balances::free_balance(who)
 }
 
-/// An operator that passes every eligibility rule: a 100 Coin storage bond, 30 days in service, and
-/// one accepted proof.
+/// A committed dataset of exactly `gib` GiB, which is what the chain counts as verified storage.
+fn commit_gib(who: u64, gib: u32) {
+    crate::Datasets::<Test>::insert(
+        who,
+        DatasetCommitment {
+            set_root: [1u8; 32],
+            shards: gib,
+            chunks: GIB_CHUNKS,
+            epoch: 1,
+        },
+    );
+}
+
+/// An operator that passes every eligibility rule with `gib` GiB of verified storage.
 fn eligible(who: u64, gib: u32) {
     assert_ok!(crate::Pallet::<Test>::add_storage_bond(&who, gib));
+    commit_gib(who, gib);
     crate::InServiceAt::<Test>::insert(who, Pallet::<Test>::now_secs());
-    crate::LastProof::<Test>::insert(who, 1);
     advance(30 * 86_400);
 }
 
@@ -40,7 +58,7 @@ fn an_epoch_pays_the_validator_slice_and_then_the_operators() {
         eligible(1, 100);
         eligible(2, 100);
         let (one, two) = (balance_of(1), balance_of(2));
-        let _ = crate::Pallet::<Test>::distribute_emission(0);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
         // 15% of the pool balance goes to the validator slice.
         assert_eq!(balance_of(7_780), 150_000 * COIN);
         // The operator pot is 85%, and each of two operators is capped at 2% of it.
@@ -50,8 +68,45 @@ fn an_epoch_pays_the_validator_slice_and_then_the_operators() {
         assert_eq!(balance_of(2) - two, ceiling);
         assert_eq!(Emitted::<Test>::get(), 150_000 * COIN + 2 * ceiling);
         // The ceiling's remainder is carried for a later epoch, not destroyed.
-        let (carried, _) = EmissionCarry::<Test>::get();
+        let (carried, since) = EmissionCarry::<Test>::get();
         assert_eq!(carried, pot - 2 * ceiling);
+        assert_eq!(
+            since, 0,
+            "the carry is stamped with the epoch it first appeared in"
+        );
+    });
+}
+
+#[test]
+fn a_declared_bond_over_an_empty_dataset_earns_nothing() {
+    new_test_ext(&[1]).execute_with(|| {
+        pot(1_000_000 * COIN);
+        // A 100 GiB bond with no dataset behind it: capacity is what was verified, not what was
+        // declared.
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 100));
+        crate::InServiceAt::<Test>::insert(1, Pallet::<Test>::now_secs());
+        advance(30 * 86_400);
+        let before = balance_of(1);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        assert_eq!(balance_of(1), before);
+    });
+}
+
+#[test]
+fn a_verified_relay_batch_is_capacity_without_storage() {
+    new_test_ext(&[1]).execute_with(|| {
+        pot(1_000_000 * COIN);
+        // Ten bonded circuit slots and one settled batch: no dataset, no proof, still verified work.
+        assert_ok!(crate::Pallet::<Test>::add_relay_bond(&1, 10));
+        crate::InServiceAt::<Test>::insert(1, Pallet::<Test>::now_secs());
+        crate::BatchCount::<Test>::insert((1, 1), 1);
+        advance(30 * 86_400);
+        let before = balance_of(1);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        assert!(
+            balance_of(1) > before,
+            "the independent relay role can earn"
+        );
     });
 }
 
@@ -62,7 +117,6 @@ fn the_median_clamp_bounds_a_whales_weight() {
     let cfg = EmissionConfig::ratified();
     let weights = Pallet::<Test>::clamped_weights(&[100, 100, 100, 1_000], &cfg);
     assert_eq!(weights, alloc::vec![100, 100, 100, 400]);
-    // A single operator is never clamped below its own capacity.
     assert_eq!(
         Pallet::<Test>::clamped_weights(&[1_000], &cfg),
         alloc::vec![1_000]
@@ -70,14 +124,50 @@ fn the_median_clamp_bounds_a_whales_weight() {
 }
 
 #[test]
-fn the_two_percent_ceiling_caps_any_single_operator() {
+fn carry_is_never_split_with_the_validators() {
     new_test_ext(&[1]).execute_with(|| {
         pot(1_000_000 * COIN);
-        eligible(1, 900);
-        let before = balance_of(1);
-        let _ = crate::Pallet::<Test>::distribute_emission(0);
-        let pot = 850_000 * COIN;
-        assert_eq!(balance_of(1) - before, pot * 200 / 10_000);
+        // Nobody eligible: the whole operator pot becomes carry.
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        let (carried, _) = EmissionCarry::<Test>::get();
+        assert_eq!(carried, 850_000 * COIN);
+        let validator_before = balance_of(7_780);
+        let _ = crate::Pallet::<Test>::distribute_emission(1, 2);
+        // The second epoch's validator slice is 15% of *fresh* emission only: routing the carried
+        // operator money through the split would pay validators twice for it.
+        assert_eq!(
+            balance_of(7_780) - validator_before,
+            150_000 * COIN,
+            "only fresh emission pays the validator slice"
+        );
+        let (carried_again, since) = EmissionCarry::<Test>::get();
+        assert!(
+            carried_again > 0,
+            "the pot is still owed; the pool is what caps it"
+        );
+        assert_eq!(since, 0, "the age is preserved, not renewed");
+    });
+}
+
+#[test]
+fn a_carry_lapses_into_the_next_tier() {
+    new_test_ext(&[1]).execute_with(|| {
+        pot(1_000_000 * COIN);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        let (first, _) = EmissionCarry::<Test>::get();
+        assert_eq!(first, 850_000 * COIN);
+        // Past `max_carry_epochs` the old tranche stops being payable, so the new carry is the fresh
+        // pot alone rather than the fresh pot plus the old one.
+        let cfg = Emission::<Test>::get();
+        let available = Pallet::<Test>::pool_balance();
+        let _ = crate::Pallet::<Test>::distribute_emission(cfg.max_carry_epochs, 2);
+        let (carried, since) = EmissionCarry::<Test>::get();
+        let fresh_pot = (850_000 * COIN).min(available - 150_000 * COIN);
+        assert_eq!(carried, fresh_pot, "the lapsed tranche is not added on top");
+        assert_eq!(
+            since, cfg.max_carry_epochs,
+            "a fresh tranche starts its own clock"
+        );
     });
 }
 
@@ -88,21 +178,7 @@ fn an_under_bonded_operator_earns_nothing() {
         // 10 GiB is a 10 Coin bond, below the 100 Coin floor.
         eligible(1, 10);
         let before = balance_of(1);
-        let _ = crate::Pallet::<Test>::distribute_emission(0);
-        assert_eq!(balance_of(1), before);
-    });
-}
-
-#[test]
-fn an_operator_without_a_pass_rate_earns_nothing() {
-    new_test_ext(&[1]).execute_with(|| {
-        pot(1_000_000 * COIN);
-        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 100));
-        crate::InServiceAt::<Test>::insert(1, Pallet::<Test>::now_secs());
-        // Never proved: no pass rate to be had.
-        advance(30 * 86_400);
-        let before = balance_of(1);
-        let _ = crate::Pallet::<Test>::distribute_emission(0);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
         assert_eq!(balance_of(1), before);
     });
 }
@@ -112,12 +188,29 @@ fn an_operator_inside_its_service_window_earns_nothing() {
     new_test_ext(&[1]).execute_with(|| {
         pot(1_000_000 * COIN);
         assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 100));
+        commit_gib(1, 100);
         crate::InServiceAt::<Test>::insert(1, Pallet::<Test>::now_secs());
-        crate::LastProof::<Test>::insert(1, 1);
         // Only 29 days: one short of the ratified 30.
         advance(29 * 86_400);
         let before = balance_of(1);
-        let _ = crate::Pallet::<Test>::distribute_emission(0);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
+        assert_eq!(balance_of(1), before);
+    });
+}
+
+#[test]
+fn withdrawing_ends_the_service_clock() {
+    new_test_ext(&[1]).execute_with(|| {
+        pot(1_000_000 * COIN);
+        eligible(1, 100);
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        advance(14 * 86_400);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
+        // Bonding again starts the 30-day clock over: the unbonded gap was not service.
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 100));
+        commit_gib(1, 100);
+        let before = balance_of(1);
+        let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
         assert_eq!(balance_of(1), before);
     });
 }

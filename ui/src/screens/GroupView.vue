@@ -20,9 +20,14 @@ const grant = computed(() => composerGrant(props.conversation));
     :kind="conversation.kind"
   />
   <MessageList :messages="session.messages" :failure="session.messagesFailure" />
-  <FailureBanner :failure="session.sendFailure" title="发送没有成功" />
+  <FailureBanner :failure="session.sendFailures[conversation.id] ?? null" title="发送没有成功" />
   <p class="note">
     增删成员与修改群名需要群主密钥授权（C-GRP-5），本期没有接线，所以这里没有管理入口。
   </p>
-  <Composer v-if="grant !== null" :grant="grant" :deliver="sendMessage" />
+  <Composer
+    v-if="grant !== null"
+    :grant="grant"
+    :draft-key="conversation.id"
+    :deliver="(text: string) => sendMessage(conversation.id, text)"
+  />
 </template>

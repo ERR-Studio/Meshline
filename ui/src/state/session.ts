@@ -25,7 +25,10 @@ export interface SessionState {
   selectedId: string | null;
   messages: readonly Message[];
   messagesFailure: ClientApiFailure | null;
-  sendFailure: ClientApiFailure | null;
+  /** 每个会话各自的发送失败原因。失败跟着会话走，不跟着当前选择走。 */
+  sendFailures: Record<string, ClientApiFailure | undefined>;
+  /** 每个会话各自的草稿。切走再切回来时草稿还在，发送失败时也不会被吃掉。 */
+  drafts: Record<string, string | undefined>;
   balance: CoinBalance | null;
   balanceFailure: ClientApiFailure | null;
   screen: Screen;
@@ -40,7 +43,8 @@ export const session = reactive<SessionState>({
   selectedId: null,
   messages: [],
   messagesFailure: null,
-  sendFailure: null,
+  sendFailures: {},
+  drafts: {},
   balance: null,
   balanceFailure: null,
   screen: 'conversations',
@@ -91,7 +95,6 @@ export async function openConversation(id: string): Promise<void> {
   session.screen = 'chat';
   session.messages = [];
   session.messagesFailure = null;
-  session.sendFailure = null;
   try {
     const messages = await api('messages').messages(id);
     if (generation !== transcriptGeneration) {
@@ -107,27 +110,23 @@ export async function openConversation(id: string): Promise<void> {
 }
 
 /**
- * 发送。返回是否真的送到了节点：只有 true，输入框才清空草稿。
+ * 发送。返回是否真的送到了节点；成功时由这里清掉该会话的草稿。
  *
- * 真实节点接线之前这里必然失败，失败原样显示，草稿保留在输入框里。
+ * 失败记在**这个会话**名下，不是「当前选中会话」名下：发完就切走的用户回头打开 A，仍能看到
+ * 刚才那条为什么没发出去，草稿也还在。真实节点接线之前这里必然失败，失败原样显示。
  */
-export async function sendMessage(body: string): Promise<boolean> {
-  const conversationId = session.selectedId;
-  if (conversationId === null) {
-    return false;
-  }
+export async function sendMessage(conversationId: string, body: string): Promise<boolean> {
   const generation = transcriptGeneration;
-  session.sendFailure = null;
+  delete session.sendFailures[conversationId];
   try {
     const message = await api('sendMessage').sendMessage(conversationId, body);
-    if (generation === transcriptGeneration) {
+    delete session.drafts[conversationId];
+    if (generation === transcriptGeneration && session.selectedId === conversationId) {
       session.messages = [...session.messages, message];
     }
     return true;
   } catch (cause) {
-    if (generation === transcriptGeneration) {
-      session.sendFailure = failureOf('sendMessage', cause);
-    }
+    session.sendFailures[conversationId] = failureOf('sendMessage', cause);
     return false;
   }
 }

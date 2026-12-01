@@ -67,7 +67,8 @@ class TestClient implements ClientApi {
 beforeEach(() => {
   session.messages = [];
   session.messagesFailure = null;
-  session.sendFailure = null;
+  session.sendFailures = {};
+  session.drafts = {};
   session.selectedId = null;
   attach(new TestClient());
 });
@@ -99,13 +100,23 @@ describe('会话切换', () => {
 });
 
 describe('发送', () => {
-  it('失败时如实返回 false，不让界面当成成功', async () => {
+  it('失败时如实返回 false，并记在该会话名下', async () => {
     session.selectedId = 'a';
-    await expect(sendMessage('hi')).resolves.toBe(false);
-    expect(session.sendFailure?.kind).toBe('node-not-wired');
+    await expect(sendMessage('a', 'hi')).resolves.toBe(false);
+    expect(session.sendFailures['a']?.kind).toBe('node-not-wired');
   });
 
-  it('没有选中会话时不发送', async () => {
-    await expect(sendMessage('hi')).resolves.toBe(false);
+  it('发送失败后再切到别的会话，A 的失败仍然留着', async () => {
+    session.selectedId = 'a';
+    await sendMessage('a', 'hi');
+
+    const client = new TestClient();
+    attach(client);
+    const openingB = openConversation('b');
+    client.pending.get('b')?.resolve([message('b1', 'b')]);
+    await openingB;
+
+    expect(session.sendFailures['a']?.kind).toBe('node-not-wired');
+    expect(session.drafts['a']).toBeUndefined();
   });
 });

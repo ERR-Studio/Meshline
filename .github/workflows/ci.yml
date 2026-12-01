@@ -95,5 +95,7 @@ jobs:
         with:
           tool: cargo-deny@0.22.2
 
+      # cargo-deny reads ./deny.toml from the job's working directory; `--config` is a global flag
+      # and a per-subcommand one was rejected by 0.22.
       - name: cargo deny check
-        run: cargo deny check --config deny.toml
+        run: cargo deny check

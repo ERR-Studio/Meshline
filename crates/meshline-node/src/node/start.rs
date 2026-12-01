@@ -12,7 +12,7 @@ use meshline_internet::InternetChannel;
 use meshline_message::MessageService;
 use tokio::sync::{Mutex, Notify, watch};
 
-use crate::config::{LogLevel, NodeConfig};
+use crate::config::NodeConfig;
 use crate::contacts::ContactBook;
 use crate::error::NodeError;
 use crate::keystore::Keystore;
@@ -73,6 +73,14 @@ impl Node {
             config.node.contacts_path(),
             now,
         )?));
+
+        // 3b. 历史：一个会话一份只追加的日志，落在数据目录里。打不开就启动失败——「历史看起来在存」
+        // 比没有历史更糟。
+        let history_root = config
+            .node
+            .history_dir()
+            .ok_or_else(|| NodeError::unsupported("the history directory", "node.data_dir"))?;
+        let history = crate::history::History::open(history_root)?;
 
         // 4. 传输通道：角色决定它监听什么、是否提供中继。
         //
@@ -139,6 +147,8 @@ impl Node {
             bundle_seen: Notify::new(),
             ready: Mutex::new(Vec::new()),
             ready_seen: Notify::new(),
+            history,
+            sent: std::sync::Mutex::new(crate::ops::history::SentIndex::default()),
             channels: Mutex::new(BTreeMap::new()),
             subscriptions: Mutex::new(Vec::new()),
             discovery,
@@ -153,43 +163,5 @@ impl Node {
         node.announce_startup();
         node.spawn_serve().await;
         Ok(node)
-    }
-
-    async fn spawn_serve(self: &Arc<Self>) {
-        // 先订阅再启动：否则一次「刚起来就关停」会让循环错过那个信号。
-        let shutdown = self.shutdown.subscribe();
-        let node = Arc::clone(self);
-        let handle = tokio::spawn(async move { crate::serve::run(node, shutdown).await });
-        *self.serving.lock().await = Some(handle);
-    }
-
-    fn announce_startup(&self) {
-        let roles = self
-            .role_names()
-            .iter()
-            .map(|role| format!("{role:?}").to_lowercase())
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.log(
-            LogLevel::Info,
-            &format!(
-                "{} active: roles [{roles}], node {}",
-                self.config
-                    .profile_name
-                    .as_deref()
-                    .unwrap_or("meshline-node"),
-                self.local_node
-            ),
-        );
-        self.log(
-            LogLevel::Info,
-            &discovery::announcement(&self.discovery_plan, &self.join),
-        );
-    }
-
-    pub(crate) fn log(&self, level: LogLevel, message: &str) {
-        if level <= self.config.node.log_level {
-            eprintln!("meshline node {}: {message}", self.local_node);
-        }
     }
 }

@@ -104,6 +104,7 @@ impl Node {
                 }
                 // 收件端拿到了一条新消息：推给订阅者（外壳据此显示，不轮询）。没有订阅者时这条
                 // send 失败并被丢掉，消息流程与没有这条接缝时完全一样。
+                self.record_inbound(message);
                 self.announce(NodeEvent::Received(message.clone()));
                 acknowledgement.as_ref()
             }
@@ -112,6 +113,7 @@ impl Node {
             } => acknowledgement.as_ref(),
             // 收到别端对一条本端消息的确认：状态推进了，推给订阅者。
             meshline_message::Received::Delivery { id, state } => {
+                self.record_advance(*id, *state);
                 self.announce(NodeEvent::Advanced {
                     id: *id,
                     state: *state,

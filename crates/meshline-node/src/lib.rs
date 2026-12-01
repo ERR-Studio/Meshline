@@ -6,6 +6,7 @@
 //! - [`config`]：TOML 配置（ADR-0013）。角色只来自这里，没有 `--role` 开关，未知键报错。
 //! - [`keystore`]：主密钥与设备子密钥落盘，权限 0600，缺失时报错而不是悄悄换一个身份。
 //! - [`contacts`]：线下交换来的联系人，死在本地（`C-ID-1`）。
+//! - [`conversation`]：三种会话共用的可解析标识；[`history`]：每个会话一份落盘的只追加日志。
 //! - [`storage`]：内容存放面，把消息服务的附件密文交给真正的存储服务。
 //! - [`ledger`]：账本接缝的内存实现，等自建链客户端替换（见该文件顶部的替换点说明）。
 //! - [`node`]：装配顺序与生命周期；[`ops`] 是节点对外做的事；[`serve`] 是服务循环。
@@ -16,8 +17,10 @@
 
 pub mod config;
 pub mod contacts;
+pub mod conversation;
 pub mod error;
 pub mod hex;
+pub mod history;
 pub mod keystore;
 pub mod ledger;
 pub mod node;

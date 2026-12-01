@@ -6,6 +6,7 @@
 //! 每一层只认接缝：消息服务拿到的是 `LedgerPort` 与 `BlobPort`，通道拿到的是 `Channel`。
 //! 因此这里也是唯一知道具体实现的地方，其他 crate 都不需要认识节点。
 
+mod logging;
 mod start;
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ use tokio::task::JoinHandle;
 use crate::config::{NodeConfig, RoleName};
 use crate::contacts::ContactBook;
 use crate::error::NodeError;
+use crate::history::History;
 use crate::keystore::Keystore;
 use crate::ledger::EmbeddedLedger;
 use crate::roles::RoleConfig;
@@ -67,6 +69,10 @@ pub struct Node {
     pub(crate) bundle_seen: Notify,
     pub(crate) ready: Mutex<Vec<IdentityId>>,
     pub(crate) ready_seen: Notify,
+    /// 落盘的消息历史：一个会话一份只追加的日志。
+    pub(crate) history: History,
+    /// 本端发出的消息落在哪个会话，状态推进时按它写回历史。
+    pub(crate) sent: std::sync::Mutex<crate::ops::history::SentIndex>,
     pub(crate) channels: Mutex<BTreeMap<meshline_crypto::ChannelId, HeldChannel>>,
     pub(crate) subscriptions: Mutex<Vec<meshline_crypto::ChannelId>>,
     pub(crate) discovery: Discovery,

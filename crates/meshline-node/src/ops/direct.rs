@@ -7,6 +7,7 @@ use meshline_crypto::SessionHello;
 use meshline_crypto::session::PeerTrust;
 use meshline_message::{Conversation, DirectChat, MessageState, ReceivedMessage};
 
+use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::node::{Node, message_id, now_ms};
 use crate::wire::{MessagePort, NodeFrame};
@@ -92,6 +93,12 @@ impl Node {
             Ok(())
         }
         .await;
+        if outcome.is_ok() {
+            // 历史只记已经真的走出去的消息：被拒绝的发送不留痕迹，重试不会在历史里出现两条。
+            let conversation = ConversationRef::Direct(peer);
+            self.remember_sent(id, conversation);
+            self.record_outbound(id, conversation, body);
+        }
         self.chats.lock().await.insert(peer, chat);
         outcome.map(|()| id)
     }

@@ -7,6 +7,7 @@ mod attachment;
 mod channel;
 mod contacts;
 mod direct;
+pub(crate) mod history;
 mod link;
 mod session;
 mod shards;

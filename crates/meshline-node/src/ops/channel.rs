@@ -6,6 +6,7 @@ use meshline_core::{IdentityId, MessageId, NodeId};
 use meshline_crypto::{Channel as PublisherChannel, ChannelGrant, ChannelId};
 use meshline_message::{ChannelOutlet, Conversation};
 
+use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::hex;
 use crate::node::{HeldChannel, Node, message_id, now_ms};
@@ -102,6 +103,9 @@ impl Node {
             .await
             .dispatch(&id, &MessagePort::new(self.channel.as_ref()), &addresses)
             .await?;
+        let conversation = ConversationRef::Channel(channel);
+        self.remember_sent(id, conversation);
+        self.record_outbound(id, conversation, body);
         Ok(id)
     }
 

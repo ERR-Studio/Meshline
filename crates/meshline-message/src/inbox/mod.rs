@@ -169,8 +169,15 @@ mod tests {
             "a lower epoch is ignored"
         );
         // 同一个纪元照装：`Channel::create` 的纪元恒为 0，所有者重建频道时正是「同纪元、新钥匙」。
-        // 钥匙本身没有可比性（crypto 不给它字节），所以这里只钉住「纪元不会倒退」；「同纪元换了新
-        // 钥匙之后订阅者真的读得到」由节点层的 `tests/channel_persistence.rs` 端到端验。
+        //
+        // 代价要说清楚：分发信封里没有钥匙的身份，订阅者也读不到别人的频道名，所以同一个纪元的
+        // 两个信封在收件人眼里无法区分。如果一份**被取代的旧**信封在更新的那份之后到达，旧钥匙会
+        // 盖掉新的，直到再有一份分发信封到来。真正的修法是让纪元真的前进——那要 `Channel::create`
+        // 在重建时抬高纪元并把它写进分发信封，属于 crypto 的决定，不在这里就地补。
+        //
+        // 这个行为目前没有测试：`ChannelKey` 不带 `PartialEq`、字节也不对外，判断「换没换」需要
+        // crypto 侧给一个可比较的口子，或者用行为验（解一条在新钥匙下封出来的频道消息）。所以在
+        // 这里只钉住「纪元不会倒退」。
         let duplicate = ChannelKey::generate().expect("a key");
         inbox.install_channel_key(channel, duplicate, 2);
         assert_eq!(inbox.channel_key(&channel).map(|(_, epoch)| epoch), Some(2));

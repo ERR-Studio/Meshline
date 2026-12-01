@@ -59,6 +59,22 @@ pub(super) fn refuse_directory(path: &Path, what: &'static str) -> Result<(), Ce
     }
 }
 
+/// 拒绝一份只读的既有落点。
+///
+/// `rename` 需要的是父目录的写权限，不是目标文件自己的：一份 `0444` 的既有构件会被安静地换掉。仪式
+/// 要的是「我按你的意思写」，不是「我绕过了文件自己的保护」，所以这里显式拒绝。
+pub(super) fn refuse_readonly(path: &Path, what: &'static str) -> Result<(), CeremonyError> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() && meta.permissions().readonly() => {
+            Err(CeremonyError::ReadOnly {
+                what,
+                path: path.display().to_string(),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
 /// 建出两份输出的父目录，让 [`same_destination`] 能拿到规范路径。
 pub(super) fn prepare_parents(public: &Path, secret: &Path) -> Result<(), CeremonyError> {
     for path in [public, secret] {

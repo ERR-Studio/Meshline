@@ -119,3 +119,26 @@ fn a_directory_destination_fails_before_the_secret_is_written() {
         "no keyring is left behind when the artifact cannot be written"
     );
 }
+
+/// 一份只读的既有构件不会被安静换掉：`rename` 只看目录权限，所以这里显式拒绝。
+#[cfg(unix)]
+#[test]
+fn a_read_only_artifact_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let workspace = Workspace::new();
+    let artifact = workspace.path().join("genesis.toml");
+    std::fs::write(&artifact, "left by the operator").expect("write");
+    std::fs::set_permissions(&artifact, std::fs::Permissions::from_mode(0o444)).expect("chmod");
+    let mut request = request(workspace.path(), false);
+    request.public = artifact.clone();
+    let error = ceremony::create(&request).expect_err("refused");
+    assert!(matches!(error, ceremony::CeremonyError::ReadOnly { .. }));
+    assert_eq!(
+        std::fs::read_to_string(&artifact).expect("untouched"),
+        "left by the operator"
+    );
+    assert!(
+        !request.secret.exists(),
+        "no keyring is written for a refused run"
+    );
+}

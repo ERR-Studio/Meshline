@@ -31,8 +31,8 @@ pub(super) fn render(artifact: &Artifact) -> String {
 
 /// 把构件写到目标旁边的一份临时文件，返回它的路径。
 ///
-/// 先暂存再落位，是为了让「构件写不出去」在**私钥落盘之前**就发生：`--public` 指向一个目录或一份
-/// 只读文件时，仪式应当在那之前失败，而不是先把七把密钥写进磁盘、再回来报错。
+/// 先暂存再落位，是为了让「构件写不出去」在**私钥落盘之前**就发生：`--public` 指向一个目录、一份
+/// 只读文件或一个不可写的目录时，仪式应当在那之前失败，而不是先把七把密钥写进磁盘、再回来报错。
 pub(super) fn stage(path: &Path, text: String) -> Result<PathBuf, CeremonyError> {
     let staged = temporary(path);
     fs::write(&staged, text).map_err(|source| CeremonyError::Io {
@@ -44,12 +44,14 @@ pub(super) fn stage(path: &Path, text: String) -> Result<PathBuf, CeremonyError>
 }
 
 /// 把暂存的构件原子地放到目标位置。
-pub(super) fn publish(staged: &Path, path: &Path) -> Result<(), CeremonyError> {
+///
+/// 这一步在私钥落盘之后，所以它失败时的错误要说清接下来该怎么办：带 `--force` 重跑。
+pub(super) fn publish(staged: &Path, path: &Path, secret: &Path) -> Result<(), CeremonyError> {
     fs::rename(staged, path).map_err(|source| {
         let _ = fs::remove_file(staged);
-        CeremonyError::Io {
-            what: "the public genesis artifact",
+        CeremonyError::UnpublishedArtifact {
             path: path.display().to_string(),
+            secret: secret.display().to_string(),
             source,
         }
     })

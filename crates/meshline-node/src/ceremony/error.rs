@@ -37,6 +37,27 @@ pub enum CeremonyError {
         /// 那个目录的路径。
         path: String,
     },
+    /// 落点是一份只读的既有文件。
+    #[error("{what} ({path}) exists and is read-only: chmod it or name another path")]
+    ReadOnly {
+        /// 是哪一份材料。
+        what: &'static str,
+        /// 那个文件的路径。
+        path: String,
+    },
+    /// 构件已经暂存好、私钥也落了盘，却没能放到目标位置（目录消失、权限在过程中变了）。
+    #[error(
+        "the genesis artifact could not be moved into place at {path}: the secret file {secret} is already written, so a rerun needs --force (or remove that file once you have confirmed no artifact was published)"
+    )]
+    UnpublishedArtifact {
+        /// 构件的目标路径。
+        path: String,
+        /// 已经写好的私钥文件。
+        secret: String,
+        /// 底层错误。
+        #[source]
+        source: std::io::Error,
+    },
     /// 私钥文件已经存在：覆盖它就是销毁这个网络的根信任。
     #[error(
         "the secret file {path} already exists; refusing to overwrite the network's root of trust without --force"

@@ -117,23 +117,16 @@ data_dir = "/var/lib/meshline"
         assert_eq!(config.schema_version, SCHEMA_VERSION);
         assert_eq!(config.profile_name.as_deref(), Some("home-laptop"));
         assert_eq!(config.roles(), vec![Role::Client]);
+        // 按 `Path::join` 的结果比，而不是按一段字面字符串：Windows 的分隔符是反斜杠，
+        // 写死 "/var/lib/meshline/identity.key" 只测到了 Unix 的拼接结果。
+        let data_dir = std::path::Path::new("/var/lib/meshline");
         assert_eq!(
-            config
-                .node
-                .key_path()
-                .expect("key path")
-                .display()
-                .to_string(),
-            "/var/lib/meshline/identity.key"
+            config.node.key_path().expect("key path"),
+            data_dir.join("identity.key")
         );
         assert_eq!(
-            config
-                .node
-                .contacts_path()
-                .expect("contacts")
-                .display()
-                .to_string(),
-            "/var/lib/meshline/contacts.toml"
+            config.node.contacts_path().expect("contacts"),
+            data_dir.join("contacts.toml")
         );
         assert!(!config.relay.enabled && !config.storage.enabled);
         assert!(config.network.announce_external);

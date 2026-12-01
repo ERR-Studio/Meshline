@@ -1,0 +1,11 @@
+# 仓库里的文本一律按 LF 存放与检出。
+#
+# Windows runner 的 git 默认 core.autocrlf=true，检出时把文本换成 CRLF；而 `include_str!` 拿到的是
+# 工作区里的字节，于是「磁盘上的构件 == 重新生成的构件」这类断言在 Windows 上必然失败，与代码无关。
+# 这里把口径钉死，三端拿到的字节一致。
+* text=auto eol=lf
+
+# 二进制资源不参与换行转换。
+*.png binary
+*.ico binary
+*.deb binary

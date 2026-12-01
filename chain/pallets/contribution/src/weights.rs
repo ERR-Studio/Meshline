@@ -44,3 +44,8 @@ pub fn receipts() -> Weight {
 pub fn epoch_close() -> Weight {
     weight(READ * 512 + WRITE * 512, 1_024)
 }
+
+/// Weight of paying one epoch's emission: the provider sweep plus one transfer per operator.
+pub fn emission() -> Weight {
+    weight(READ * 512 + WRITE * 512 + TRANSFER * 64, 1_024)
+}

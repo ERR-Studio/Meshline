@@ -22,6 +22,7 @@ extern crate alloc;
 
 pub use pallet::*;
 pub mod bonds;
+pub mod emission;
 pub mod proof;
 pub mod receipts;
 pub mod types;
@@ -99,6 +100,15 @@ pub mod pallet {
 
         /// Account that receives slashed bonds (the foundation treasury).
         type TreasuryAccount: Get<Self::AccountId>;
+
+        /// The 700M contribution reward pool this pallet pays out of (ADR-0003 §2).
+        type RewardPool: Get<Self::AccountId>;
+
+        /// Where the block producers' 15% of each epoch's emission goes.
+        ///
+        /// The runtime has no authorship pallet yet, so the slice lands in one account instead of
+        /// following the block author; splitting it per author belongs with validator assembly.
+        type ValidatorPool: Get<Self::AccountId>;
 
         /// Where an activation subsidy is paid from, checked against the treasury's own caps.
         type Subsidies: ActivationFunder<Self::AccountId>;
@@ -203,6 +213,28 @@ pub mod pallet {
     /// Capacity revoked by the long penalty rung.
     #[pallet::storage]
     pub type Revoked<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, (), OptionQuery>;
+
+    /// The emission curve and its distribution rules (ADR-0003 §2).
+    #[pallet::storage]
+    pub type Emission<T> = StorageValue<_, meshline_chain_primitives::EmissionConfig, ValueQuery>;
+
+    /// Nano the pool has paid out of the emission curve so far.
+    #[pallet::storage]
+    pub type Emitted<T> = StorageValue<_, u128, ValueQuery>;
+
+    /// Operator reward the last epochs could not allocate: `(amount, last epoch it may be paid in)`.
+    #[pallet::storage]
+    pub type EmissionCarry<T> = StorageValue<_, (u128, u32), ValueQuery>;
+
+    /// Emission epoch counter, kept apart from the challenge epoch so a gap in blocks cannot skip a
+    /// decay tier.
+    #[pallet::storage]
+    pub type EmissionEpoch<T> = StorageValue<_, u32, ValueQuery>;
+
+    /// When an operator first bonded, in seconds; eligibility counts `min_service_days` from here.
+    #[pallet::storage]
+    pub type InServiceAt<T: Config> =
+        StorageMap<_, Blake2_128Concat, T::AccountId, u64, OptionQuery>;
 
     /// The epoch the chain believes it is in; advanced by the epoch-close hook.
     #[pallet::storage]

@@ -14,12 +14,15 @@
 extern crate alloc;
 
 pub mod config;
+pub mod emission;
 pub mod hash;
 pub mod merkle;
 pub mod pdp;
 pub mod receipt;
 pub mod treasury;
 
+pub use emission::{curve_total, epoch_emission};
+pub use config::EmissionConfig;
 pub use config::{
     AbsencePenalty, ContributionRules, EconomyConfig, EconomyProvider, PurposeTag, TreasuryConfig,
     BYTES_PER_GIB, BYTES_PER_KIB, BYTES_PER_MIB, NANO_PER_COIN, SECONDS_PER_DAY,

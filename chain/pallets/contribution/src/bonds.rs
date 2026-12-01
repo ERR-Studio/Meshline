@@ -21,6 +21,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `slots` relay circuits.
     pub(crate) fn add_relay_bond(who: &T::AccountId, slots: u32) -> DispatchResult {
         ensure!(slots > 0, Error::<T>::BondTooSmall);
+        Self::mark_in_service(who);
         let amount = Self::economy().relay_bond(slots);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -38,6 +39,7 @@ impl<T: crate::Config> Pallet<T> {
     /// Bond for `gib` GiB of storage capacity.
     pub(crate) fn add_storage_bond(who: &T::AccountId, gib: u32) -> DispatchResult {
         ensure!(gib > 0, Error::<T>::BondTooSmall);
+        Self::mark_in_service(who);
         let amount = Self::economy().storage_bond(gib);
         let mut bond = Bonds::<T>::get(who);
         Self::hold_bond(who, amount)?;
@@ -124,6 +126,13 @@ impl<T: crate::Config> Pallet<T> {
         Ok(())
     }
 
+    /// Start the eligibility clock the first time an operator bonds (ADR-0003 §2: 30 days).
+    fn mark_in_service(who: &T::AccountId) {
+        if !crate::InServiceAt::<T>::contains_key(who) {
+            crate::InServiceAt::<T>::insert(who, Self::now_secs());
+        }
+    }
+
     /// Take part of a bond as a penalty, sending it to the treasury account.
     ///
     /// Returns what was actually taken, which may be less than asked when the hold is smaller.
@@ -193,7 +202,7 @@ impl<T: crate::Config> Pallet<T> {
         <T::Currency as MutateHold<T::AccountId>>::hold(&Self::hold_reason(), who, amount)
     }
 
-    fn now_secs() -> u64 {
+    pub(crate) fn now_secs() -> u64 {
         T::Time::now() / 1_000
     }
 }

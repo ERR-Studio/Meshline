@@ -6,9 +6,11 @@
 
 mod contribution;
 mod economy;
+mod emission;
 mod treasury;
 
 pub use contribution::{AbsencePenalty, ContributionRules};
+pub use emission::EmissionConfig;
 pub use economy::{
     EconomyConfig, BYTES_PER_GIB, BYTES_PER_KIB, BYTES_PER_MIB, NANO_PER_COIN, SECONDS_PER_DAY,
 };

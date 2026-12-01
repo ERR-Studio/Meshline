@@ -84,11 +84,14 @@ impl Inbox {
 
     /// 登记频道密钥。
     ///
-    /// 按纪元只前进：所有者重建频道时标识不变、纪元加一，而重发的旧分发信封可能后到。让旧的覆盖
-    /// 新的，之后所有在新钥匙下封出来的消息都解不开——所以更低的纪元直接忽略，同一个纪元当重复。
+    /// 只忽略**更旧**的纪元，同纪元照装。
+    ///
+    /// 更低的纪元是「重发的旧信封后到」，装上去会让之后在新钥匙下封出来的消息全都解不开。同一个
+    /// 纪元则不能当重复丢掉：`Channel::create` 的纪元目前恒为 0，所有者用同一个名字重建频道时标识
+    /// 不变、纪元也不变，只有钥匙是新的——按纪元判等会把新的那把挡在门外，订阅者就再也读不到。
     pub(crate) fn install_channel_key(&mut self, channel: ChannelId, key: ChannelKey, epoch: u32) {
         if let Some(installed) = self.channel_epochs.get(&channel) {
-            if epoch <= *installed {
+            if epoch < *installed {
                 return;
             }
         }
@@ -165,7 +168,9 @@ mod tests {
             Some(2),
             "a lower epoch is ignored"
         );
-        // 同一个纪元是重复，不是降级：也不该换掉已经装好的那把。
+        // 同一个纪元照装：`Channel::create` 的纪元恒为 0，所有者重建频道时正是「同纪元、新钥匙」。
+        // 钥匙本身没有可比性（crypto 不给它字节），所以这里只钉住「纪元不会倒退」；「同纪元换了新
+        // 钥匙之后订阅者真的读得到」由节点层的 `tests/channel_persistence.rs` 端到端验。
         let duplicate = ChannelKey::generate().expect("a key");
         inbox.install_channel_key(channel, duplicate, 2);
         assert_eq!(inbox.channel_key(&channel).map(|(_, epoch)| epoch), Some(2));

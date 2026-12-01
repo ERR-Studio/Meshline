@@ -152,8 +152,12 @@ async fn an_owner_recreating_the_same_name_recovers_the_channel_and_its_history(
             .await
             .expect("the history reads back");
         assert_eq!(page.entries.len(), 1, "重建之后历史还是同一条");
-        // 重建之后钥匙是新的：发布不该再因为「没有钥匙」失败（这个频道没有订阅者，发布本身会被
-        // `NoRecipients` 拒掉——那是另一件事）。
+        // 重建之后钥匙是新的：发布不该再因为「钥匙不在本端」失败。这里没有订阅者，发布本身会被
+        // `NoRecipients` 拒掉——那是另一件事。
+        //
+        // 「订阅者在同纪元新钥匙下还能读」没法在同一个进程里验（重启之后同一个身份有两条 swarm，
+        // 拨号会落到旧的那条上），由 `meshline-message` 的 `an_older_channel_key_never_rolls_the_epoch_back`
+        // 钉住纪元规则，端到端留给后续的 app 层测试。
         let published = restarted.publish(channel, b"second entry").await;
         assert!(
             !matches!(published, Err(NodeError::ChannelLocked { .. })),

@@ -34,6 +34,13 @@ impl History {
                 // 失败就继续待在这里，这次追加照样报错。
                 log::rewrite(&history.path_of(conversation), &log.records)?;
                 log.unsynced = false;
+                // 重发来的正是那条没落盘的：它现在已经在盘上了，再追加一条就是同一句话记两次。
+                if let Some(seq) = log.records.iter().find_map(|record| match record {
+                    Record::Message { seq, id, .. } if *id == draft.id => Some(*seq),
+                    Record::Message { .. } | Record::Hide { .. } | Record::State { .. } => None,
+                }) {
+                    return Ok(seq);
+                }
             }
             let seq = log.next_seq;
             let record = Record::Message {

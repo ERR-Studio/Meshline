@@ -27,14 +27,18 @@ pub(crate) async fn start(
     swarm: Arc<InternetChannel>,
 ) -> Result<(Discovery, DiscoveryPlan, JoinReport), NodeError> {
     let chain = genesis::artifact(config.network.genesis.as_deref())?.chain()?;
-    let plan = DiscoveryPlan::for_join(!chain.entries(now_ms()).is_empty());
+    // 发现层的时钟是 Unix **秒**：条目里的 `added_at` 与名册里的 `seen_at` 都是秒。把
+    // `now_ms()` 原样交进去，`now - added_at` 会被算成几千年，列表里每一条都被判成过期（180 天
+    // 没重签），于是节点永远只拿得到空列表。
+    let now = now_ms() / 1000;
+    let plan = DiscoveryPlan::for_join(!chain.entries(now).is_empty());
     let mut discovery = Discovery::attach(swarm, chain, LookupPolicy::default()).map_err(|_| {
         NodeError::Malformed {
             what: "the transport channel has no DHT handle",
         }
     })?;
     let report = discovery
-        .join(now_ms(), PEER_BUDGET)
+        .join(now, PEER_BUDGET)
         .await
         .map_err(|_| NodeError::Malformed {
             what: "joining discovery failed",

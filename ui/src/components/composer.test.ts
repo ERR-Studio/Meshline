@@ -16,6 +16,7 @@ function composer(deliver: (body: string) => Promise<boolean>) {
 
 beforeEach(() => {
   session.drafts = {};
+  session.sending = {};
 });
 
 describe('Composer', () => {
@@ -38,23 +39,17 @@ describe('Composer', () => {
     expect(wrapper.find('textarea').element.value).toBe('写给 A 的话');
   });
 
-  it('发送在途时再按回车不会重发', async () => {
-    let release: (value: boolean) => void = () => {};
-    const deliver = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          release = resolve;
-        }),
-    );
+  it('该会话有消息在途时，回车与点击都不会重发（标记在 store 里，重新挂载也有效）', async () => {
+    session.drafts['conv-a'] = '只该发一次';
+    session.sending['conv-a'] = true;
+    const deliver = vi.fn().mockResolvedValue(true);
     const wrapper = composer(deliver);
-    await wrapper.find('textarea').setValue('只该发一次');
-    await wrapper.find('textarea').trigger('keydown', { key: 'Enter' });
 
     await wrapper.find('textarea').trigger('keydown', { key: 'Enter' });
     await wrapper.find('form').trigger('submit');
 
-    expect(deliver).toHaveBeenCalledTimes(1);
-    release(true);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(wrapper.find('button').attributes('disabled')).toBeDefined();
   });
 
   it('输入法组字期间的回车不提交', async () => {

@@ -15,7 +15,7 @@ const props = defineProps<{
   deliver: (body: string) => Promise<boolean>;
 }>();
 
-const sending = ref(false);
+const sending = computed(() => session.sending[props.draftKey] === true);
 const composing = ref(false);
 
 const draft = computed({
@@ -30,12 +30,8 @@ async function send(): Promise<void> {
   if (text.length === 0 || sending.value) {
     return;
   }
-  sending.value = true;
-  try {
-    await props.deliver(text);
-  } finally {
-    sending.value = false;
-  }
+  // 在途标记由 store 按会话持有：组件重新挂载也绕不过它，同一段字不会被发两次。
+  await props.deliver(text);
 }
 
 function onEnter(event: KeyboardEvent): void {

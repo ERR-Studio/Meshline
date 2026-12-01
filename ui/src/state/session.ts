@@ -29,6 +29,8 @@ export interface SessionState {
   sendFailures: Record<string, ClientApiFailure | undefined>;
   /** 每个会话各自的草稿。切走再切回来时草稿还在，发送失败时也不会被吃掉。 */
   drafts: Record<string, string | undefined>;
+  /** 每个会话是否有一条正在发送的消息。放在 store 而不是组件里：切走再切回来不能绕开它。 */
+  sending: Record<string, boolean | undefined>;
   balance: CoinBalance | null;
   balanceFailure: ClientApiFailure | null;
   screen: Screen;
@@ -45,6 +47,7 @@ export const session = reactive<SessionState>({
   messagesFailure: null,
   sendFailures: {},
   drafts: {},
+  sending: {},
   balance: null,
   balanceFailure: null,
   screen: 'conversations',
@@ -116,11 +119,18 @@ export async function openConversation(id: string): Promise<void> {
  * 刚才那条为什么没发出去，草稿也还在。真实节点接线之前这里必然失败，失败原样显示。
  */
 export async function sendMessage(conversationId: string, body: string): Promise<boolean> {
+  if (session.sending[conversationId] === true) {
+    return false;
+  }
   const generation = transcriptGeneration;
+  session.sending[conversationId] = true;
   delete session.sendFailures[conversationId];
   try {
     const message = await api('sendMessage').sendMessage(conversationId, body);
-    delete session.drafts[conversationId];
+    // 只清掉刚发出去的那一段：发送在途时用户可能已经接着写了新的内容。
+    if ((session.drafts[conversationId] ?? '').trim() === body.trim()) {
+      delete session.drafts[conversationId];
+    }
     if (generation === transcriptGeneration && session.selectedId === conversationId) {
       session.messages = [...session.messages, message];
     }
@@ -128,6 +138,8 @@ export async function sendMessage(conversationId: string, body: string): Promise
   } catch (cause) {
     session.sendFailures[conversationId] = failureOf('sendMessage', cause);
     return false;
+  } finally {
+    delete session.sending[conversationId];
   }
 }
 

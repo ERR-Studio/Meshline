@@ -69,9 +69,11 @@ flowchart TD
 | `meshline-incentive` | 链客户端 + 贡献事件 |
 | `meshline-node` | 角色配置与服务装配；所有角色运行的唯一二进制 |
 
-Tauri 客户端 crate 有意缺席：它由 P7 引入，届时工作区变为十一个 crate。在此之前，
-`meshline-node` 是唯一的可执行产物，P1–P6 的全部能力都装配进它，靠配置决定启用哪些职责。
-不得为 relay 或 storage 角色单独编译另一份二进制。
+Tauri 客户端外壳（`app/`）由 P7 引入，但**不在这个 workspace 里**：它依赖 webkit2gtk 等系统库，
+混进来会让本文件的 fmt / clippy / test 门禁在没有系统库的机器上失败。它是一个独立 workspace，
+根 `Cargo.toml` 用 `exclude` 明确排除。工作区因此仍是这十个 crate，`meshline-node` 依旧是唯一的
+可执行产物，P1–P6 的全部能力都装配进它，靠配置决定启用哪些职责。不得为 relay 或 storage 角色单独
+编译另一份二进制。
 
 ## 依赖方向
 
@@ -112,9 +114,13 @@ flowchart BT
 - `meshline-message` 依赖 core + transport + incentive，`meshline-storage` 依赖 core + incentive；两者互为平级。
 - `meshline-node` 依赖其余全部 crate，且没有任何 crate 依赖 `meshline-node`。
 
-两条不可回退的规则：
+三条不可回退的规则：
 
 - 没有任何 crate 依赖 `meshline-node`。装配只发生在最外层，装配逻辑不得被下层反向引用。
+  唯一例外是应用边界本身：`app/` 的桌面外壳依赖 `meshline-node`，因为它就是那个「最外层」——
+  它不是库 crate，没有任何东西依赖它，它只把真正的节点装进窗口里。角色词汇、`needs_public_address`
+  与 `Capability::COMPILED_IN` 从节点取，不在外壳里重写一遍，否则 C-ROLE-2 说的「两套代码线」
+  就会从角色规则这里长出来。
 - `meshline-message` 与 `meshline-storage` 之间没有编译期依赖。两者协作走内容存放接缝：
   `meshline_core::service::ContentStore` 定义在 core，由 `meshline-node` 在启动时注入具体实现。
   storage 在 P5 实现它，message 只持有它；换掉 storage 的内部实现不迫使 message 改代码。

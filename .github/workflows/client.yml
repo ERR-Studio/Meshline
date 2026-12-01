@@ -130,6 +130,16 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test
 
+      - name: install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.2
+
+      - name: cargo deny check (app workspace)
+        # 外壳是独立 workspace，根工作区的 deny 扫描不到它；这里用同一份 deny.toml
+        # 对它的依赖树做许可证、来源与安全公告检查（B10）。
+        run: cargo deny --manifest-path app/src-tauri/Cargo.toml --config deny.toml check
+
       - name: pnpm tauri build (deb)
         working-directory: app
         run: pnpm tauri build --bundles deb

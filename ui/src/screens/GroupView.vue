@@ -24,5 +24,5 @@ const grant = computed(() => composerGrant(props.conversation));
   <p class="note">
     增删成员与修改群名需要群主密钥授权（C-GRP-5），本期没有接线，所以这里没有管理入口。
   </p>
-  <Composer v-if="grant !== null" :grant="grant" @submit="sendMessage" />
+  <Composer v-if="grant !== null" :grant="grant" :deliver="sendMessage" />
 </template>

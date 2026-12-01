@@ -30,9 +30,21 @@ const selected = computed(
     <main class="pane">
       <SettingsView v-if="session.screen === 'settings'" />
       <ContactAddView v-else-if="session.screen === 'contacts'" />
-      <ChannelView v-else-if="selected && selected.kind === 'channel'" :conversation="selected" />
-      <GroupView v-else-if="selected && selected.kind === 'group'" :conversation="selected" />
-      <DirectChatView v-else-if="selected && selected.kind === 'direct'" :conversation="selected" />
+      <ChannelView
+        v-else-if="selected && selected.kind === 'channel'"
+        :key="selected.id"
+        :conversation="selected"
+      />
+      <GroupView
+        v-else-if="selected && selected.kind === 'group'"
+        :key="selected.id"
+        :conversation="selected"
+      />
+      <DirectChatView
+        v-else-if="selected && selected.kind === 'direct'"
+        :key="selected.id"
+        :conversation="selected"
+      />
       <EmptyState
         v-else
         title="选一个会话，或者先加联系人"

@@ -8,7 +8,7 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build --bundles deb",
-    "check": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+    "check": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"

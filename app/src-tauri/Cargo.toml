@@ -9,6 +9,9 @@ publish = false
 # 独立 workspace：Tauri 依赖需要 webkit2gtk 等系统库，不能混进根工作区的
 # fmt / clippy / test 门禁，否则那些 job 会在没有系统库的 runner 上失败。
 [workspace]
+# 与根工作区一致用 resolver 2：resolver 3 会按 rust-version 挑旧版本，把 libp2p 的
+# snow 钉在 0.10（连带 curve25519-dalek 4.1.3 的 RUSTSEC-2026-0009）。两份 lock 应当一致。
+resolver = "2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

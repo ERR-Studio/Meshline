@@ -48,6 +48,9 @@ export const session = reactive<SessionState>({
 
 let client: ClientApi | null = null;
 
+/** 每次打开会话自增。晚到的响应只有在代次仍然是最新时才允许写进当前会话。 */
+let transcriptGeneration = 0;
+
 /** 装配唯一的 ClientApi。App 只会在 Tauri 外壳里挂载，未装配属于编程错误。 */
 export function attach(api: ClientApi): void {
   client = api;
@@ -81,32 +84,51 @@ export async function refreshConversations(): Promise<void> {
   }
 }
 
-/** 打开一个会话并取它的消息。 */
+/** 打开一个会话并取它的消息。在 A 的响应回来之前切到 B 时，A 的响应会被丢弃。 */
 export async function openConversation(id: string): Promise<void> {
+  const generation = ++transcriptGeneration;
   session.selectedId = id;
   session.screen = 'chat';
   session.messages = [];
   session.messagesFailure = null;
   session.sendFailure = null;
   try {
-    session.messages = await api('messages').messages(id);
+    const messages = await api('messages').messages(id);
+    if (generation !== transcriptGeneration) {
+      return;
+    }
+    session.messages = messages.filter((message) => message.conversationId === id);
   } catch (cause) {
+    if (generation !== transcriptGeneration) {
+      return;
+    }
     session.messagesFailure = failureOf('messages', cause);
   }
 }
 
-/** 发送。真实节点接线之前这里必然失败，失败原样显示，不当作成功。 */
-export async function sendMessage(body: string): Promise<void> {
+/**
+ * 发送。返回是否真的送到了节点：只有 true，输入框才清空草稿。
+ *
+ * 真实节点接线之前这里必然失败，失败原样显示，草稿保留在输入框里。
+ */
+export async function sendMessage(body: string): Promise<boolean> {
   const conversationId = session.selectedId;
   if (conversationId === null) {
-    return;
+    return false;
   }
+  const generation = transcriptGeneration;
   session.sendFailure = null;
   try {
     const message = await api('sendMessage').sendMessage(conversationId, body);
-    session.messages = [...session.messages, message];
+    if (generation === transcriptGeneration) {
+      session.messages = [...session.messages, message];
+    }
+    return true;
   } catch (cause) {
-    session.sendFailure = failureOf('sendMessage', cause);
+    if (generation === transcriptGeneration) {
+      session.sendFailure = failureOf('sendMessage', cause);
+    }
+    return false;
   }
 }
 

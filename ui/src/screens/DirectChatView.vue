@@ -21,5 +21,5 @@ const grant = computed(() => composerGrant(props.conversation));
   />
   <MessageList :messages="session.messages" :failure="session.messagesFailure" />
   <FailureBanner :failure="session.sendFailure" title="发送没有成功" />
-  <Composer v-if="grant !== null" :grant="grant" @submit="sendMessage" />
+  <Composer v-if="grant !== null" :grant="grant" :deliver="sendMessage" />
 </template>

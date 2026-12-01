@@ -18,7 +18,7 @@ use serde::Deserialize;
 use crate::client::api::ClientApiError;
 use crate::client::types::{RoleOrigin, RoleSnapshot};
 
-use self::paths::{CONFIG_ENV, explicit_path, platform_paths};
+use self::paths::{explicit_path, platform_paths};
 
 pub mod paths;
 
@@ -55,21 +55,34 @@ struct NetworkSection {
 /// [`ClientApiErrorKind::ConfigInvalid`]: crate::client::api::ClientApiErrorKind::ConfigInvalid
 pub fn load() -> Result<RoleSnapshot, ClientApiError> {
     if let Some(explicit) = explicit_path() {
-        return read(&explicit);
+        return read_explicit(&explicit);
     }
     let candidates = platform_paths()?;
     for candidate in &candidates {
-        if candidate.exists() {
-            return read(candidate);
+        match std::fs::read_to_string(candidate) {
+            Ok(text) => return parse(&text, &candidate.display().to_string()),
+            // 文件不存在就继续找下一个位置；其余任何错误（权限、I/O）都必须上报，
+            // 否则一份读不出来的配置会被当成「没配置」，界面显示的角色就是错的。
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(ClientApiError::config_invalid(format!(
+                    "读不了角色配置 {}：{error}",
+                    candidate.display()
+                )));
+            }
         }
     }
     let path = candidates.first().cloned().unwrap_or_default();
     Ok(default_snapshot(&path))
 }
 
-fn read(path: &Path) -> Result<RoleSnapshot, ClientApiError> {
+/// 只读显式指定的那一份：它必须存在，读不出来就是错。
+fn read_explicit(path: &Path) -> Result<RoleSnapshot, ClientApiError> {
     match std::fs::read_to_string(path) {
         Ok(text) => parse(&text, &path.display().to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(
+            ClientApiError::config_invalid(format!("指定的角色配置 {} 不存在", path.display())),
+        ),
         Err(error) => Err(ClientApiError::config_invalid(format!(
             "读不了角色配置 {}：{error}",
             path.display()

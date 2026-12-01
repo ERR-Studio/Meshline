@@ -21,7 +21,8 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
-`pnpm check` 跑 `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`。
+`pnpm check` 在 `src-tauri/` 里跑 `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
+（不要直接在这个目录里跑 cargo：`app/` 自己没有 manifest，cargo 会退回根工作区，而外壳恰恰被根工作区排除了）。
 
 `src-tauri` 是一个**独立 workspace**（根 `Cargo.toml` 用 `exclude` 把它排除）。原因很直接：Tauri
 依赖 webkit2gtk 等系统库，如果混进根工作区，`ci.yml` 的 fmt / clippy / test 门禁就会在没装系统库的
@@ -119,8 +120,9 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 ## 已知欠账
 
 - 只有 Linux 打包。Windows / macOS / 移动的打包在下方列出所需工具链，未在本 PR 实现。
-- `cargo deny` 只扫根工作区：`app/src-tauri` 是独立 workspace，它的依赖（tauri 及其传递依赖）目前
-  没有许可证与安全公告门禁。接线节点时一并补上门禁。
+- `cargo deny` 由 `app` job 单独扫外壳 workspace（`--manifest-path app/src-tauri/Cargo.toml`），
+  用同一份 `deny.toml`。MPL-2.0 的 5 个 crate 来自 Tauri 的 HTML/CSS 解析栈，按 crate 逐条放行，
+  没有整体放开这一许可证。
 - 图标是按几何图形生成的占位图，没有做正式品牌设计。
 
 ## 后续打包所需工具链

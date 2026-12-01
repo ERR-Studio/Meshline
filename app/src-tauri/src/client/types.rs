@@ -95,6 +95,14 @@ pub struct MessageStateEvent {
     pub state: MessageState,
 }
 
+/// 推送被丢掉的通知。界面据此说明本端记录可能不完整。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageGapEvent {
+    /// 丢掉的条数。
+    pub dropped: u64,
+}
+
 /// Coin 余额。
 #[derive(Debug, Clone, Serialize)]
 pub struct CoinBalance {

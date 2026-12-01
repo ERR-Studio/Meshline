@@ -59,7 +59,7 @@ impl NodeClientApi {
     /// # Errors
     ///
     /// 节点起不来、本端还没有可拨的监听地址时返回错误。
-    pub fn contact_card(&self) -> Result<String, ClientApiError> {
+    fn card(&self) -> Result<String, ClientApiError> {
         self.host.run(async {
             let node = self.host.ensure_node().await?;
             node.contact_card()

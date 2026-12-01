@@ -96,6 +96,13 @@ impl ClientApi for StandInClientApi {
         ))
     }
 
+    fn contact_card(&self) -> Result<String, ClientApiError> {
+        Err(ClientApiError::not_wired(
+            "contactCard",
+            "本端联系人卡片由节点签发",
+        ))
+    }
+
     fn coin_balance(&self) -> Result<CoinBalance, ClientApiError> {
         Err(ClientApiError::not_wired(
             "coinBalance",

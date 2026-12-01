@@ -12,6 +12,7 @@ import type {
   ContactExchange,
   Conversation,
   Message,
+  MessageGapEvent,
   MessageStateEvent,
   Startup,
 } from './types';
@@ -30,8 +31,11 @@ export interface ClientApi {
   /** 发一条消息。真实节点接线之前一律返回 `node-not-wired`。 */
   sendMessage(conversationId: string, body: string): Promise<Message>;
 
-  /** 保存一个换来的公钥。真实节点接线之前一律返回 `node-not-wired`。 */
+  /** 保存一个换来的公钥。 */
   addContact(exchange: ContactExchange): Promise<Contact>;
+
+  /** 本端的联系人卡片：显示出来，对端拿它加你。 */
+  contactCard(): Promise<string>;
 
   /** Coin 余额。链客户端接通之前返回 `stand-in`，并在 `standIn` 里指名替身。 */
   coinBalance(): Promise<CoinBalance>;
@@ -50,6 +54,11 @@ export interface ClientApi {
    * 和收到的消息一样是推送，不轮询：状态推进是节点的第三个外部事件之外唯一能改状态的东西。
    */
   onMessageState?(handler: (event: MessageStateEvent) => void): Promise<() => void>;
+
+  /**
+   * 订阅「推送被丢掉」的通知。这不是一条消息：它说明本端记录可能缺内容，界面要如实显示。
+   */
+  onMessageGap?(handler: (event: MessageGapEvent) => void): Promise<() => void>;
 }
 
 /** 判断一次调用是否失败，并收窄成 `ClientApiFailure`。 */

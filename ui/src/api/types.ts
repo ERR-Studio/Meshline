@@ -90,6 +90,11 @@ export interface MessageStateEvent {
   readonly state: MessageState;
 }
 
+/** 有推送在链路拥塞时被丢掉的通知。界面据此说明本端记录可能不完整。 */
+export interface MessageGapEvent {
+  readonly dropped: number;
+}
+
 /** Coin 余额。真实数值只有节点能给，替身实现不编造数字。 */
 export interface CoinBalance {
   readonly amount: string;

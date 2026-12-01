@@ -36,6 +36,10 @@ impl ClientApi for NodeClientApi {
         self.store_contact(value)
     }
 
+    fn contact_card(&self) -> Result<String, ClientApiError> {
+        self.card()
+    }
+
     fn coin_balance(&self) -> Result<CoinBalance, ClientApiError> {
         self.balance()
     }

@@ -16,7 +16,7 @@ pub mod role_config;
 use std::sync::Arc;
 
 use client::node::UiEvent;
-use client::{ClientApi, MessageStateEvent, NodeClientApi};
+use client::{ClientApi, MessageGapEvent, MessageStateEvent, NodeClientApi};
 use commands::AppState;
 use tauri::Emitter;
 
@@ -42,6 +42,7 @@ fn builder(client: Arc<NodeClientApi>) -> tauri::Builder<tauri::Wry> {
             commands::messages,
             commands::send_message,
             commands::add_contact,
+            commands::contact_card,
             commands::coin_balance,
         ])
 }
@@ -50,6 +51,12 @@ fn builder(client: Arc<NodeClientApi>) -> tauri::Builder<tauri::Wry> {
 fn deliver(handle: &tauri::AppHandle, event: UiEvent) {
     let _ = match event {
         UiEvent::Message(message) => handle.emit("meshline://message", message),
+        UiEvent::Gap { dropped } => handle.emit(
+            "meshline://message-gap",
+            MessageGapEvent {
+                dropped: u64::try_from(dropped).unwrap_or(u64::MAX),
+            },
+        ),
         UiEvent::State {
             conversation_id,
             message_id,

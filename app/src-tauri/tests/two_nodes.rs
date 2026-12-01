@@ -161,6 +161,18 @@ fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
         "the sender's display name"
     );
 
+    // 连发：每一条都重新握手（对端重启后旧会话会失效，缓存「已握过手」会让消息静默停在
+    // 「已上链待投递」）。三条都要到，顺序不变。
+    for body in ["第二条", "第三条"] {
+        a.send_message(&contact_b.id, body).expect("a sends again");
+    }
+    let three = eventually("b to hold all three", || {
+        let messages = b.messages(&contact_a.id).ok()?;
+        (messages.len() == 3).then_some(messages)
+    });
+    let bodies: Vec<&str> = three.iter().map(|message| message.body.as_str()).collect();
+    assert_eq!(bodies, vec![SECRET, "第二条", "第三条"]);
+
     // B 的会话列表也看得到这条会话，并带着最后一条消息的时间。
     let b_conversations = b.conversations().expect("b's conversations");
     assert_eq!(b_conversations.len(), 1);

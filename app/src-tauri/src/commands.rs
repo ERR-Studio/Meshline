@@ -102,6 +102,13 @@ pub async fn add_contact(
     off_thread(move || client.add_contact(mode, &value)).await
 }
 
+/// 本端的联系人卡片：界面显示它，对端粘贴它来加联系人。
+#[tauri::command]
+pub async fn contact_card(state: State<'_, AppState>) -> Result<String, ClientApiError> {
+    let client = state.handle();
+    off_thread(move || client.contact_card()).await
+}
+
 /// Coin 余额。链客户端接通之前返回 `stand-in`，并指名替身。
 #[tauri::command]
 pub async fn coin_balance(state: State<'_, AppState>) -> Result<CoinBalance, ClientApiError> {

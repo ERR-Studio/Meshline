@@ -15,6 +15,7 @@ import type {
   ContactExchange,
   Conversation,
   Message,
+  MessageGapEvent,
   MessageStateEvent,
   Startup,
 } from './types';
@@ -40,10 +41,13 @@ export function createTauriClient(): ClientApi {
         mode: exchange.mode,
         value: exchange.value,
       }),
+    contactCard: () => call<string>('contactCard', 'contact_card'),
     coinBalance: () => call<CoinBalance>('coinBalance', 'coin_balance'),
     onIncomingMessage: async (handler) =>
       listen<Message>('meshline://message', (event) => handler(event.payload)),
     onMessageState: async (handler) =>
       listen<MessageStateEvent>('meshline://message-state', (event) => handler(event.payload)),
+    onMessageGap: async (handler) =>
+      listen<MessageGapEvent>('meshline://message-gap', (event) => handler(event.payload)),
   };
 }

@@ -10,7 +10,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use meshline_core::IdentityId;
 use meshline_node::Node;
 use meshline_node::contacts::{Contact, ContactBook};
 use meshline_node::node::now_ms;
@@ -40,8 +39,6 @@ pub(super) struct NodeHost {
     /// 让并发的第一次调用只起一个节点。
     start_lock: AsyncMutex<()>,
     transcript: Arc<Mutex<Transcript>>,
-    /// 已经建立过会话、可以直接发消息的对端。握手失败时这里会被清掉，下一次重新握手。
-    sessions: Mutex<Vec<IdentityId>>,
     /// 事件推给谁。没有 sink 时事件只落进记录。
     sink: Mutex<Option<Sink>>,
 }
@@ -56,7 +53,6 @@ impl NodeHost {
             start: Mutex::new(StartState::default()),
             start_lock: AsyncMutex::new(()),
             transcript: Arc::new(Mutex::new(Transcript::default())),
-            sessions: Mutex::new(Vec::new()),
             sink: Mutex::new(None),
         }
     }
@@ -157,30 +153,6 @@ impl NodeHost {
     /// 本端记录。
     pub(super) fn transcript(&self) -> &Arc<Mutex<Transcript>> {
         &self.transcript
-    }
-
-    /// 是否与这个对端建立过会话。
-    pub(super) fn has_session(&self, peer: IdentityId) -> bool {
-        self.sessions
-            .lock()
-            .map(|peers| peers.contains(&peer))
-            .unwrap_or(false)
-    }
-
-    /// 记下「这个对端的会话已经建立」。
-    pub(super) fn mark_session(&self, peer: IdentityId) {
-        if let Ok(mut peers) = self.sessions.lock()
-            && !peers.contains(&peer)
-        {
-            peers.push(peer);
-        }
-    }
-
-    /// 记下「这个对端的会话没了」，下一次发送前会重新握手。
-    pub(super) fn clear_session(&self, peer: IdentityId) {
-        if let Ok(mut peers) = self.sessions.lock() {
-            peers.retain(|known| *known != peer);
-        }
     }
 
     fn recorded_node(&self) -> Option<Arc<Node>> {

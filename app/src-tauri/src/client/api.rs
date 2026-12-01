@@ -55,6 +55,13 @@ pub trait ClientApi: Send + Sync {
     /// 文本不合法、授权记录验签失败或写不进联系人簿时返回错误。
     fn add_contact(&self, mode: ExchangeMode, value: &str) -> Result<ContactView, ClientApiError>;
 
+    /// 本端的联系人卡片（线下交换的那段文本）。界面把它显示出来，对端拿它加联系人。
+    ///
+    /// # Errors
+    ///
+    /// 节点起不来、本端还没有可拨的监听地址时返回错误。
+    fn contact_card(&self) -> Result<String, ClientApiError>;
+
     /// 读 Coin 余额。
     ///
     /// # Errors

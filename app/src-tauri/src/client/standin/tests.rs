@@ -35,6 +35,10 @@ fn stand_in_only_contacting_and_balance_are_refused() {
             .expect_err("contact must fail");
         assert_eq!(error.kind, ClientApiErrorKind::NodeNotWired);
     }
+    let card = stand_in()
+        .contact_card()
+        .expect_err("the stand-in has no card of its own");
+    assert_eq!(card.kind, ClientApiErrorKind::NodeNotWired);
     let error = stand_in().coin_balance().expect_err("balance must fail");
     assert_eq!(error.kind, ClientApiErrorKind::NodeNotWired);
 }

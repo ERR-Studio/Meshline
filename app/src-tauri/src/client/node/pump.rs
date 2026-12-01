@@ -17,6 +17,11 @@ use crate::client::types::{MessageState, MessageView};
 pub(crate) enum UiEvent {
     /// 一条收到的消息。
     Message(MessageView),
+    /// 有推送事件在链路拥塞时被丢掉了：本端记录因此不完整，界面要如实说。
+    Gap {
+        /// 丢掉的条数。
+        dropped: usize,
+    },
     /// 一条本端发出的消息状态推进了。
     State {
         /// 会话标识。
@@ -55,8 +60,13 @@ pub(super) fn spawn(node: &Arc<Node>, host: Arc<NodeHost>) {
                         });
                     }
                 }
-                // 订阅者慢了，最早的几条被丢掉：接着等下一条，节点不受影响。
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                // 订阅者慢了，最早的几条被丢掉。丢掉的入站消息没有第二条路径能补回来（节点的重发
+                // 会被它自己去重），所以这里把漏掉的条数如实交给界面，而不是当作没发生。
+                Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                    host.emit(UiEvent::Gap {
+                        dropped: usize::try_from(dropped).unwrap_or(usize::MAX),
+                    });
+                }
                 Err(_) => break,
             }
         }

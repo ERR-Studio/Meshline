@@ -112,7 +112,8 @@ impl ShardService {
             return Reply::Corrupt;
         }
         // 同一个所有者重发同一片是幂等的；同一位置上的字节不同，则既不覆盖也不接受。
-        match self.store.get(from, key, *digest).await {
+        // 本端仓库在内存里，回答是即时的：这里的大小提示只对远端实现有意义。
+        match self.store.get(from, key, *digest, body.len()).await {
             Ok(Some(_)) => return Reply::Stored,
             Err(StorageError::DigestMismatch { .. }) => return Reply::Refused(Refusal::Conflict),
             _ => {}
@@ -127,7 +128,7 @@ impl ShardService {
     }
 
     async fn serve_get(&self, owner: &NodeId, key: &ShardKey, digest: ShardDigest) -> Reply {
-        match self.store.get(owner, key, digest).await {
+        match self.store.get(owner, key, digest, 0).await {
             Ok(Some(bytes)) => Reply::Bytes {
                 digest: ShardDigest::of(&bytes),
                 body: bytes,

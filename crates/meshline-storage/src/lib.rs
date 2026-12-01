@@ -70,8 +70,8 @@ pub use placement::{NodeCapacity, PlacementPlan, ShardPlacement};
 pub use policy::{ErasurePolicy, MAX_TOTAL_SHARDS};
 pub use reed_solomon::ReedSolomon;
 pub use remote::{
-    Counts, MAX_FRAME, PeerAuth, PeerStanding, QuotaConfig, Refusal, RemoteShardStore,
-    RequestPolicy, ShardFrame, ShardProof, ShardService,
+    ASSUMED_MIN_BYTES_PER_SEC, Counts, MAX_FRAME, PeerAuth, PeerStanding, QuotaConfig, Refusal,
+    RemoteShardStore, RequestPolicy, ShardFrame, ShardProof, ShardService, object_budget,
 };
 pub use repair::{RepairPlan, RepairTarget};
 pub use routed::RoutedStore;

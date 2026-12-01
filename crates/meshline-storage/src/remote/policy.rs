@@ -45,6 +45,31 @@ impl RequestPolicy {
     }
 }
 
+/// 一整份对象的兜底上界：**所有分片的预算之和**，再加上一份固定开销。
+///
+/// 这个数是父期限，每片自己的 [`RequestPolicy::budget_for`] 是子期限；父小于子就意味着一次合法
+/// 的搬运会在中途被判超时，而它并不会停——剩下的分片照样落到对端，却没有清单认领它们。所以父
+/// 不能独立算成某个常数，只能由子加出来。
+///
+/// 它只在搬运线程卡死时才会用上：正常路径在最后一片落位时就返回了。
+#[must_use]
+pub fn object_budget(policy: RequestPolicy, ciphertext_len: u64, shards: u32) -> Duration {
+    let shards = shards.max(1);
+    let per_shard = ciphertext_len / u64::from(shards);
+    let one = policy.budget_for(u64_to_usize(per_shard));
+    let attempts = u32::from(policy.attempts.max(1));
+    one.saturating_mul(attempts)
+        .saturating_mul(shards)
+        .saturating_add(OBJECT_OVERHEAD)
+}
+
+/// 搬运线程本身的固定开销：一次拨号、一次锁、一次清单写入。
+const OBJECT_OVERHEAD: Duration = Duration::from_secs(5);
+
+fn u64_to_usize(value: u64) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
 /// 换算传输预算时假设的最低吞吐：64 KiB/s。
 ///
 /// 这是「一条还能用」的链路的下限，不是对任何真实链路的性能声明；LoRa 这类低速链路的分片本来

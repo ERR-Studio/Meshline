@@ -58,12 +58,13 @@ impl ShardStore for UnreachableNodes {
         node: &NodeId,
         key: &ShardKey,
         expected: ShardDigest,
+        shard_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StorageError> {
         if self.is_down(node) {
             return Err(StorageError::Store {
                 reason: "node is unreachable",
             });
         }
-        self.inner.get(node, key, expected).await
+        self.inner.get(node, key, expected, shard_bytes).await
     }
 }

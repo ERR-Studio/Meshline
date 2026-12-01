@@ -39,6 +39,21 @@ impl StoragePlane {
         }
     }
 
+    /// 一份对象在清单里记下的密文长度与分片数；读不出来时按空对象算，预算退回到固定开销。
+    pub(super) fn extent(&self, id: &BlobId) -> (u64, u32) {
+        self.service
+            .manifest(id)
+            .ok()
+            .flatten()
+            .map_or((0, 1), |manifest| {
+                let policy = manifest.policy;
+                (
+                    manifest.ciphertext_len,
+                    u32::from(policy.data_shards()) + u32::from(policy.parity_shards()),
+                )
+            })
+    }
+
     /// 取回一份密文，不附带任何解密。
     ///
     /// # Errors

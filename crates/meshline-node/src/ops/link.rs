@@ -89,6 +89,9 @@ impl Node {
         mut service: tokio::sync::MutexGuard<'_, meshline_message::MessageService>,
     ) -> Result<(), NodeError> {
         let outcome = service.receive(self.inbox.as_ref(), now_ms()).await?;
+        // 锁只负责「从队列里取下一条」。回确认要拨号，可能等上整个直连超时；把锁带到那里，
+        // 所有本地使用消息服务的地方都要陪着等。
+        drop(service);
         let acknowledgement = match &outcome {
             meshline_message::Received::Message {
                 message,

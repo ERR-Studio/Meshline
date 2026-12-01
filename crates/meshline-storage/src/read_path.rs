@@ -43,7 +43,8 @@ pub async fn sample_stripe(
     let mut unreachable = Vec::new();
     for slot in &layout.slots {
         let key = manifest.key(layout.index, slot.index);
-        let bytes = match store.get(&slot.node, &key, slot.digest).await {
+        let shard_bytes = usize::try_from(layout.shard_bytes).unwrap_or(usize::MAX);
+        let bytes = match store.get(&slot.node, &key, slot.digest, shard_bytes).await {
             Ok(Some(bytes)) => bytes,
             Ok(None) => continue,
             Err(StorageError::DigestMismatch { index }) => {

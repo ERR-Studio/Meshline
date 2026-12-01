@@ -159,7 +159,7 @@ async fn a_delete_request_is_refused_rather_than_honoured() {
     assert_eq!(decoded.refusal(), Some(Refusal::EraseForbidden));
 
     // 分片还在。
-    let back = with_timeout("get", store.get(&peer_b(&cluster), &key(0), digest))
+    let back = with_timeout("get", store.get(&peer_b(&cluster), &key(0), digest, 0))
         .await
         .expect("readable")
         .expect("the shard was not erased");

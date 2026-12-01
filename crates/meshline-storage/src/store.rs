@@ -60,6 +60,8 @@ pub trait ShardStore: Send + Sync {
     /// `expected` 是清单里那一片的摘要，取回的字节必须与它相符。摘要由**调用方**给出而不是由
     /// 对端自称，所以对端无法用一段自洽的错误字节换取读取路径的信任。
     ///
+    /// `shard_bytes` 是清单里这一片的大小：远端实现按它给回执留传输预算，而不是按请求的大小。
+    ///
     /// # Errors
     ///
     /// 链路不可达、读失败，或取回的字节与 `expected` 不符时返回错误。
@@ -68,6 +70,7 @@ pub trait ShardStore: Send + Sync {
         node: &NodeId,
         key: &ShardKey,
         expected: ShardDigest,
+        shard_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StorageError>;
 
     /// 这个仓库里的分片能不能活过一次重启。
@@ -171,6 +174,7 @@ impl ShardStore for InMemoryShardStore {
         node: &NodeId,
         key: &ShardKey,
         expected: ShardDigest,
+        _shard_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StorageError> {
         let found = self.with(|shards| shards.get(&(*node, *key)).cloned())?;
         match found {

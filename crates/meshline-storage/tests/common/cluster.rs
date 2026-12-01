@@ -16,7 +16,10 @@ use super::identity::{Auth, Directory};
 use super::wire::{Endpoint, Wire};
 
 /// 一条端点的服务循环：收到请求就交给收件端，回执原样送回。
-pub fn serve(endpoint: Arc<Endpoint>, service: Arc<ShardService>) -> tokio::task::JoinHandle<()> {
+pub fn serve(
+    endpoint: Arc<dyn meshline_transport::Channel>,
+    service: Arc<ShardService>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         while let Ok(inbound) = endpoint.recv().await {
             if let Some(reply) = service.handle(&inbound.from, &inbound.payload).await {
@@ -63,6 +66,14 @@ pub fn serve_rogue(endpoint: Arc<Endpoint>, auth: Arc<Auth>) -> tokio::task::Joi
     })
 }
 
+/// 一条**回执方向**很慢的链路：收件端把整片字节回传要按字节计时间。
+pub fn slow_reply_capacity(
+    cluster: &Cluster,
+    per_byte: Duration,
+) -> Arc<dyn meshline_transport::Channel> {
+    crate::common::wire::Slow::new(Arc::clone(&cluster.b), per_byte)
+}
+
 /// 一套「两个节点 + 一条链路」的测试装配。
 pub struct Cluster {
     /// 交换机。
@@ -95,7 +106,10 @@ pub async fn cluster(quota: QuotaConfig, mtu: usize) -> Cluster {
     let b = wire.attach(b_node);
     let store = Arc::new(meshline_storage::InMemoryShardStore::new());
     let service = Arc::new(ShardService::new(store, b_auth.clone(), quota, true));
-    let serving = serve(Arc::clone(&b), Arc::clone(&service));
+    let serving = serve(
+        Arc::clone(&b) as Arc<dyn meshline_transport::Channel>,
+        Arc::clone(&service),
+    );
     Cluster {
         wire,
         a,

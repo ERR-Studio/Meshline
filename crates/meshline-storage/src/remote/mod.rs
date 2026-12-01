@@ -24,6 +24,6 @@ mod server;
 pub use auth::{PeerAuth, PeerStanding};
 pub use client::RemoteShardStore;
 pub use frame::{MAX_FRAME, Refusal, ShardFrame, ShardProof, max_body};
-pub use policy::{ASSUMED_MIN_BYTES_PER_SEC, Counts, RequestPolicy};
+pub use policy::{ASSUMED_MIN_BYTES_PER_SEC, Counts, RequestPolicy, object_budget};
 pub use quota::QuotaConfig;
 pub use server::ShardService;

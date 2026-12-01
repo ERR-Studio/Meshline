@@ -99,10 +99,11 @@ impl RemoteShardStore {
         nonce
     }
 
-    pub(super) async fn exchange(
+    pub(super) async fn exchange_with(
         &self,
         node: &NodeId,
         request: &ShardFrame,
+        reply_bytes: usize,
     ) -> Result<ShardFrame, StorageError> {
         if self.is_down(node) {
             Counters::bump(&self.counters.unreachable);
@@ -130,7 +131,9 @@ impl RemoteShardStore {
                     Err(_) => Round::Fatal,
                 }
             };
-            let budget = self.policy.budget_for(payload.len());
+            // 往返两端都要算：请求发出去，回执再把一片字节带回来。取回一片时回执比请求大得多，
+            // 只按请求大小定预算，慢链路上的取回会被判成失联。
+            let budget = self.policy.budget_for(payload.len().max(reply_bytes));
             match tokio::time::timeout(budget, round).await {
                 Ok(Round::Waited(Some(reply))) => return Ok(reply),
                 Ok(Round::Fatal) => {

@@ -46,7 +46,7 @@ async fn a_shard_travels_to_a_trusted_peer_and_comes_back_intact() {
     let a_node = NodeId::from_bytes([0xa1; NodeId::LEN]);
     assert_eq!(cluster.service.used_bytes(&a_node), body.len() as u64);
 
-    let back = with_timeout("get", store.get(&peer_b(&cluster), &key(3), digest))
+    let back = with_timeout("get", store.get(&peer_b(&cluster), &key(3), digest, 0))
         .await
         .expect("the peer returns the shard")
         .expect("the shard is present");
@@ -69,7 +69,7 @@ async fn a_shard_the_peer_does_not_hold_is_reported_as_absent() {
     );
     let absent = with_timeout(
         "get",
-        store.get(&peer_b(&cluster), &key(1), ShardDigest::of(b"nothing")),
+        store.get(&peer_b(&cluster), &key(1), ShardDigest::of(b"nothing"), 0),
     )
     .await
     .expect("an absent shard is not an error");
@@ -93,7 +93,7 @@ async fn a_corrupted_body_is_a_digest_mismatch_and_is_never_retried() {
     let b = NodeId::from_bytes([0xb2; NodeId::LEN]);
     let error = with_timeout(
         "get",
-        store.get(&b, &key(0), ShardDigest::of(b"other bytes")),
+        store.get(&b, &key(0), ShardDigest::of(b"other bytes"), 0),
     )
     .await
     .expect_err("a mismatched digest is corruption");
@@ -130,16 +130,22 @@ async fn two_owners_of_the_same_key_do_not_overwrite_each_other() {
             .expect("C stores its own shard at the same addressing key");
 
         assert_eq!(
-            with_timeout("a get", a.get(&peer, &shared_key, ShardDigest::of(&from_a)))
-                .await
-                .expect("A's shard is still readable"),
+            with_timeout(
+                "a get",
+                a.get(&peer, &shared_key, ShardDigest::of(&from_a), 0)
+            )
+            .await
+            .expect("A's shard is still readable"),
             Some(from_a),
             "an honest second uploader must not break the first"
         );
         assert_eq!(
-            with_timeout("c get", c.get(&peer, &shared_key, ShardDigest::of(&from_c)))
-                .await
-                .expect("C's shard is readable"),
+            with_timeout(
+                "c get",
+                c.get(&peer, &shared_key, ShardDigest::of(&from_c), 0)
+            )
+            .await
+            .expect("C's shard is readable"),
             Some(from_c)
         );
     })
@@ -167,7 +173,7 @@ async fn the_same_owner_cannot_replace_stored_bytes_with_different_ones() {
         );
         let digest = ShardDigest::of(&original);
         assert_eq!(
-            with_timeout("get", a.get(&peer, &key(4), digest))
+            with_timeout("get", a.get(&peer, &key(4), digest, 0))
                 .await
                 .expect("the original is intact"),
             Some(original.clone())

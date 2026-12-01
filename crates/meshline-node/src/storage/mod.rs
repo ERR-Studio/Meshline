@@ -24,7 +24,6 @@ pub use tuning::{quota_for, seed_of};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use meshline_core::NodeId;
 use meshline_storage::{
@@ -36,12 +35,6 @@ use meshline_transport::Channel;
 use crate::error::NodeError;
 use bridge::AsyncBridge;
 
-/// 一次同步接缝上的搬运最多等多久。
-///
-/// 一个对象有很多片，每片自己有 [`RequestPolicy::BOUNDED`] 的预算；这是整份对象的兜底上界，
-/// 超过它就说明搬运线程出了问题而不是对端慢。
-const BLOB_BUDGET: Duration = Duration::from_secs(30);
-
 /// 内容存放面。
 pub struct StoragePlane {
     service: Arc<StorageService>,
@@ -51,6 +44,8 @@ pub struct StoragePlane {
     remote: Option<Arc<RemoteShardStore>>,
     endpoint: Option<Arc<ShardService>>,
     bridge: AsyncBridge,
+    /// 远端分片搬运的策略：整份对象的兜底期限由它和分片数一起算出来。
+    remote_policy: RequestPolicy,
     durable: AtomicBool,
     stored: Mutex<Vec<Vec<u8>>>,
 }
@@ -74,6 +69,7 @@ impl StoragePlane {
             // 注入的存储面没有通道，也就不可能有入站分片请求。
             endpoint: None,
             bridge: AsyncBridge::new("meshline-storage")?,
+            remote_policy: RequestPolicy::BOUNDED,
             durable: AtomicBool::new(false),
             stored: Mutex::new(Vec::new()),
         })
@@ -99,8 +95,8 @@ impl StoragePlane {
     ) -> Result<Self, NodeError> {
         let shards = Arc::new(InMemoryShardStore::new());
         let here: Arc<dyn meshline_storage::ShardStore> = shards.clone();
-        let remote =
-            RemoteShardStore::new(local, channel, Arc::clone(&auth), RequestPolicy::BOUNDED);
+        let remote_policy = RequestPolicy::BOUNDED;
+        let remote = RemoteShardStore::new(local, channel, Arc::clone(&auth), remote_policy);
         // 只有在配置里真的启用了存储角色，才对外承接别人的分片（`C-ROLE-3`、`C-STO-1`）。
         // 客户端仍然把自己的分片送出去，只是不接受陌生人的——并且明确回一条拒绝，不装死。
         let endpoint = Some(Arc::new(ShardService::new(
@@ -126,6 +122,7 @@ impl StoragePlane {
             remote: Some(remote),
             endpoint,
             bridge: AsyncBridge::new("meshline-storage")?,
+            remote_policy,
             durable: AtomicBool::new(false),
             stored: Mutex::new(Vec::new()),
         })

@@ -55,8 +55,11 @@ impl ShardStore for RoutedStore {
         node: &NodeId,
         key: &ShardKey,
         expected: ShardDigest,
+        shard_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StorageError> {
-        self.target(node).get(node, key, expected).await
+        self.target(node)
+            .get(node, key, expected, shard_bytes)
+            .await
     }
 }
 
@@ -82,7 +85,7 @@ mod tests {
         assert_eq!(here.len().expect("len"), 1);
         assert_eq!(afar.len().expect("len"), 0, "nothing crossed the wire");
         assert_eq!(
-            store.get(&node(1), &key, digest).await.expect("get"),
+            store.get(&node(1), &key, digest, 7).await.expect("get"),
             Some(bytes)
         );
     }

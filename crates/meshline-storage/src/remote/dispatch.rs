@@ -43,7 +43,8 @@ impl ShardStore for RemoteShardStore {
             body: bytes.to_vec(),
             proof,
         };
-        let reply = self.exchange(node, &request).await?;
+        // 存放的回执是定长的，往返预算按发出去的这一片算。
+        let reply = self.exchange_with(node, &request, bytes.len()).await?;
         self.check_proof(node, &request, &digest, &reply).await?;
         match reply {
             ShardFrame::Stored { .. } => Ok(()),
@@ -60,6 +61,7 @@ impl ShardStore for RemoteShardStore {
         node: &NodeId,
         key: &ShardKey,
         expected: ShardDigest,
+        shard_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StorageError> {
         Counters::bump(&self.counters.gets);
         let nonce = self.next_nonce();
@@ -72,7 +74,9 @@ impl ShardStore for RemoteShardStore {
             digest: expected,
             proof,
         };
-        let reply = self.exchange(node, &request).await?;
+        // 取回的是一次回执，回执里带着整片：预算按**这一片**的大小算，而不是按几百字节的请求。
+        // 回执里带着整片：预算按**这一片**的大小算，而不是按几百字节的请求。
+        let reply = self.exchange_with(node, &request, shard_bytes).await?;
         self.check_proof(node, &request, &expected, &reply).await?;
         match reply {
             ShardFrame::Bytes { body, .. } => {

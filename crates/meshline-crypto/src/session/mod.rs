@@ -11,7 +11,9 @@ pub mod message;
 pub mod prekey;
 pub mod trust;
 
-pub use channel::{Channel, ChannelGrant, ChannelId, ChannelKey, ChannelPost};
+pub use channel::{
+    Channel, ChannelGrant, ChannelId, ChannelKey, ChannelPost, ChannelPublisher, PublishPermit,
+};
 pub use group::{GroupId, ReceivingChain, SenderKey, SenderKeyDistribution, SenderKeyMessage};
 pub use handshake::SessionHello;
 pub use link::{Role, Session};

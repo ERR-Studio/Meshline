@@ -161,7 +161,7 @@ fn channel_grant_rejects_every_flipped_byte() {
 fn channel_post_rejects_every_flipped_byte() {
     let owner = Fixture::new();
     let channel = Channel::create(owner.identity.public(), "tamper").expect("rng");
-    let post = channel.post(&owner.identity, 7, b"payload").expect("post");
+    let post = channel.post(&owner.identity, b"payload").expect("post");
     let bytes = post.to_bytes().expect("encode");
     let key = channel.key().to_bytes();
     assert_all_flips_rejected(&bytes, |candidate| {

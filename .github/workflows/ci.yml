@@ -15,26 +15,19 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# runner：默认是 raiot 那台自托管机器（标签 self-hosted / Linux / X64）。它哪天不在了，把仓库变量
-# `CI_RUNNER_LABELS` 设成 `["ubuntu-latest"]` 就回到 GitHub 的镜像，YAML 不用改。变量是 JSON 标签
-# 数组，因为 runner 需要的可能不止一个标签。
+# runner 一律用 GitHub 的 hosted 镜像。仓库是公开的，公共仓库的 Actions 分钟数无限且免费，所以
+# **永远不要**把机器接回自家：自托管的 runner 会执行 fork PR 里的任意代码，那是别人机器上的一次
+# 任意代码执行。这条不是口号——`gates` 里有一个机械检查，工作流里出现那个标签就红。
 #
-# **已知且接受的风险**：自托管 runner 会执行 PR 里的任意代码。这是私有仓库、贡献者可信任，所以
-# 接受；换成公开仓库、或允许外部 fork 提 PR 之前，这里必须重新判断（届时要么改成 hosted，要么加
-# `github.event.pull_request.head.repo.full_name == github.repository` 这样的门）。
-#
-# 这台 runner 不是一次性的：两次运行共用同一个工作区与 ~/.cargo。所以每个 job 都
-#   * 用 actions/checkout（clean 默认就是 true，会把上一步留下的改动清掉），
-#   * 不假设 target/ 是空的（Swatinem/rust-cache 恢复的正是上一次的部分产物），
-#   * 在开头跑 scripts/ci-preflight.sh 点名缺什么——自托管 runner 没有 GitHub 镜像预装的那几百个包，
-#     缺一个 webkit2gtk 的链接错误要读四十层依赖才看得出来。
+# 顺序是为了墙钟而不是为了钱：`gates` 是最便宜的一道门禁（fmt / clippy / 测试 / 文件大小 / deny），
+# 它先跑完，贵的 job 才不会为一次格式失败赔上十五分钟。
 
 jobs:
   # 一个 PR 到底碰没碰链，在这里判一次，而不是在每个 job 里各判一遍。
   # 推 main 时一律为真：那是合并后的验收，不能因为路径判断漏掉一次。
   scope:
     name: scope (which jobs this change needs)
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     outputs:
       chain: ${{ steps.changed.outputs.chain }}
       client: ${{ steps.changed.outputs.client }}
@@ -63,7 +56,7 @@ jobs:
 
   gates:
     name: gates (fmt, clippy, test, file size, deny)
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -74,8 +67,18 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: preflight (what this runner needs)
-        run: bash scripts/ci-preflight.sh rust
+      - name: no runner outside the GitHub-hosted images
+        # 公开仓库 + 自托管的 runner = fork PR 在别人的机器上执行任意代码。这条规则要能失败，而不是
+        # 只活在一句注释里。
+        #
+        # 待查的字符串在下面被拆成两半再拼起来：写成整串的话，这个 grep 会匹配到它自己那一行。
+        run: |
+          needle="self""-hosted"
+          if grep -rnF -- "$needle" .github/workflows/; then
+            echo "::error::a workflow selects a $needle runner; this repository runs on hosted images only"
+            exit 1
+          fi
+          echo "no workflow selects a $needle runner"
 
       - name: cargo fmt --all --check
         run: cargo fmt --all --check
@@ -102,10 +105,10 @@ jobs:
     # so the root job above stays fast: FRAME compiles ~400 crates and building the runtime's wasm
     # blob is the most expensive thing in this repository.
     name: chain (fmt, clippy, test, benchmarks)
-    # 排在 gates 之后：runner 只有一个并发槽，先让最便宜的那道门禁说话。
+    # 排在 gates 之后：最便宜的那道门禁先说话，它红了就不必赔上一个完整的链编译。
     needs: [scope, gates]
     if: needs.scope.outputs.chain == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     # Carries fmt, clippy, the plain suites and the two runtime-benchmarks suites. A cold run of the
     # four compile steps took ~19 minutes before these two moved here; 60 minutes leaves headroom for
     # a cold cache without letting a hung job hold the queue.
@@ -135,9 +138,6 @@ jobs:
           workspaces: chain -> target
           key: chain-${{ hashFiles('chain/Cargo.lock') }}
           cache-on-failure: true
-
-      - name: preflight (what this runner needs)
-        run: bash scripts/ci-preflight.sh chain
 
       - name: cargo fmt --check
         run: cargo fmt --all --check
@@ -172,8 +172,7 @@ jobs:
         run: cargo deny check
 
   # 链节点的 job 单独放在 chain-node.yml（太长），这里只负责排它的位置：先 gates（最便宜），再
-  # chain（pallets 与 runtime），最后才是起一条真链跑冒烟的那一个。一格并发槽下三者的实际顺序
-  # 就是 gates → chain → chain node，不会交错。
+  # chain（pallets 与 runtime），最后才是起一条真链跑冒烟的那一个。
   chain-node:
     needs: [scope, gates, chain]
     if: needs.scope.outputs.chain == 'true'

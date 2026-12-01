@@ -144,17 +144,15 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 | 目标 | 谁在验证 | 验证到哪一步 | 还缺什么 |
 | --- | --- | --- | --- |
 | Linux x86_64 | `ci.yml`（根工作区 fmt / clippy / test / deny / 文件大小）与 `client.yml` 的 `app` job | 全量编译与测试；`pnpm tauri build --bundles deb` 产出 `.deb`，体积写进 job summary | 无 |
-| Windows x86_64（msvc） | **没有 CI** | **从未编译过** | 编译：MSVC 工具链（VS Build Tools + Windows SDK）、`rustup target add x86_64-pc-windows-msvc`，以及 `icons/icon.ico`（已随仓库提供，Tauri 编 Windows 资源时要用）。打包：WiX（`.msi`）或 NSIS（`.exe`），`bundle.targets` 现在是 `["deb"]`；WebView2 运行时在新机器上的引导安装。 |
-| macOS（arm64） | **没有 CI** | **从未编译过** | 编译：Xcode 15+ 与命令行工具、`rustup target add aarch64-apple-darwin`。打包：Apple Developer 证书与 notarytool 公证，`bundle.targets` 用 `dmg`。 |
+| Windows x86_64（msvc） | `platforms.yml`（每周一次 + 手动触发，不在 PR 上） | 根工作区 clippy `--all-targets` 与 `cargo test --workspace`；外壳 `cargo test`；`pnpm tauri build --no-bundle` 的 release 构建，链 WebView2 | 打包没做：`.msi` 要 WiX、`.exe` 要 NSIS，`bundle.targets` 仍是 `["deb"]`；新机器上的 WebView2 运行时引导 |
+| macOS（arm64） | 同上 | 同上，链 WKWebView | 打包没做：`.dmg` 要 Apple Developer 证书与 notarytool 公证；产物未签名，只能在开发机上运行 |
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |
 
-为什么没有 Windows / macOS 的 CI：自托管 runner 只接了 Linux（`self-hosted` / `Linux` / `X64`），而
-GitHub 的 hosted runner 按分钟计费——macOS 是 Linux 的 10 倍、Windows 是 2 倍。挂在每个 PR 上等于让
-每个 PR 都付这份钱，挂成手动触发又没人会记得点。所以这两端现在是**没有验证**，不是「验证过了」。要补，
-按上表最后一列装工具链，然后在一个临时工作流里依次跑：根工作区 `cargo clippy --all-targets -- -D warnings`、
-`cargo test --workspace`、`app/src-tauri` 里的 `cargo test`、以及 `app/` 里的 `pnpm tauri build --no-bundle`。
-这四条在 `#28` 的历史里真的在 `windows-latest` 与 `macos-latest` 上跑通过（macOS 全绿），可以直接照抄。
+Windows 与 macOS 为什么不在 PR 上跑：一次要 60–90 分钟墙钟，每个 PR 都付这份等待没有意义。它们放在
+`platforms.yml` 里，每周一次、也可以手动触发（`gh workflow run platforms`）。这证明的是**能编译、能链接、
+测试能过**，不是窗口起得来：runner 上没有显示器，也没有人点按钮。运行时该看的东西仍在上面的 webview
+差异清单里，那一栏没有因为这两个 job 变绿而缩短。
 
 `chain/` 是独立工作区（见 `chain/VERSIONS.md`），CI 不编译它之外任何平台的东西：链只在 Linux 上编译过。
 

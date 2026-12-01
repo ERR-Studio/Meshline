@@ -21,7 +21,7 @@ struct Harness {
 fn harness(data_shards: u16, parity_shards: u16, len: usize) -> Harness {
     let store = Arc::new(InMemoryShardStore::new());
     let service = StorageService::new(
-        Arc::new(ReedSolomon),
+        Arc::new(ReedSolomon::new()),
         store.clone(),
         Arc::new(CountingBlobIds::new()),
         nodes(10),
@@ -50,11 +50,13 @@ impl Harness {
             .manifest(&self.blob)
             .expect("manifest")
             .expect("visible");
-        manifest
-            .shards
-            .iter()
-            .map(|slot| (slot.node, manifest.key(slot.index)))
-            .collect()
+        let mut slots = Vec::new();
+        for layout in &manifest.stripes {
+            for slot in &layout.slots {
+                slots.push((slot.node, manifest.key(layout.index, slot.index)));
+            }
+        }
+        slots
     }
 
     fn lose(&self, count: usize) {

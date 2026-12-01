@@ -1,18 +1,19 @@
 //! 分片分布（规格 §4、C-STO-3：任何对象都不得只存在于一个节点）。
 //!
-//! 用 rendezvous hashing 给每个分片打分排序，因此分布只取决于「节点集合 + 种子 + 分片序号」，
-//! 同一组输入在任何节点上算出同一张计划，不依赖随机数或本地状态。容量提示按「这个节点还能装
-//! 几个分片」折算成预算，超预算的节点不再被选中。
+//! 用 rendezvous hashing 给每个分片打分排序，因此分布只取决于「节点集合 + 种子 + 条带与分片序号」，
+//! 同一组输入在任何节点上算出同一张计划，不依赖随机数或本地状态。容量提示按「这个节点还能装几个
+//! 分片」折算成预算，超预算的节点不再被选中。
 //!
-//! 约束只有两条，都是硬的：至少两个可用节点；对象的分片优先落在互不相同的节点上。节点数少于
-//! 分片数时只能复用节点，此时轮流铺开，仍然不会让某一个节点独占整个对象。
+//! 每条条带单独算一次（种子按条带号派生），这样不同条带的同号分片不会挤在同一批节点上。
+//! 约束只有两条，都是硬的：至少两个可用节点；一条条带的分片优先落在互不相同的节点上。
 
 use std::collections::BTreeMap;
 
+use crate::{
+    ErasurePolicy, StorageError,
+    rendezvous::{score, stripe_seed},
+};
 use meshline_core::NodeId;
-use twox_hash::xxhash64::Hasher;
-
-use crate::{ErasurePolicy, StorageError};
 
 /// 一个候选存储节点的容量提示。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,65 +41,98 @@ impl NodeCapacity {
     }
 }
 
-/// 一个分片的落点。
+/// 一个分片的落点（条带内的序号）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ShardPlacement {
-    /// 分片序号。
+    /// 分片序号，`[0, k)` 是数据分片。
     pub index: u16,
     /// 承接该分片的节点。
     pub node: NodeId,
 }
 
-/// 一次分布计算的结果。
+/// 一次分布计算的结果：每条条带一张落点表。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PlacementPlan {
-    placements: Vec<ShardPlacement>,
+    stripes: Vec<Vec<ShardPlacement>>,
 }
 
 impl PlacementPlan {
-    /// 由给定的落点构造计划。
+    /// 由每条条带的落点构造计划。
     #[must_use]
-    pub fn new(placements: Vec<ShardPlacement>) -> Self {
-        Self { placements }
+    pub fn new(stripes: Vec<Vec<ShardPlacement>>) -> Self {
+        Self { stripes }
     }
 
-    /// 全部落点，按分片序号排列。
+    /// 每条条带的落点表。
     #[must_use]
-    pub fn placements(&self) -> &[ShardPlacement] {
-        &self.placements
+    pub fn stripes(&self) -> &[Vec<ShardPlacement>] {
+        &self.stripes
     }
 
-    /// 某个分片的落点。
+    /// 某条条带的落点。
     #[must_use]
-    pub fn node_for(&self, index: u16) -> Option<NodeId> {
-        self.placements
+    pub fn stripe(&self, stripe: u16) -> Option<&[ShardPlacement]> {
+        self.stripes.get(usize::from(stripe)).map(Vec::as_slice)
+    }
+
+    /// 某条条带里某个分片的落点。
+    #[must_use]
+    pub fn node_for(&self, stripe: u16, index: u16) -> Option<NodeId> {
+        self.stripe(stripe)?
             .iter()
             .find(|placement| placement.index == index)
             .map(|placement| placement.node)
     }
 
-    /// 计划里出现过的不同节点数量。
+    /// 某条条带用到的不同节点数量。
     #[must_use]
-    pub fn distinct_nodes(&self) -> usize {
-        let mut seen = self.placements.iter().map(|p| p.node).collect::<Vec<_>>();
-        seen.sort_unstable();
-        seen.dedup();
-        seen.len()
+    pub fn distinct_nodes(&self, stripe: u16) -> usize {
+        let Some(placements) = self.stripe(stripe) else {
+            return 0;
+        };
+        let mut nodes = placements.iter().map(|p| p.node).collect::<Vec<_>>();
+        nodes.sort_unstable();
+        nodes.dedup();
+        nodes.len()
     }
 }
 
-/// 按 rendezvous hashing 为每一个分片选一个节点。
+/// 为每条条带的每个分片选一个节点。
 ///
 /// # Errors
 ///
-/// 可用节点少于两个、或所有节点的容量预算都已被这一批分片用尽时返回错误；不会退化成把整个
+/// 条带数为 0、可用节点少于两个、或容量预算被这一批分片用尽时返回错误；不会退化成把整个
 /// 对象塞给一个节点。
 pub fn plan(
     policy: ErasurePolicy,
     shard_bytes: usize,
+    stripe_count: u16,
     nodes: &[NodeCapacity],
     seed: u64,
 ) -> Result<PlacementPlan, StorageError> {
+    if stripe_count == 0 {
+        return Err(StorageError::Placement {
+            reason: "at least one stripe is required",
+        });
+    }
+    let mut stripes = Vec::with_capacity(usize::from(stripe_count));
+    for stripe in 0..stripe_count {
+        stripes.push(plan_stripe(
+            policy,
+            shard_bytes,
+            nodes,
+            stripe_seed(seed, stripe),
+        )?);
+    }
+    Ok(PlacementPlan::new(stripes))
+}
+
+fn plan_stripe(
+    policy: ErasurePolicy,
+    shard_bytes: usize,
+    nodes: &[NodeCapacity],
+    seed: u64,
+) -> Result<Vec<ShardPlacement>, StorageError> {
     let per_shard = shard_bytes.max(1) as u64;
     let budgets: BTreeMap<NodeId, u64> = nodes
         .iter()
@@ -119,13 +153,19 @@ pub fn plan(
         });
     }
 
+    let total = usize::try_from(policy.total_shards()).map_err(|_| StorageError::Placement {
+        reason: "shard count does not fit in this machine's usize",
+    })?;
     let mut used: BTreeMap<NodeId, u64> = BTreeMap::new();
-    let mut placements = Vec::with_capacity(usize::from(policy.total_shards()));
+    let mut placements = Vec::with_capacity(total);
 
-    for index in 0..policy.total_shards() {
+    for index in 0..total {
+        let shard = u16::try_from(index).map_err(|_| StorageError::Placement {
+            reason: "shard index does not fit in 16 bits",
+        })?;
         let mut ranked = budgets
             .keys()
-            .map(|node| (score(seed, node, index), *node))
+            .map(|node| (score(seed, node, shard), *node))
             .collect::<Vec<_>>();
         ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
 
@@ -146,18 +186,10 @@ pub fn plan(
 
         *used.entry(chosen).or_insert(0) += 1;
         placements.push(ShardPlacement {
-            index,
+            index: shard,
             node: chosen,
         });
     }
 
-    Ok(PlacementPlan::new(placements))
-}
-
-/// 一个节点在一个分片上的 rendezvous 分数。
-fn score(seed: u64, node: &NodeId, index: u16) -> u64 {
-    let mut key = [0_u8; NodeId::LEN + 2];
-    key[..NodeId::LEN].copy_from_slice(node.as_bytes());
-    key[NodeId::LEN..].copy_from_slice(&index.to_le_bytes());
-    Hasher::oneshot(seed, &key)
+    Ok(placements)
 }

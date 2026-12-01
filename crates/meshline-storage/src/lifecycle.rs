@@ -7,10 +7,11 @@ use meshline_core::BlobId;
 
 use crate::{
     ErasurePolicy, StorageError,
-    manifest::{ObjectManifest, SupersededManifest},
+    manifest::ObjectManifest,
     migration::{self, MigrationPlan, MigrationRequest},
     repair::{self, RepairPlan},
     service::{StorageService, unknown_object},
+    supersede::SupersededManifest,
 };
 
 impl StorageService {
@@ -106,7 +107,7 @@ impl StorageService {
         let moves = plan
             .replacements
             .iter()
-            .map(|(placement, _)| (placement.index, placement.node))
+            .map(|(target, _)| (target.stripe, target.index, target.node))
             .collect::<Vec<_>>();
         let updated = self.objects.with_mut(&plan.blob, |object| {
             if object.current.generation != plan.generation {

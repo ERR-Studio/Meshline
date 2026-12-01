@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use meshline_core::BlobId;
 
 use crate::{
-    StorageError, delete::SoftDelete, manifest::ObjectManifest, manifest::SupersededManifest,
+    StorageError, delete::SoftDelete, manifest::ObjectManifest, supersede::SupersededManifest,
 };
 
 /// 服务侧持有的一个对象。

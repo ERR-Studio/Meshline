@@ -13,10 +13,14 @@ pub struct ErasurePolicy {
     parity_shards: u16,
 }
 
-/// 编码集合允许的最大分片数。
+/// 编码集合允许的最大分片数（k + m）。
 ///
-/// Reed-Solomon 在 GF(2^16) 上工作，序号是 `u16`，因此分片总数上限就是 `u16::MAX`。
-pub const MAX_TOTAL_SHARDS: u16 = u16::MAX;
+/// `reed-solomon-simd` 在 **GF(2^16)** 上工作（生成多项式 65535，65536 个元素），因此一组的
+/// 分片上限就是 65536 个元素——不是 GF(2^8) 的 255。这个数不是猜的：`policy::tests` 里有断言
+/// 用编码库自己的 `supports` 钉住它，`supports(65535, 1)` 为真、`supports(65536, 1)` 为假。
+///
+/// 注意 `u16` 存得下每个分片的**序号**（0…65535），但存不下**总数** 65536，所以计数用 `u32`。
+pub const MAX_TOTAL_SHARDS: u32 = 65_536;
 
 impl ErasurePolicy {
     /// 按数据块与校验块数量构造。
@@ -37,9 +41,9 @@ impl ErasurePolicy {
                 reason: "parity shard count must be at least 1",
             });
         }
-        if data_shards as u32 + parity_shards as u32 > MAX_TOTAL_SHARDS as u32 {
+        if data_shards as u32 + parity_shards as u32 > MAX_TOTAL_SHARDS {
             return Err(StorageError::InvalidPolicy {
-                reason: "total shard count exceeds the 16-bit shard index",
+                reason: "total shard count exceeds the GF(2^16) element count",
             });
         }
         Ok(Self {
@@ -61,9 +65,11 @@ impl ErasurePolicy {
     }
 
     /// 编码后的总分片数量。
+    ///
+    /// 用 `u32`：上限 65536 比 `u16` 能表示的最大值 65535 大一，`k=65535, m=1` 是合法组合。
     #[must_use]
-    pub const fn total_shards(self) -> u16 {
-        self.data_shards + self.parity_shards
+    pub const fn total_shards(self) -> u32 {
+        self.data_shards as u32 + self.parity_shards as u32
     }
 
     /// 重建所需的最少分片数。
@@ -102,9 +108,25 @@ mod tests {
     }
 
     #[test]
-    fn rejects_overflowing_shard_counts() {
-        assert!(ErasurePolicy::new(60_000, 6_000).is_err());
-        assert!(ErasurePolicy::new(60_000, 5_535).is_ok());
+    fn the_declared_maximum_is_the_crate_maximum() {
+        use reed_solomon_simd::ReedSolomonDecoder;
+
+        // 声明的上限必须正好是编码库的能力边界：一边为真、多一个为假。
+        assert!(ReedSolomonDecoder::supports(
+            MAX_TOTAL_SHARDS as usize - 1,
+            1
+        ));
+        assert!(!ReedSolomonDecoder::supports(MAX_TOTAL_SHARDS as usize, 1));
+    }
+
+    #[test]
+    fn rejects_policies_beyond_the_field() {
+        assert!(ErasurePolicy::new(65_535, 2).is_err());
+        assert!(ErasurePolicy::new(65_535, 1).is_ok());
+        assert_eq!(
+            ErasurePolicy::new(65_535, 1).expect("max").total_shards(),
+            65_536
+        );
     }
 
     #[test]

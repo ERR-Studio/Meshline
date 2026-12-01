@@ -15,11 +15,10 @@ use meshline_core::BlobId;
 
 use crate::{
     ErasurePolicy, StorageError,
-    codec::ErasureCoder,
-    manifest::{ObjectManifest, ShardSlot},
+    codec::{ErasureCoder, Stripe},
+    manifest::{ObjectManifest, StripeLayout},
     placement::{self, NodeCapacity},
     read_path,
-    shard::Shard,
     store::ShardStore,
 };
 
@@ -50,12 +49,12 @@ pub struct MigrationPlan {
     pub to: ErasurePolicy,
     /// 取代旧清单的新清单。
     pub manifest: ObjectManifest,
-    /// 新参数下的全部分片，按序号与 `manifest.shards` 对应。
-    pub shards: Vec<Shard>,
+    /// 新参数下的全部条带，与 `manifest.stripes` 对应。
+    pub stripes: Vec<Stripe>,
     /// 迁移完成后不再被新清单引用的旧槽位——分片键含世代，所以这就是旧集合的全部。
     ///
     /// 代价是同一份内容在保留期内存两份；收益是回滚与并读都不需要任何节点配合。
-    pub retained: Vec<ShardSlot>,
+    pub retained: Vec<StripeLayout>,
     /// 取代发生的时刻，毫秒；宽限期从这里起算。
     pub superseded_at_ms: u64,
 }
@@ -82,16 +81,19 @@ impl MigrationPlan {
     ///
     /// 任一分片搬运失败时返回错误；已写成的分片保留，重试是幂等的。
     pub fn apply(&self, store: &dyn ShardStore) -> Result<(), StorageError> {
-        for shard in &self.shards {
-            let node = self
-                .manifest
-                .slot(shard.index)
-                .map(|slot| slot.node)
-                .ok_or(StorageError::Internal {
-                    reason: "the new manifest is missing a shard slot",
-                })?;
-            let key = self.manifest.key(shard.index);
-            store.put(&node, &key, &shard.bytes)?;
+        for stripe in &self.stripes {
+            for shard in &stripe.shards {
+                let node = self
+                    .manifest
+                    .stripe(stripe.index)
+                    .and_then(|layout| layout.slot(shard.index))
+                    .map(|slot| slot.node)
+                    .ok_or(StorageError::Internal {
+                        reason: "the new manifest is missing a shard slot",
+                    })?;
+                let key = self.manifest.key(stripe.index, shard.index);
+                store.put(&node, &key, &shard.bytes)?;
+            }
         }
         Ok(())
     }
@@ -118,9 +120,22 @@ pub fn plan(
 
     let ciphertext = read_path::recover_ciphertext(store, coder, manifest)?;
     let encoded = coder.encode(&ciphertext, request.policy)?;
-    let placements = placement::plan(request.policy, encoded.shard_bytes, nodes, seed)?;
+    let shard_bytes = encoded
+        .stripes
+        .first()
+        .ok_or(StorageError::Internal {
+            reason: "the encoder produced no stripes",
+        })?
+        .shard_bytes;
+    let placements = placement::plan(
+        request.policy,
+        shard_bytes,
+        encoded.stripe_count()?,
+        nodes,
+        seed,
+    )?;
     let next = ObjectManifest::new(manifest.blob, request.to_generation, &encoded, &placements)?;
-    let retained = manifest.shards.clone();
+    let retained = manifest.stripes.clone();
 
     Ok(MigrationPlan {
         blob: manifest.blob,
@@ -128,7 +143,7 @@ pub fn plan(
         from_generation: manifest.generation,
         to: request.policy,
         manifest: next,
-        shards: encoded.shards,
+        stripes: encoded.stripes,
         retained,
         superseded_at_ms: request.at_ms,
     })

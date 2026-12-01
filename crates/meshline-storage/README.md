@@ -21,9 +21,9 @@
 | --- | --- |
 | `write_path` | 明文 → 密文 → 分片；写入顺序的唯一入口，`ContentSealer` 由 `meshline-crypto` 实现 |
 | `ciphertext` | `Ciphertext` / `Sealed`：编码器只吃密文的类型级保证 |
-| `codec` / `reed_solomon` | GF(256) Reed-Solomon 接缝与实现（`reed-solomon-simd`） |
-| `tuning` | ADR-0005 的冗余档位表（10+4 默认；小密文的校验块占比更高） |
-| `placement` | rendezvous hashing 的分片落点，容量提示与「不落单节点」约束 |
+| `codec` / `reed_solomon` / `rs_decode` | GF(2^16) Reed-Solomon 接缝、编码与重建（`reed-solomon-simd`，`k+m ≤ 65536`） |
+| `tuning` / `stripe` | ADR-0005 的冗余档位表（10+4 默认）与条带划分（`stripe_count = ceil(len / (k × 16 MiB))`） |
+| `placement` / `rendezvous` | rendezvous hashing 的分片落点，容量提示与「不落单节点」约束 |
 | `read_path` | 取样、核摘要、按门槛重建；不足即失败关闭 |
 | `repair` / `migration` | 缺片重建；改参时取代清单并保留旧世代 30 天（ADR-0005） |
 | `store` | 分片搬运边界；故意没有删除方法（无远程擦除） |

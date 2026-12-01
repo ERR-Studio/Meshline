@@ -15,7 +15,11 @@ fn assert_round_trip(len: usize, data_shards: u16, parity_shards: u16) {
         .store_plaintext(&sealer, &plaintext, policy)
         .expect("store");
     assert_eq!(manifest.policy, policy);
-    assert_eq!(manifest.shards.len(), usize::from(policy.total_shards()));
+    assert_eq!(manifest.stripe_count, 1, "small objects are one stripe");
+    assert_eq!(
+        manifest.stripes[0].slots.len() as u32,
+        policy.total_shards()
+    );
 
     let recovered = service
         .retrieve_plaintext(&sealer, &manifest.blob)
@@ -62,16 +66,13 @@ fn shards_are_spread_across_nodes() {
         .store_plaintext(&XorSealer(0xff), &payload(4096), policy(4, 4))
         .expect("store");
 
-    let mut nodes_used = manifest
-        .shards
-        .iter()
-        .map(|slot| slot.node)
-        .collect::<Vec<_>>();
+    let slots = &manifest.stripes[0].slots;
+    let mut nodes_used = slots.iter().map(|slot| slot.node).collect::<Vec<_>>();
     nodes_used.sort_unstable();
     nodes_used.dedup();
     assert_eq!(
         nodes_used.len(),
-        manifest.shards.len(),
+        slots.len(),
         "every shard should land on its own node when nodes are plentiful"
     );
 }
@@ -93,18 +94,19 @@ fn a_missing_object_is_reported_as_absent() {
 fn the_raw_coder_round_trips_without_the_service() {
     use meshline_storage::{Ciphertext, ErasureCoder};
 
-    let coder = ReedSolomon;
+    let coder = ReedSolomon::new();
     let ciphertext = Ciphertext::from_sealed_bytes(payload(333));
     let encoded = coder.encode(&ciphertext, policy(6, 3)).expect("encode");
-    let subset = encoded.shards[..6].to_vec();
+    let stripe = &encoded.stripes[0];
+    let subset = stripe.shards[..6].to_vec();
     let recovered = coder
-        .reconstruct(encoded.policy, encoded.shape(), &subset)
+        .reconstruct(encoded.policy, stripe.shape(), &subset)
         .expect("reconstruct");
-    assert_eq!(recovered, ciphertext);
+    assert_eq!(&recovered[..333], ciphertext.as_bytes());
 
-    let only_parity = encoded.shards[6..].to_vec();
+    let only_parity = stripe.shards[6..].to_vec();
     let error = coder
-        .reconstruct(encoded.policy, encoded.shape(), &only_parity)
+        .reconstruct(encoded.policy, stripe.shape(), &only_parity)
         .err();
     assert!(matches!(
         error,

@@ -18,8 +18,8 @@ fn migration_supersedes_the_manifest_and_keeps_the_old_set() {
         .expect("plan");
     assert_eq!(plan.from, policy(10, 4));
     assert_eq!(plan.to, target);
-    assert_eq!(plan.manifest.shards.len(), 9);
-    assert_eq!(plan.retained.len(), 14, "the whole old set is retained");
+    assert_eq!(plan.manifest.stripes[0].slots.len(), 9);
+    assert_eq!(plan.retained.len(), 1, "the old stripe layout is retained");
     assert_eq!(plan.retained_until_ms(), now + SUPERSEDE_GRACE_MS);
 
     assert!(!plan.collection_eligible(now));
@@ -56,7 +56,7 @@ fn the_superseded_manifest_stays_readable_through_the_grace_window() {
     assert_eq!(old.len(), 1);
     let recovered = meshline_storage::read_path::recover_plaintext(
         case.store.as_ref(),
-        &meshline_storage::ReedSolomon,
+        &meshline_storage::ReedSolomon::new(),
         &common::XorSealer(common::harness::KEY),
         &old[0].manifest,
     )
@@ -106,7 +106,7 @@ fn a_plan_built_from_a_superseded_manifest_is_refused() {
     for superseded in &retained {
         let recovered = meshline_storage::read_path::recover_plaintext(
             case.store.as_ref(),
-            &meshline_storage::ReedSolomon,
+            &meshline_storage::ReedSolomon::new(),
             &common::XorSealer(common::harness::KEY),
             &superseded.manifest,
         )
@@ -125,8 +125,8 @@ fn a_migration_target_equal_to_the_current_policy_still_works() {
         .expect("plan");
     assert_eq!(
         plan.retained.len(),
-        8,
-        "a new generation is written, so the old set is retained too"
+        1,
+        "a new generation is written, so the old stripe layout is retained too"
     );
     assert_eq!(plan.manifest.generation, 1);
     plan.apply(case.store.as_ref()).expect("apply");
@@ -141,7 +141,7 @@ fn migration_from_a_damaged_object_still_works_within_the_threshold() {
         .service
         .plan_migration(&case.blob, policy(10, 4), 5)
         .expect("plan");
-    assert_eq!(plan.manifest.shards.len(), 14);
+    assert_eq!(plan.manifest.stripes[0].slots.len(), 14);
     plan.apply(case.store.as_ref()).expect("apply");
     case.service.apply_migration(&plan).expect("supersede");
     assert_eq!(case.read().expect("read").expect("visible"), case.plaintext);

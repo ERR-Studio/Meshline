@@ -30,8 +30,12 @@ fn repair_rebuilds_exactly_the_lost_shards() {
     assert_eq!(plan.lost.len(), 3);
 
     let manifest = case.service.manifest(&case.blob).expect("m").expect("v");
-    for (placement, shard) in &plan.replacements {
-        let slot = manifest.slot(placement.index).expect("slot");
+    for (target, shard) in &plan.replacements {
+        let slot = manifest
+            .stripe(target.stripe)
+            .expect("stripe")
+            .slot(target.index)
+            .expect("slot");
         assert_eq!(
             slot.digest, shard.digest,
             "a rebuilt shard must match the manifest digest"

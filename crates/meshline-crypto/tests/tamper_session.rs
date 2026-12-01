@@ -4,14 +4,14 @@
 
 mod common;
 
-use common::Fixture;
+use common::{Fixture, TEST_NOW as NOW};
+use meshline_crypto::session::PeerTrust;
 use meshline_crypto::session::group::{ReceivingChain, SenderKey};
 use meshline_crypto::{
     Channel, ChannelGrant, ChannelPost, GroupId, PrekeyBundle, SenderKeyDistribution,
     SenderKeyMessage, SessionHello, SessionMessage,
 };
 
-const NOW: u64 = 1_700_000_000_000;
 const STRIDE: usize = 17;
 
 fn flip_positions(len: usize) -> Vec<usize> {
@@ -45,13 +45,24 @@ fn session_hello_rejects_every_flipped_byte() {
     let alice = Fixture::new();
     let bob = Fixture::with_seed(1);
     let bundle = PrekeyBundle::issue_with_nonce(bob.identity.public(), &bob.laptop, NOW, [1u8; 16]);
-    let (_session, hello) =
-        SessionHello::initiate(alice.identity.public(), &alice.phone, &bundle, NOW)
-            .expect("initiate");
+    let bob_contact = bob.contact("bob");
+    let alice_contact = alice.contact("alice");
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let (_session, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
     let bytes = hello.to_bytes().expect("encode");
     assert_all_flips_rejected(&bytes, |candidate| {
         match SessionHello::from_bytes(candidate) {
-            Ok(parsed) => parsed.accept(bob.identity.public(), &bob.laptop).is_err(),
+            Ok(parsed) => parsed
+                .accept(bob.identity.public(), &bob.laptop, &alice_trust)
+                .is_err(),
             Err(_) => true,
         }
     });
@@ -62,11 +73,20 @@ fn session_message_rejects_every_flipped_byte() {
     let alice = Fixture::new();
     let bob = Fixture::with_seed(1);
     let bundle = PrekeyBundle::issue_with_nonce(bob.identity.public(), &bob.laptop, NOW, [2u8; 16]);
-    let (mut sender, hello) =
-        SessionHello::initiate(alice.identity.public(), &alice.phone, &bundle, NOW)
-            .expect("initiate");
+    let bob_contact = bob.contact("bob");
+    let alice_contact = alice.contact("alice");
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let (mut sender, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
     let mut receiver = hello
-        .accept(bob.identity.public(), &bob.laptop)
+        .accept(bob.identity.public(), &bob.laptop, &alice_trust)
         .expect("accept");
     let message = sender.encrypt(b"payload").expect("encrypt");
     let bytes = message.to_bytes();

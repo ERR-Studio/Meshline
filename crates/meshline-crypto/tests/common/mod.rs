@@ -7,6 +7,9 @@ use meshline_crypto::{
     device::DeviceRegistry, device::DeviceStatus,
 };
 
+/// 测试统一使用的「现在」：授权记录都按它签发，因此不会意外过期。
+pub const TEST_NOW: u64 = 1_700_000_000_000;
+
 /// 一个身份加两台设备的固定测试装置；种子是固定的，因此结果可重现。
 pub struct Fixture {
     /// 主密钥身份。
@@ -29,9 +32,9 @@ impl Fixture {
 
     /// 用不同种子建立装置，得到互不相同的身份与设备。
     pub fn with_seed(seed: u8) -> Self {
-        let identity = Identity::from_seed(&Seed::from_bytes([11 + seed; Seed::LEN]));
-        let phone = DeviceKeys::from_seed(&Seed::from_bytes([21 + seed; Seed::LEN]));
-        let laptop = DeviceKeys::from_seed(&Seed::from_bytes([31 + seed; Seed::LEN]));
+        let identity = Identity::from_seed(&Seed::from_bytes([11u8.wrapping_add(seed); Seed::LEN]));
+        let phone = DeviceKeys::from_seed(&Seed::from_bytes([21u8.wrapping_add(seed); Seed::LEN]));
+        let laptop = DeviceKeys::from_seed(&Seed::from_bytes([31u8.wrapping_add(seed); Seed::LEN]));
         let mut fixture = Self {
             identity,
             phone,
@@ -58,13 +61,13 @@ impl Fixture {
             self.phone.public().descriptor(),
             "phone",
             sequence,
-            1_000,
+            TEST_NOW,
             [1u8; 16],
         )
         .expect("label fits");
         assert_eq!(
             self.registry
-                .authorize(&record, self.identity.public(), 1_000)
+                .authorize(&record, self.identity.public(), TEST_NOW)
                 .expect("authorize phone"),
             DeviceStatus::Authorized
         );
@@ -78,13 +81,13 @@ impl Fixture {
             self.laptop.public().descriptor(),
             "laptop",
             sequence,
-            1_000,
+            TEST_NOW,
             [2u8; 16],
         )
         .expect("label fits");
         assert_eq!(
             self.registry
-                .authorize(&record, self.identity.public(), 1_000)
+                .authorize(&record, self.identity.public(), TEST_NOW)
                 .expect("authorize laptop"),
             DeviceStatus::Authorized
         );
@@ -108,6 +111,13 @@ impl Fixture {
             nonce,
         )
         .expect("offer fits")
+    }
+}
+
+impl Fixture {
+    /// 本身份的联系人邀请（含已授权设备）。
+    pub fn contact(&self, name: &str) -> ContactOffer {
+        self.offer(&self.identity, &[&self.phone, &self.laptop], name)
     }
 }
 

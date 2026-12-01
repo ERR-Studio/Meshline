@@ -54,8 +54,9 @@ impl ReceivingChain {
     ///
     /// # Errors
     ///
-    /// 记录比本地缓存的纪元还旧时返回 [`CryptoError::StaleDistribution`]；其余校验同
-    /// [`Self::accept`]。
+    /// 记录没有严格推进纪元（旧纪元或同一纪元被重放）时返回
+    /// [`CryptoError::StaleDistribution`]；其余校验同 [`Self::accept`]。同一纪元的记录会带着
+    /// 旧链状态重放，让已消费的消息重新可解，因此必须拒绝。
     pub fn accept_next(
         &mut self,
         distribution: &SenderKeyDistribution,
@@ -63,7 +64,7 @@ impl ReceivingChain {
         group: GroupId,
     ) -> Result<()> {
         let next = Self::accept(distribution, sender, group)?;
-        if next.epoch < self.epoch {
+        if next.epoch <= self.epoch {
             return Err(CryptoError::StaleDistribution {
                 cached: self.epoch,
                 got: next.epoch,

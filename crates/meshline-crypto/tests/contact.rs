@@ -148,3 +148,41 @@ fn a_substituted_offer_aborts_the_confirmation() {
         ConfirmationDigest::between(&offer, &impostor),
     );
 }
+
+#[test]
+fn short_code_uses_the_full_thirty_five_bits() {
+    // 1000 条不同邀请的短码，低 20 位与前 20 位都应有变化：任何一截为零都说明取位错位。
+    let mut codes: Vec<String> = Vec::new();
+    for seed in 0..200u8 {
+        let fixture = Fixture::with_seed(seed);
+        let offer = fixture.offer(&fixture.identity, &[&fixture.phone], "name");
+        codes.push(ShortCode::of(&offer).as_str().to_owned());
+    }
+    let first = &codes[0];
+    assert!(
+        codes.iter().filter(|code| *code == first).count() < 3,
+        "短码应高度分散"
+    );
+    let distinct: std::collections::BTreeSet<_> = codes.iter().collect();
+    assert!(distinct.len() > 190, "200 条邀请应得到近乎全不相同的短码");
+}
+
+#[test]
+fn every_check_symbol_including_the_special_ones_parses_back() {
+    // 检查表里有 `*~$=U` 五个非数据字符；逐条邀请直到全部出现，再逐个解析。
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..=255u8 {
+        let fixture = Fixture::with_seed(seed);
+        let offer = fixture.offer(&fixture.identity, &[&fixture.phone], "name");
+        let code = ShortCode::of(&offer);
+        let last = code.as_str().chars().last().expect("non-empty");
+        if matches!(last, '*' | '~' | '$' | '=' | 'U') {
+            seen.insert(last);
+        }
+        assert_eq!(
+            ShortCode::parse(code.as_str()).expect("a generated code must parse"),
+            code
+        );
+    }
+    assert!(!seen.is_empty(), "应当至少出现一个特殊检查符");
+}

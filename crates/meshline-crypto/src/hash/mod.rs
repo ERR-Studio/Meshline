@@ -14,6 +14,8 @@ use subtle::ConstantTimeEq;
 
 use crate::error::{CryptoError, Result};
 
+pub mod merkle;
+
 /// 摘要宽度，单位为字节。
 pub const HASH_LEN: usize = 32;
 

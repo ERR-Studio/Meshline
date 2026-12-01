@@ -203,6 +203,15 @@ impl Session {
         self.recv_counter
     }
 
+    /// 由会话根密钥派生的封装密钥，供 [`crate::seal`] 使用。
+    ///
+    /// 两侧拿到的值相同；它只用于同一对设备之间的信封封装，与收发方向的会话钥匙分开。
+    #[must_use]
+    pub fn sealing_secret(&self) -> crate::agreement::SharedSecret {
+        let digest = hash::digest("meshline.session.sealing.v1", &[&self.root.0]);
+        crate::agreement::SharedSecret::from_bytes(*digest.as_bytes())
+    }
+
     /// 本会话的角色。
     #[must_use]
     pub const fn role(&self) -> Role {

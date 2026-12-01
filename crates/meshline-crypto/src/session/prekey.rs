@@ -7,7 +7,8 @@
 use alloc::vec::Vec;
 
 use crate::{
-    device::keys::{DeviceKeys, DevicePublicKeys},
+    device::keys::DeviceKeys,
+    device::public::DevicePublicKeys,
     error::{CryptoError, Result},
     hash,
     identity::IdentityPublic,

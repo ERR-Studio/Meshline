@@ -33,7 +33,7 @@ impl ShortCode {
     pub fn of(offer: &ContactOffer) -> Self {
         let digest = offer.digest();
         let mut window = [0u8; 8];
-        window[..5].copy_from_slice(&digest.as_bytes()[..5]);
+        window[3..].copy_from_slice(&digest.as_bytes()[..5]);
         let truncated = u64::from_be_bytes(window) >> 5;
         let mut values = [0u8; DATA_CHARS];
         for (index, value) in values.iter_mut().enumerate() {
@@ -72,11 +72,16 @@ impl ShortCode {
         let mut bytes = [0u8; SHORT_CODE_LEN];
         let mut values = [0u8; DATA_CHARS];
         for (index, ch) in normalized.chars().enumerate() {
-            let value = b32::value_of(ch)
-                .ok_or_else(|| CryptoError::malformed("character outside base32 alphabet"))?;
-            bytes[index] = b32_char(value);
             if index < DATA_CHARS {
+                let value = b32::value_of(ch)
+                    .ok_or_else(|| CryptoError::malformed("character outside base32 alphabet"))?;
                 values[index] = value;
+                bytes[index] = b32_char(value);
+            } else {
+                // 第 8 个字符来自 37 符号的检查表，可能不在数据字母表里（`*~$=U`）。
+                bytes[DATA_CHARS] = b32::normalize_check_char(ch).ok_or_else(|| {
+                    CryptoError::malformed("check symbol outside the crockford check table")
+                })? as u8;
             }
         }
         if !b32::check_char_matches(&values, char::from(bytes[DATA_CHARS])) {
@@ -145,15 +150,15 @@ impl ShortCodeBook {
     ///
     /// # Errors
     ///
-    /// 未登记返回 `Ok(())` 之外的 [`CryptoError::ShortCodeCollision`]；短码不属于该邀请
-    /// 返回同一错误。
+    /// 短码不属于该邀请、该短码未登记，或登记的是另一条邀请时返回
+    /// [`CryptoError::ShortCodeCollision`]。
     pub fn resolve(&self, code: &ShortCode, offer: &ContactOffer) -> Result<()> {
         if !code.matches(offer) {
             return Err(CryptoError::ShortCodeCollision);
         }
         match self.entries.get(&code.bytes) {
             Some(known) if known.ct_eq(&offer.digest()) => Ok(()),
-            _ => Ok(()),
+            _ => Err(CryptoError::ShortCodeCollision),
         }
     }
 

@@ -108,6 +108,16 @@ pub(crate) fn check_char(values: &[u8]) -> char {
     char::from(CHECK[acc as usize])
 }
 
+/// 归一化一个检查字符：大小写不敏感，且必须是 37 符号表里的字符。
+pub(crate) fn normalize_check_char(ch: char) -> Option<char> {
+    let upper = ch.to_ascii_uppercase();
+    if CHECK.contains(&(upper as u8)) {
+        Some(upper)
+    } else {
+        None
+    }
+}
+
 /// 判断检查字符是否与给定字符值序列相符。
 pub(crate) fn check_char_matches(values: &[u8], candidate: char) -> bool {
     check_char(values) == candidate

@@ -18,7 +18,8 @@ pub mod post;
 
 use crate::{
     agreement::KeyAgreement,
-    device::keys::{DeviceKeys, DevicePublicKeys},
+    device::keys::DeviceKeys,
+    device::public::DevicePublicKeys,
     error::{CryptoError, Result},
     identity::{Identity, IdentityPublic},
     seed::random,

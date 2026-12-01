@@ -222,3 +222,41 @@ fn tampering_with_an_authorization_record_breaks_verification() {
     let tampered = DeviceAuthorization::from_bytes(&bytes).expect("shape is still valid");
     assert!(tampered.verify(fixture.identity.public()).is_err());
 }
+
+#[test]
+fn a_rejected_record_leaves_sequence_state_untouched() {
+    let mut fixture = Fixture::new();
+    // 序号 2 的记录针对一个未登记设备：必须失败，且不能吃掉序号 2。
+    let unknown =
+        meshline_crypto::DeviceKeys::from_seed(&meshline_crypto::Seed::from_bytes([61u8; 32]));
+    let orphan = Revocation::issue_with_nonce(
+        &fixture.identity,
+        unknown.public().descriptor(),
+        fixture.sequence(),
+        2_000,
+        [9u8; 16],
+    );
+    let error = fixture
+        .registry
+        .revoke(&orphan, fixture.identity.public())
+        .err();
+    assert!(matches!(error, Some(CryptoError::UnknownDevice { .. })));
+
+    // 同一序号上的授权记录仍然可用：失败的吊销没有推进序号。
+    let phone_again = DeviceAuthorization::issue_with_nonce(
+        &fixture.identity,
+        fixture.phone.public().descriptor(),
+        "phone",
+        fixture.sequence(),
+        2_000,
+        [10u8; 16],
+    )
+    .expect("label fits");
+    assert!(
+        fixture
+            .registry
+            .authorize(&phone_again, fixture.identity.public(), 2_000)
+            .is_ok(),
+        "被拒绝的记录不能消耗序号"
+    );
+}

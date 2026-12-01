@@ -56,6 +56,19 @@ impl Writer {
         Ok(())
     }
 
+    /// 写一段带 `u32` 长度前缀的字节。
+    ///
+    /// # Errors
+    ///
+    /// 字节数超过 `u32::MAX` 时返回错误。
+    pub(crate) fn field32(&mut self, bytes: &[u8]) -> Result<()> {
+        let len = u32::try_from(bytes.len())
+            .map_err(|_| CryptoError::malformed("variable field longer than 4 GiB"))?;
+        self.u32(len);
+        self.raw(bytes);
+        Ok(())
+    }
+
     /// 写一段交代长度上限的文本，超限时拒绝而不是截断。
     ///
     /// # Errors
@@ -129,6 +142,15 @@ impl<'a> Reader<'a> {
         let mut out = [0u8; N];
         out.copy_from_slice(self.take(N, what)?);
         Ok(out)
+    }
+
+    /// 读一段带 `u32` 长度前缀的字节。
+    pub(crate) fn field32(&mut self, what: &'static str) -> Result<&'a [u8]> {
+        let len = self.u32(what)?;
+        self.take(
+            usize::try_from(len).map_err(|_| CryptoError::malformed(what))?,
+            what,
+        )
     }
 
     /// 读一段带 `u16` 长度前缀的字节。

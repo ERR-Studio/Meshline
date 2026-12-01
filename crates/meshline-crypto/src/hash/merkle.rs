@@ -8,13 +8,16 @@
 
 use alloc::vec::Vec;
 
-use crate::hash::{Hash, digest, joined};
+use crate::hash::{Hash, digest};
 
 /// 叶子域分隔标签。
 pub const LEAF_CONTEXT: &str = "meshline.merkle.leaf.v1";
 
 /// 内部节点域分隔标签。
 pub const NODE_CONTEXT: &str = "meshline.merkle.node.v1";
+
+/// 根承诺的域分隔标签。
+pub const ROOT_CONTEXT: &str = "meshline.merkle.root.v1";
 
 /// 把一段数据压成叶子摘要。
 #[must_use]
@@ -30,6 +33,9 @@ fn node(left: &Hash, right: &Hash) -> Hash {
 }
 
 /// 计算叶子序列的根。空序列得到全零根，由调用方自行决定是否接受空输入。
+///
+/// 根把**叶子总数**也承诺进去：否则「上提」结构下，叶子数不同的两棵树可能得出同一个内部根
+/// （例如 5 片叶子的证明也能通过 count=6 的校验）。
 #[must_use]
 pub fn root(leaves: &[Hash]) -> Hash {
     if leaves.is_empty() {
@@ -39,7 +45,12 @@ pub fn root(leaves: &[Hash]) -> Hash {
     while level.len() > 1 {
         level = next_level(&level);
     }
-    level[0]
+    commit(leaves.len(), &level[0])
+}
+
+fn commit(count: usize, internal: &Hash) -> Hash {
+    let count = u64::try_from(count).unwrap_or(u64::MAX);
+    digest(ROOT_CONTEXT, &[&count.to_be_bytes(), internal.as_bytes()])
 }
 
 fn next_level(level: &[Hash]) -> Vec<Hash> {
@@ -48,7 +59,7 @@ fn next_level(level: &[Hash]) -> Vec<Hash> {
         match pair {
             [left, right] => next.push(node(left, right)),
             [single] => next.push(*single),
-            [] => {}
+            _ => {}
         }
     }
     next
@@ -102,19 +113,16 @@ pub fn verify(root: &Hash, index: usize, count: usize, leaf: &Hash, path: &[Hash
         position /= 2;
         level_len = level_len.div_ceil(2);
     }
-    used == path.len() && current.ct_eq(root)
+    used == path.len() && commit(count, &current).ct_eq(root)
 }
 
 /// 把一串分片压成根，并给出每片的包含证明，方便存储层一次性写入。
 #[must_use]
 pub fn tree(leaves: &[Hash]) -> (Hash, Vec<Vec<Hash>>) {
-    let proofs = (0..leaves.len()).filter_map(|index| proof(leaves, index)).collect();
+    let proofs = (0..leaves.len())
+        .filter_map(|index| proof(leaves, index))
+        .collect();
     (root(leaves), proofs)
-}
-
-/// 供签名与摘要复用的拼接辅助。
-pub(crate) fn node_bytes(left: &Hash, right: &Hash) -> Vec<u8> {
-    joined(&[left.as_bytes().as_slice(), right.as_bytes().as_slice()])
 }
 
 #[cfg(test)]
@@ -159,5 +167,21 @@ mod tests {
     fn empty_input_has_the_zero_root() {
         assert_eq!(root(&[]), Hash::from_bytes([0u8; Hash::LEN]));
         assert!(proof(&[], 0).is_none());
+    }
+}
+
+#[cfg(test)]
+mod count_binding_tests {
+    use super::*;
+
+    #[test]
+    fn a_proof_does_not_transfer_to_a_different_leaf_count() {
+        // 5 片叶子的第 2 片，用 count=6 校验必须失败：叶子总数被承诺进了根。
+        let leaves: Vec<Hash> = (0..5u8).map(|index| leaf(&[index])).collect();
+        let expected = root(&leaves);
+        let path = proof(&leaves, 2).expect("in range");
+        assert!(verify(&expected, 2, 5, &leaves[2], &path));
+        assert!(!verify(&expected, 2, 6, &leaves[2], &path));
+        assert!(!verify(&expected, 2, 4, &leaves[2], &path));
     }
 }

@@ -17,6 +17,7 @@ use crate::{
     identity::IdentityPublic,
     session::link::{Role, Session},
     session::prekey::PrekeyBundle,
+    session::trust::PeerTrust,
     wire::{Reader, Writer},
 };
 
@@ -40,16 +41,20 @@ pub struct SessionHello {
 impl SessionHello {
     /// 发起会话：封装、签名，并返回本端会话与要发出去的 hello。
     ///
+    /// `trust` 是发起方对收件人的信任视图（联系人邀请 + 设备登记簿 + 当前时间）；对方的设备
+    /// 未授权、已吊销或已过期时直接失败。
+    ///
     /// # Errors
     ///
-    /// 对方的预共享包验签失败、协商失败或随机源不可用时返回错误。
+    /// 对方的预共享包验签失败、设备不可用、协商失败或随机源不可用时返回错误。
     pub fn initiate(
         identity: &IdentityPublic,
         device: &crate::device::DeviceKeys,
         peer: &PrekeyBundle,
+        trust: &PeerTrust<'_>,
         issued_at_ms: u64,
     ) -> Result<(Session, Self)> {
-        peer.verify()?;
+        trust.check(peer)?;
         let transcript = binding(
             identity.id(),
             device.id(),
@@ -71,18 +76,23 @@ impl SessionHello {
         ))
     }
 
-    /// 接收会话：验签、解封装，并返回本端会话。
+    /// 接收会话：按信任视图核对发起方设备、验签、解封装，并返回本端会话。
+    ///
+    /// 这是「未授权设备没有收发入口」（C-DEV-1）的落点：hello 自带的签名只能证明某个设备签过
+    /// 这些字节，是否「那个身份授权了它、且此刻仍有效」由 `trust` 判断。
     ///
     /// # Errors
     ///
-    /// hello 签名或内部绑定不符返回 [`CryptoError::InvalidSignature`] /
-    /// [`CryptoError::IdentityMismatch`]；协商失败返回 [`CryptoError::AgreementFailed`]。
+    /// 发起方身份或设备不在联系人清单里、设备未登记 / 已吊销 / 已过期、hello 签名不符或协商
+    /// 失败时返回错误。
     pub fn accept(
         &self,
         identity: &IdentityPublic,
         device: &crate::device::DeviceKeys,
+        trust: &PeerTrust<'_>,
     ) -> Result<Session> {
         self.verify()?;
+        trust.check(&self.bundle)?;
         let transcript = binding(
             self.bundle.identity().id(),
             self.bundle.device().id(),

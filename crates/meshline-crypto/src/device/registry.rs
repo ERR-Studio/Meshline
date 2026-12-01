@@ -78,7 +78,7 @@ impl DeviceRegistry {
     ) -> Result<DeviceStatus> {
         self.bind_identity(identity)?;
         record.verify_at(identity, now_ms)?;
-        self.accept_sequence(record.sequence(), record.nonce())?;
+        self.check_sequence(record.sequence(), record.nonce())?;
         if self.devices.get(&record.device()).map(|entry| entry.status)
             == Some(DeviceStatus::Revoked)
         {
@@ -86,6 +86,7 @@ impl DeviceRegistry {
                 device: record.device(),
             });
         }
+        self.commit_sequence(record.sequence(), record.nonce());
         self.devices.insert(
             record.device(),
             DeviceEntry {
@@ -106,16 +107,17 @@ impl DeviceRegistry {
     pub fn revoke(&mut self, record: &Revocation, identity: &IdentityPublic) -> Result<()> {
         self.bind_identity(identity)?;
         record.verify(identity)?;
-        self.accept_sequence(record.sequence(), record.nonce())?;
-        match self.devices.get_mut(&record.device()) {
-            Some(entry) => {
-                entry.status = DeviceStatus::Revoked;
-                Ok(())
-            }
-            None => Err(CryptoError::UnknownDevice {
+        self.check_sequence(record.sequence(), record.nonce())?;
+        if !self.devices.contains_key(&record.device()) {
+            return Err(CryptoError::UnknownDevice {
                 device: record.device(),
-            }),
+            });
         }
+        self.commit_sequence(record.sequence(), record.nonce());
+        if let Some(entry) = self.devices.get_mut(&record.device()) {
+            entry.status = DeviceStatus::Revoked;
+        }
+        Ok(())
     }
 
     fn bind_identity(&mut self, identity: &IdentityPublic) -> Result<()> {
@@ -129,7 +131,8 @@ impl DeviceRegistry {
         }
     }
 
-    fn accept_sequence(&mut self, sequence: u64, nonce: &[u8; NONCE_LEN]) -> Result<()> {
+    /// 只检查、不改状态：失败的记录不能吃掉序号或随机数。
+    fn check_sequence(&self, sequence: u64, nonce: &[u8; NONCE_LEN]) -> Result<()> {
         if self.recent_nonces.contains(nonce) {
             return Err(CryptoError::Replay {
                 what: "record nonce already seen",
@@ -143,12 +146,41 @@ impl DeviceRegistry {
                 got: sequence,
             });
         }
+        Ok(())
+    }
+
+    /// 在全部检查通过之后提交序号与随机数。
+    fn commit_sequence(&mut self, sequence: u64, nonce: &[u8; NONCE_LEN]) {
         self.highest_sequence = Some(sequence);
         if self.recent_nonces.len() == NONCE_WINDOW {
             self.recent_nonces.pop_front();
         }
         self.recent_nonces.push_back(*nonce);
-        Ok(())
+    }
+
+    /// 确认一台设备此刻仍在授权期内且未吊销。
+    ///
+    /// 会话建立前必须过这一关：对方的设备清单只能说明「曾经授权过」，吊销与过期只有登记簿
+    /// 知道（C-DEV-1、ADR-0006）。
+    ///
+    /// # Errors
+    ///
+    /// 未登记返回 [`CryptoError::UnknownDevice`]，已吊销返回 [`CryptoError::DeviceRevoked`]，
+    /// 已过期返回 [`CryptoError::AuthorizationExpired`]。
+    pub fn require_active(&self, device: &DeviceId, now_ms: u64) -> Result<()> {
+        let entry = self
+            .devices
+            .get(device)
+            .ok_or(CryptoError::UnknownDevice { device: *device })?;
+        match entry.status {
+            DeviceStatus::Revoked => Err(CryptoError::DeviceRevoked { device: *device }),
+            DeviceStatus::Authorized if now_ms > entry.valid_until_ms => {
+                Err(CryptoError::AuthorizationExpired {
+                    valid_until_ms: entry.valid_until_ms,
+                })
+            }
+            DeviceStatus::Authorized => Ok(()),
+        }
     }
 
     /// 查询一台设备的状态，未登记时返回 `None`。
@@ -201,19 +233,10 @@ impl DeviceRegistry {
         signature: &[u8; 64],
         now_ms: u64,
     ) -> Result<()> {
-        let entry = self
-            .devices
-            .get(device)
-            .ok_or(CryptoError::UnknownDevice { device: *device })?;
-        match entry.status {
-            DeviceStatus::Revoked => return Err(CryptoError::DeviceRevoked { device: *device }),
-            DeviceStatus::Authorized => {}
+        self.require_active(device, now_ms)?;
+        match self.devices.get(device) {
+            Some(entry) => entry.descriptor.verify(message, signature),
+            None => Err(CryptoError::UnknownDevice { device: *device }),
         }
-        if now_ms > entry.valid_until_ms {
-            return Err(CryptoError::AuthorizationExpired {
-                valid_until_ms: entry.valid_until_ms,
-            });
-        }
-        entry.descriptor.verify(message, signature)
     }
 }

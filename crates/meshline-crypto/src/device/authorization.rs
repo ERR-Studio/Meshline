@@ -32,9 +32,6 @@ pub const MAX_LABEL: usize = 64;
 /// 授权记录的随机数宽度。
 pub const NONCE_LEN: usize = 16;
 
-/// 设备授权的有效期：90 天（ADR-0006）。
-pub const AUTHORIZATION_VALIDITY_MS: u64 = 90 * 24 * 60 * 60 * 1000;
-
 /// 一台设备被主密钥授权使用的凭据。
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceAuthorization {
@@ -172,34 +169,6 @@ impl DeviceAuthorization {
             return Err(CryptoError::WrongIdentity);
         }
         identity.verify(&self.payload()?, &self.signature)
-    }
-
-    /// 校验签名与有效期。
-    ///
-    /// # Errors
-    ///
-    /// 除 [`Self::verify`] 的错误外，`now_ms` 超过有效期时返回
-    /// [`CryptoError::AuthorizationExpired`]。
-    pub fn verify_at(&self, identity: &IdentityPublic, now_ms: u64) -> Result<()> {
-        self.verify(identity)?;
-        if now_ms > self.valid_until_ms() {
-            return Err(CryptoError::AuthorizationExpired {
-                valid_until_ms: self.valid_until_ms(),
-            });
-        }
-        Ok(())
-    }
-
-    /// 记录仍然有效的截止时刻，Unix 毫秒。
-    #[must_use]
-    pub const fn valid_until_ms(&self) -> u64 {
-        self.issued_at_ms.saturating_add(AUTHORIZATION_VALIDITY_MS)
-    }
-
-    /// 在给定时刻是否仍在有效期内。
-    #[must_use]
-    pub const fn is_valid_at(&self, now_ms: u64) -> bool {
-        now_ms <= self.valid_until_ms()
     }
 
     /// 被授权设备的标识。

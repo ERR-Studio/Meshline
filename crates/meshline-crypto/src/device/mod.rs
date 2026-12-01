@@ -8,11 +8,14 @@
 pub mod authorization;
 pub mod descriptor;
 pub mod keys;
+pub mod public;
 pub mod registry;
 pub mod revocation;
+pub mod validity;
 
 pub use authorization::DeviceAuthorization;
 pub use descriptor::{DeviceDescriptor, kem_digest};
-pub use keys::{DeviceKeys, DevicePublicKeys, KEM_PUBLIC_LEN};
+pub use keys::{DeviceKeys, KEM_PUBLIC_LEN};
+pub use public::DevicePublicKeys;
 pub use registry::{DeviceRegistry, DeviceStatus};
 pub use revocation::Revocation;

@@ -9,6 +9,7 @@ pub mod handshake;
 pub mod link;
 pub mod message;
 pub mod prekey;
+pub mod trust;
 
 pub use channel::{Channel, ChannelGrant, ChannelId, ChannelKey, ChannelPost};
 pub use group::{GroupId, ReceivingChain, SenderKey, SenderKeyDistribution, SenderKeyMessage};
@@ -16,3 +17,4 @@ pub use handshake::SessionHello;
 pub use link::{Role, Session};
 pub use message::SessionMessage;
 pub use prekey::PrekeyBundle;
+pub use trust::PeerTrust;

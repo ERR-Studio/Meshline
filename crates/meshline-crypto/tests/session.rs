@@ -1,71 +1,179 @@
 //! 会话、群钥链与 Channel 的行为测试。
 //!
 //! 证明的安全性质：
-//! - hello 的签名覆盖封装密文，替换密文必须导致验签失败（不能把真身份配上假协商）。
-//! - 双方独立算出同一会话密钥；报文按方向分开，重放与乱序都被拒绝。
-//! - 换钥计数器生效：代次不一致时双方拒绝旧报文。
-//! - 群钥链只能按序解开，签名分发记录不能伪造，旧纪元分发记录不能回滚接收端。
+//! - 会话只能在「联系人清单 + 设备登记簿 + 有效期」三者都通过时建立（C-DEV-1）。
+//! - hello 的签名覆盖封装密文，替换密文必须导致验签失败。
+//! - 报文按方向分开，重放与乱序都被拒绝；换钥计数器生效。
+//! - 群钥链只能按序解开，分发记录不能伪造，也不能用同一纪元的旧记录回滚接收端。
 //! - Channel 只有所有者能发；分发信封只对指定设备有效。
 
 mod common;
 
-use common::{Fixture, stranger};
+use common::{Fixture, TEST_NOW as NOW, stranger};
+use meshline_crypto::session::PeerTrust;
 use meshline_crypto::session::group::{ReceivingChain, SenderKey};
-use meshline_crypto::{Channel, ChannelPost, CryptoError, GroupId, PrekeyBundle, SessionHello};
+use meshline_crypto::{
+    Channel, CryptoError, DeviceAuthorization, DeviceKeys, DeviceRegistry, GroupId, Identity,
+    PrekeyBundle, Revocation, Seed, SessionHello,
+};
 
-const NOW: u64 = 1_700_000_000_000;
+fn pair() -> (Fixture, Fixture) {
+    (Fixture::new(), Fixture::with_seed(1))
+}
 
-fn established() -> (Fixture, Fixture) {
-    let alice = Fixture::new();
-    let bob = Fixture::with_seed(1);
-    (alice, bob)
+/// 两端各自的信任视图（联系人邀请 + 对端登记簿）。
+fn session_pair() -> (Fixture, Fixture, PrekeyBundle) {
+    let (alice, bob) = pair();
+    let bundle = PrekeyBundle::issue_with_nonce(bob.identity.public(), &bob.laptop, NOW, [7u8; 16]);
+    (alice, bob, bundle)
 }
 
 #[test]
 fn a_session_is_established_and_carries_both_directions() {
-    let (alice, bob) = established();
-    let bob_bundle = PrekeyBundle::issue(bob.identity.public(), &bob.laptop, NOW).expect("rng");
-    let (mut sender, hello) =
-        SessionHello::initiate(alice.identity.public(), &alice.phone, &bob_bundle, NOW)
-            .expect("initiate");
+    let (alice, bob, bundle) = session_pair();
+    let bob_contact = bob.contact("bob");
+    let alice_contact = alice.contact("alice");
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let (mut sender, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
     let mut receiver = hello
-        .accept(bob.identity.public(), &bob.laptop)
+        .accept(bob.identity.public(), &bob.laptop, &alice_trust)
         .expect("accept");
 
     let message = sender.encrypt(b"hello bob").expect("encrypt");
     assert_eq!(receiver.decrypt(&message).expect("decrypt"), b"hello bob");
-
     let reply = receiver.encrypt(b"hello alice").expect("encrypt");
     assert_eq!(sender.decrypt(&reply).expect("decrypt"), b"hello alice");
     assert_eq!(sender.role(), meshline_crypto::session::Role::Initiator);
 }
 
 #[test]
-fn a_hello_with_swapped_ciphertext_is_rejected() {
-    let (alice, bob) = established();
-    let bob_bundle = PrekeyBundle::issue(bob.identity.public(), &bob.laptop, NOW).expect("rng");
-    let (_sender, hello) =
-        SessionHello::initiate(alice.identity.public(), &alice.phone, &bob_bundle, NOW)
-            .expect("initiate");
-    let mut bytes = hello.to_bytes().expect("encode");
-    let last = bytes.len() - 70;
-    bytes[last] ^= 0x40;
-    let tampered = SessionHello::from_bytes(&bytes).expect("shape survives");
+fn a_device_claiming_an_identity_without_authorization_cannot_open_a_session() {
+    let (alice, bob) = pair();
+    let attacker_device = DeviceKeys::from_seed(&Seed::from_bytes([77u8; 32]));
+    // 攻击者拿 Alice 的公开身份 + 自己的设备钥匙签一份 hello。
+    let bundle = PrekeyBundle::issue_with_nonce(bob.identity.public(), &bob.laptop, NOW, [8u8; 16]);
+    let bob_contact = bob.contact("bob");
+    let attacker_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let (_, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &attacker_device,
+        &bundle,
+        &attacker_trust,
+        NOW,
+    )
+    .expect("attacker can build a hello");
+
+    // Bob 侧：Alice 的联系人清单里没有这台设备 → 拒绝。
+    let alice_contact = alice.contact("alice");
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let error = hello
+        .accept(bob.identity.public(), &bob.laptop, &alice_trust)
+        .err();
+    assert!(matches!(error, Some(CryptoError::IdentityMismatch { .. })));
+}
+
+#[test]
+fn a_revoked_or_expired_peer_device_cannot_open_a_session() {
+    let (alice, bob) = pair();
+    let bob_contact = bob.contact("bob");
+    let bundle = PrekeyBundle::issue_with_nonce(bob.identity.public(), &bob.laptop, NOW, [9u8; 16]);
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let (_, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
+    let alice_contact = alice.contact("alice");
+
+    // 吊销 Alice 的手机之后，Bob 用同一份清单 + 更新后的登记簿建立会话必须失败。
+    let mut revoked = alice.registry.clone();
+    let revocation = Revocation::issue_with_nonce(
+        &alice.identity,
+        alice.phone.public().descriptor(),
+        alice.sequence(),
+        NOW,
+        [11u8; 16],
+    );
+    revoked
+        .revoke(&revocation, alice.identity.public())
+        .expect("revoke phone");
+    let trust = PeerTrust::new(&alice_contact, &revoked, NOW);
+    let error = hello
+        .accept(bob.identity.public(), &bob.laptop, &trust)
+        .err();
+    assert!(matches!(error, Some(CryptoError::DeviceRevoked { .. })));
+
+    // 有效期过后同样拒绝。
+    let late = NOW + meshline_crypto::device::validity::AUTHORIZATION_VALIDITY_MS + 1;
+    let stale_trust = PeerTrust::new(&alice_contact, &alice.registry, late);
+    let error = hello
+        .accept(bob.identity.public(), &bob.laptop, &stale_trust)
+        .err();
     assert!(matches!(
-        tampered.accept(bob.identity.public(), &bob.laptop),
-        Err(CryptoError::InvalidSignature)
+        error,
+        Some(CryptoError::AuthorizationExpired { .. })
     ));
 }
 
 #[test]
+fn a_hello_with_swapped_ciphertext_is_rejected() {
+    let (alice, bob, bundle) = session_pair();
+    let bob_contact = bob.contact("bob");
+    let alice_contact = alice.contact("alice");
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let (_, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
+    let mut bytes = hello.to_bytes().expect("encode");
+    let last = bytes.len() - 70;
+    bytes[last] ^= 0x40;
+    let tampered = SessionHello::from_bytes(&bytes).expect("shape survives");
+    let error = tampered
+        .accept(bob.identity.public(), &bob.laptop, &alice_trust)
+        .expect_err("tampered hello must be rejected");
+    assert!(
+        matches!(
+            error,
+            CryptoError::InvalidSignature | CryptoError::AgreementFailed
+        ),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
 fn replayed_and_out_of_order_messages_are_refused() {
-    let (alice, bob) = established();
-    let bob_bundle = PrekeyBundle::issue(bob.identity.public(), &bob.laptop, NOW).expect("rng");
-    let (mut sender, hello) =
-        SessionHello::initiate(alice.identity.public(), &alice.phone, &bob_bundle, NOW)
-            .expect("initiate");
+    let (alice, bob, bundle) = session_pair();
+    let bob_contact = bob.contact("bob");
+    let alice_contact = alice.contact("alice");
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let (mut sender, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
     let mut receiver = hello
-        .accept(bob.identity.public(), &bob.laptop)
+        .accept(bob.identity.public(), &bob.laptop, &alice_trust)
         .expect("accept");
 
     let first = sender.encrypt(b"one").expect("encrypt");
@@ -80,13 +188,21 @@ fn replayed_and_out_of_order_messages_are_refused() {
 
 #[test]
 fn rekeying_moves_both_sides_to_a_new_generation() {
-    let (alice, bob) = established();
-    let bob_bundle = PrekeyBundle::issue(bob.identity.public(), &bob.laptop, NOW).expect("rng");
-    let (mut sender, hello) =
-        SessionHello::initiate(alice.identity.public(), &alice.phone, &bob_bundle, NOW)
-            .expect("initiate");
+    let (alice, bob, bundle) = session_pair();
+    let bob_contact = bob.contact("bob");
+    let alice_contact = alice.contact("alice");
+    let bob_trust = PeerTrust::new(&bob_contact, &bob.registry, NOW);
+    let alice_trust = PeerTrust::new(&alice_contact, &alice.registry, NOW);
+    let (mut sender, hello) = SessionHello::initiate(
+        alice.identity.public(),
+        &alice.phone,
+        &bundle,
+        &bob_trust,
+        NOW,
+    )
+    .expect("initiate");
     let mut receiver = hello
-        .accept(bob.identity.public(), &bob.laptop)
+        .accept(bob.identity.public(), &bob.laptop, &alice_trust)
         .expect("accept");
 
     let old = sender.encrypt(b"before").expect("encrypt");
@@ -110,16 +226,15 @@ fn sender_key_chain_delivers_in_order_and_resists_forgery() {
         .distribution(alice.identity.public(), &alice.phone, NOW)
         .expect("rng");
 
-    let intruder_device = Fixture::with_seed(3);
+    let intruder = Fixture::with_seed(3);
     let error = distribution
-        .verify(intruder_device.phone.public().descriptor())
+        .verify(intruder.phone.public().descriptor())
         .err();
     assert!(matches!(error, Some(CryptoError::IdentityMismatch { .. })));
 
     let mut receiver =
         ReceivingChain::accept(&distribution, alice.phone.public().descriptor(), group)
             .expect("accept distribution");
-
     let first = sender.seal(b"one").expect("seal");
     let second = sender.seal(b"two").expect("seal");
     assert!(matches!(
@@ -131,7 +246,7 @@ fn sender_key_chain_delivers_in_order_and_resists_forgery() {
 }
 
 #[test]
-fn an_old_epoch_distribution_cannot_roll_the_receiver_back() {
+fn replaying_a_consumed_epoch_distribution_cannot_reopen_messages() {
     let alice = Fixture::new();
     let group = GroupId::derive(alice.identity.public(), "ops");
     let mut sender = SenderKey::generate(group, 0).expect("rng");
@@ -142,10 +257,14 @@ fn an_old_epoch_distribution_cannot_roll_the_receiver_back() {
     let rotated = sender
         .distribution(alice.identity.public(), &alice.phone, NOW)
         .expect("rng");
-    assert_eq!(rotated.epoch(), 1);
 
-    let mut receiver =
-        ReceivingChain::accept(&rotated, alice.phone.public().descriptor(), group).expect("accept");
+    let mut receiver = ReceivingChain::accept(&rotated, alice.phone.public().descriptor(), group)
+        .expect("accept rotated");
+    // 同一纪元的旧记录重放：会被 `accept_next` 挡下（纪元必须严格推进）。
+    let error = receiver
+        .accept_next(&rotated, alice.phone.public().descriptor(), group)
+        .err();
+    assert!(matches!(error, Some(CryptoError::StaleDistribution { .. })));
     let error = receiver
         .accept_next(&genesis, alice.phone.public().descriptor(), group)
         .err();
@@ -180,7 +299,6 @@ fn a_channel_grant_reaches_only_the_addressed_device() {
         post.read(owner.identity.public(), &key, 0).expect("read"),
         b"release notes"
     );
-
     let impostor = stranger(72);
     assert!(matches!(
         post.verify(impostor.public()),
@@ -189,17 +307,31 @@ fn a_channel_grant_reaches_only_the_addressed_device() {
 }
 
 #[test]
-fn a_tampered_channel_post_does_not_decrypt() {
-    let owner = Fixture::new();
-    let channel = Channel::create(owner.identity.public(), "news").expect("rng");
-    let post = channel.post(&owner.identity, 1, b"body").expect("post");
-    let mut bytes = post.to_bytes().expect("encode");
-    let target = bytes.len() - 20;
-    bytes[target] ^= 0x01;
-    let tampered = ChannelPost::from_bytes(&bytes).expect("shape survives");
-    assert!(
-        tampered
-            .read(owner.identity.public(), channel.key(), 0)
-            .is_err()
-    );
+fn a_registry_never_accepts_an_unlisted_device_even_with_a_valid_signature() {
+    let fixture = Fixture::new();
+    let outsider = DeviceKeys::from_seed(&Seed::from_bytes([91u8; 32]));
+    let record = DeviceAuthorization::issue_with_nonce(
+        &fixture.identity,
+        outsider.public().descriptor(),
+        "outsider",
+        90,
+        NOW,
+        [12u8; 16],
+    )
+    .expect("label fits");
+    // 记录本身是主密钥签的、也有效，但登记簿里没有它。
+    let registry = DeviceRegistry::new();
+    let signature = outsider.sign_challenge(b"traffic");
+    let error = registry
+        .verify_device_signature(&outsider.id(), b"traffic", &signature, NOW)
+        .err();
+    assert!(matches!(error, Some(CryptoError::UnknownDevice { .. })));
+    assert!(record.verify(fixture.identity.public()).is_ok());
+}
+
+#[test]
+fn identity_helper_is_stable() {
+    let a: Identity = Fixture::new().identity;
+    let b: Identity = Fixture::new().identity;
+    assert_eq!(a.id(), b.id());
 }

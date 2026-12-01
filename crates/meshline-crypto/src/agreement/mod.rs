@@ -37,6 +37,11 @@ pub const AGREEMENT_PUBLIC_LEN: usize = X25519_LEN + KEM_PUBLIC_LEN;
 pub struct SharedSecret([u8; 32]);
 
 impl SharedSecret {
+    /// 由派生的 32 字节构造（会话根密钥派生封装密钥时使用）。
+    pub(crate) const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
     /// 借出字节；只允许交给派生步骤。
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; 32] {

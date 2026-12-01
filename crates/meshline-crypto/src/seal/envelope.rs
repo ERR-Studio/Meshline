@@ -8,7 +8,6 @@ use alloc::vec::Vec;
 use meshline_core::{DeviceId, IdentityId};
 
 use crate::{
-    agreement::AgreementCiphertext,
     error::CryptoError,
     error::Result,
     hash,
@@ -28,13 +27,7 @@ pub struct EnvelopeFields {
 }
 
 /// 外层头长度（字节）：版本 + 档位 + 标签 + 封装 + 包裹密钥 + 时间桶。
-pub const HEADER_LEN: usize = 1
-    + 1
-    + 8
-    + super::AGREEMENT_CIPHERTEXT_LEN
-    + super::WRAP_NONCE_LEN
-    + super::WRAPPED_KEY_LEN
-    + 4;
+pub const HEADER_LEN: usize = 1 + 1 + 8 + 4 + super::WRAP_NONCE_LEN + super::WRAPPED_KEY_LEN;
 
 /// 解密后的完整信封。
 pub struct SealedEnvelope {
@@ -128,68 +121,6 @@ pub(crate) fn inner_signing_input(
     hash::joined(&[b"meshline.seal.inner.v1", &writer.finish()])
 }
 
-/// 外层头。字段顺序固定，长度写死，便于逐字节比对。
-pub(crate) struct Header {
-    pub(crate) bucket_class: u8,
-    pub(crate) tag: [u8; 8],
-    pub(crate) agreement: AgreementCiphertext,
-    pub(crate) wrap_nonce: [u8; super::WRAP_NONCE_LEN],
-    pub(crate) wrapped_key: Vec<u8>,
-    pub(crate) timestamp_bucket: u32,
-}
-
-impl Header {
-    pub(crate) fn encode(&self) -> Vec<u8> {
-        let mut writer = Writer::new();
-        writer.u8(super::SEAL_VERSION);
-        writer.u8(self.bucket_class);
-        writer.raw(&self.tag);
-        writer.raw(&self.agreement.to_bytes());
-        writer.raw(&self.wrap_nonce);
-        writer.raw(&self.wrapped_key);
-        writer.u32(self.timestamp_bucket);
-        writer.finish()
-    }
-
-    pub(crate) fn decode(bytes: &[u8]) -> Result<(Self, usize)> {
-        let mut reader = Reader::new(bytes);
-        let version = reader.u8("seal version")?;
-        if version != super::SEAL_VERSION {
-            return Err(CryptoError::UnknownVersion { version });
-        }
-        let bucket_class = reader.u8("bucket class")?;
-        let tag = reader.array("recipient tag")?;
-        let agreement = AgreementCiphertext::from_bytes(
-            reader.bytes(super::AGREEMENT_CIPHERTEXT_LEN, "agreement")?,
-        )?;
-        let wrap_nonce = reader.array("wrap nonce")?;
-        let wrapped_key = reader
-            .bytes(super::WRAPPED_KEY_LEN, "wrapped key")?
-            .to_vec();
-        let timestamp_bucket = reader.u32("timestamp bucket")?;
-        Ok((
-            Self {
-                bucket_class,
-                tag,
-                agreement,
-                wrap_nonce,
-                wrapped_key,
-                timestamp_bucket,
-            },
-            HEADER_LEN,
-        ))
-    }
-
-    pub(crate) fn associated(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(14);
-        out.push(super::SEAL_VERSION);
-        out.push(self.bucket_class);
-        out.extend_from_slice(&self.tag);
-        out.extend_from_slice(&self.timestamp_bucket.to_be_bytes());
-        out
-    }
-}
-
 /// 内层明文：身份、设备、精确时间、正文。
 pub(crate) fn encode_inner(
     sender: IdentityId,
@@ -202,7 +133,7 @@ pub(crate) fn encode_inner(
     writer.raw(sender.as_bytes());
     writer.raw(device.as_bytes());
     writer.u64(sent_at_ms);
-    writer.field(payload)?;
+    writer.field32(payload)?;
     writer.raw(signature);
     Ok(writer.finish())
 }
@@ -215,11 +146,10 @@ pub(crate) fn decode_inner(
     let sender = IdentityId::from_bytes(reader.array("sender")?);
     let device = DeviceId::from_bytes(reader.array("sender device")?);
     let sent_at_ms = reader.u64("sent at")?;
-    let payload = reader.field("payload")?.to_vec();
+    let payload = reader.field32("payload")?.to_vec();
     let signature = reader.array("inner signature")?;
-    if reader.remaining().iter().any(|byte| *byte != 0) {
-        return Err(CryptoError::malformed("inner padding is not zero"));
-    }
+    // 尾部是 CSPRNG 填充（ADR-0009 §2），内容不可预测因此不做任何校验；真实长度由上面的
+    // 长度前缀给定，多余字节一律忽略。
     Ok((
         EnvelopeFields {
             sender,
@@ -237,6 +167,6 @@ pub(crate) fn decode_inner(
 pub fn payload_capacity(bucket_class: usize) -> Option<usize> {
     let total = bucket::bucket_size(bucket_class)?;
     // AEAD 标签 16 + 发送方 32 + 设备 32 + 精确时间 8 + 正文长度前缀 2 + 内层签名 64。
-    let overhead = HEADER_LEN + 16 + 32 + 32 + 8 + 2 + 64;
+    let overhead = HEADER_LEN + 16 + 32 + 32 + 8 + 4 + 64;
     Some(total.saturating_sub(overhead))
 }

@@ -1,7 +1,9 @@
 //! 错误类型（规格 §7「可扩展性」：组件边界以稳定、窄的接口为准）。
 
+use alloc::vec::Vec;
+
 /// crate 内通行的结果别名。
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = core::result::Result<T, Error>;
 
 /// 核心层能够表达的全部失败原因。
 ///

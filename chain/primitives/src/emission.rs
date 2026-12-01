@@ -59,7 +59,12 @@ mod tests {
     #[test]
     fn the_ratified_table_holds() {
         let cfg = EmissionConfig::ratified();
-        let table = [(0u32, 239_561u128), (1461, 119_780), (2922, 59_890), (4383, 29_945)];
+        let table = [
+            (0u32, 239_561u128),
+            (1461, 119_780),
+            (2922, 59_890),
+            (4383, 29_945),
+        ];
         for (epoch, per_epoch) in table {
             assert_eq!(
                 epoch_emission(&cfg, epoch) / COIN,

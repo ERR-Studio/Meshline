@@ -27,6 +27,12 @@ parameter_types! {
     pub const LedgerPalletId: PalletId = PalletId(*b"mshlldgr");
     /// The foundation treasury, funded by genesis in this mock.
     pub Treasury: AccountId = 7_777;
+    /// The treasury's quota pool: funded in the tests that spend an activation quota.
+    pub QuotaPool: AccountId = 7_778;
+    /// The 700M contribution reward pool the emission curve pays out of.
+    pub RewardPool: AccountId = 7_779;
+    /// Where the block producers' 15% slice lands until authorship is wired up.
+    pub ValidatorPool: AccountId = 7_780;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
@@ -58,6 +64,8 @@ impl pallet_meshline_ledger::Config for Test {
     type Time = Timestamp;
     type PalletId = LedgerPalletId;
     type FeeSink = FeePool;
+    type QuotaPool = QuotaPool;
+    type QuotaBudget = MockQuotaBudget;
 }
 
 impl crate::Config for Test {
@@ -66,27 +74,21 @@ impl crate::Config for Test {
     type Economy = Ledger;
     type Ledger = Ledger;
     type TreasuryAccount = Treasury;
-    type Subsidies = MockTreasury;
+    type Quota = Ledger;
+    type RewardPool = RewardPool;
+    type ValidatorPool = ValidatorPool;
     type RuntimeHoldReason = RuntimeHoldReason;
 }
 
-/// A stand-in treasury: it pays subsidies from account 7777, like the real one would from its own.
-pub struct MockTreasury;
+/// The quota pool's stand-in budget: a plain per-window ceiling, like the treasury's own.
+pub struct MockQuotaBudget;
 
-impl crate::ActivationFunder<AccountId> for MockTreasury {
-    fn fund_activation(
-        who: &AccountId,
-        amount: u128,
-    ) -> frame_support::pallet_prelude::DispatchResult {
-        use frame_support::traits::fungible::Mutate;
-        <Balances as Mutate<AccountId>>::transfer(
-            &7_777,
-            who,
-            amount,
-            frame_support::traits::tokens::Preservation::Expendable,
-        )
-        .map(|_| ())
+impl pallet_meshline_ledger::quota::QuotaBudget for MockQuotaBudget {
+    fn quota_headroom() -> u128 {
+        u128::MAX
     }
+
+    fn record_quota_redemption(_amount: u128) {}
 }
 
 /// Start of the mock chain: epoch 0 begins here.

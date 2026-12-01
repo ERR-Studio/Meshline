@@ -34,28 +34,15 @@ pub use types::{
     ShardProof,
 };
 
-/// Pays a new identity's activation subsidy out of the foundation treasury.
-///
-/// The treasury decides whether it can afford it; this pallet decides whether the identity is
-/// eligible (a posted bond and no earlier claim). Both halves are needed: without the bond the
-/// subsidy would be free money for a sybil, without the treasury check it would mint outside the
-/// release curve.
-pub trait ActivationFunder<AccountId> {
-    /// Fund `who` with `amount` nano.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the treasury cannot cover the amount.
-    fn fund_activation(
-        who: &AccountId,
-        amount: u128,
-    ) -> frame_support::pallet_prelude::DispatchResult;
-}
+// The quota's own trait lives with the ledger, which is the only thing that can grant or spend one
+// (ADR-0002 §4 rule 4). This pallet only decides eligibility; see `pallet_meshline_ledger::quota`.
 
 #[cfg(test)]
 mod mock;
 #[cfg(test)]
 mod tests_bonds;
+#[cfg(test)]
+mod tests_emission;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
@@ -75,7 +62,7 @@ pub mod pallet {
     use meshline_chain_primitives::{ContributionRules, EconomyConfig, EconomyProvider, Hash};
     use pallet_meshline_ledger::settlement::EscrowSettlement;
 
-    use crate::ActivationFunder;
+    use pallet_meshline_ledger::quota::QuotaGranter;
 
     use crate::types::{
         Bond, DatasetCommitment, ReceiptBatchRecord, RelayReceipt, ShardAnchor, ShardProof,
@@ -105,13 +92,10 @@ pub mod pallet {
         type RewardPool: Get<Self::AccountId>;
 
         /// Where the block producers' 15% of each epoch's emission goes.
-        ///
-        /// The runtime has no authorship pallet yet, so the slice lands in one account instead of
-        /// following the block author; splitting it per author belongs with validator assembly.
         type ValidatorPool: Get<Self::AccountId>;
 
-        /// Where an activation subsidy is paid from, checked against the treasury's own caps.
-        type Subsidies: ActivationFunder<Self::AccountId>;
+        /// Where the one-time activation fee quota is granted from (ADR-0002 §4 rule 4).
+        type Quota: QuotaGranter<Self::AccountId>;
 
         /// Why a bond is held.
         type RuntimeHoldReason: From<HoldReason>;
@@ -178,7 +162,7 @@ pub mod pallet {
     #[pallet::storage]
     pub type ChallengeSeed<T> = StorageValue<_, <T as frame_system::Config>::Hash, OptionQuery>;
 
-    /// Accounts permanently marked as having claimed the one-time activation subsidy.
+    /// Accounts permanently marked as having claimed the one-time activation quota.
     #[pallet::storage]
     pub type Activated<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, (), OptionQuery>;
 
@@ -268,12 +252,12 @@ pub mod pallet {
             /// Nano released.
             amount: u128,
         },
-        /// A new identity posted its activation bond and received the subsidy.
+        /// A new identity posted its activation bond and received its fee quota.
         Activated {
             /// Who activated.
             who: T::AccountId,
             /// Nano paid from the treasury.
-            subsidy: u128,
+            quota: u128,
         },
         /// A writer anchored a shard with a provider.
         ShardAnchored {
@@ -379,7 +363,7 @@ pub mod pallet {
         UnbondTooEarly,
         /// There is nothing to withdraw.
         NothingToUnbond,
-        /// The account already claimed its activation subsidy.
+        /// The account already claimed its activation quota.
         AlreadyActivated,
         /// The writer's handoff signature does not check out.
         AnchorSignatureInvalid,
@@ -417,8 +401,8 @@ pub mod pallet {
         DuplicateReceipt,
         /// The provider has no dataset commitment.
         NoDataset,
-        /// The treasury could not fund the subsidy.
-        SubsidyUnavailable,
+        /// The quota could not be granted.
+        QuotaUnavailable,
         /// The receipt is not part of that batch.
         ReceiptNotInBatch,
         /// Too many providers to sweep at epoch close.
@@ -484,7 +468,7 @@ pub mod pallet {
             Self::add_storage_bond(&who, gib)
         }
 
-        /// Post the activation bond and receive the treasury's activation subsidy.
+        /// Post the activation bond and receive the one-time fee quota.
         #[pallet::call_index(2)]
         #[pallet::weight(crate::weights::bond())]
         pub fn claim_activation(origin: OriginFor<T>) -> DispatchResult {

@@ -57,6 +57,29 @@ impl<AccountId> Escrow<AccountId> {
     }
 }
 
+/// A granted activation fee quota (ADR-0002 §4 rule 4).
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    Default,
+    codec::Encode,
+    codec::Decode,
+    codec::DecodeWithMemTracking,
+    codec::MaxEncodedLen,
+    scale_info::TypeInfo,
+)]
+pub struct Quota {
+    /// What was granted.
+    pub granted: u128,
+    /// What is left to spend.
+    pub remaining: u128,
+    /// When the remainder lapses, in seconds since the Unix epoch.
+    pub expires_at: u64,
+}
+
 /// Storage rent a writer pre-paid for one shard set.
 #[derive(
     Clone,

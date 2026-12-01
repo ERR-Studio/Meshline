@@ -56,18 +56,49 @@ Two points where the code cannot follow ADR-0002 §4 rule 2 literally:
    its carry can never clear, because the relay's income only grows when someone is paid. Below
    `relay_cap_floor` (1,000 Coin per epoch) the rule is therefore not applied; above it the bound is
    the one the ADR states, on the post-payment total: `payer_so_far + p <= share * (relay_total + p)`.
-   **Ratified** by the Captain on 2026-12-01, with an ADR-0002 amendment to follow; the constant is
-   the single place to adjust.
+   **Ratified** by the Captain on 2026-12-01 and recorded in ADR-0002 §4 rule 2 as amended by
+   `47cde9c`; the constant is the single place to adjust.
 
-Two mechanisms the merged ADRs specify that this PR does not implement, both owed to the issuance /
-node thread:
+### The activation fee quota (ADR-0002 §4 rule 4)
 
-3. **The activation grant is a fee quota, not coins** (ADR-0002 §4 rule 4). The quota is a separate
-   ledger account spendable only on the holder's own messages and storage rent, non-transferable,
-   expiring after 90 days, funded from a treasury `quota_pool` whose monthly outflow is capped at 0.5%
-   of the treasury's monthly release. What ships here is the same 0.5 Coin paid as ordinary coins on a
-   1 Coin / 90-day activation bond: the amount matches, the accounting form and the expiry do not.
-4. **The 700M reward pool has no emission schedule** (ADR-0003 §2). The pool is minted to its account
-   at genesis; the piecewise per-4-year decay, the 15% block-producer / 85% capacity-weighted operator
-   split with its median clamp and 2% per-operator ceiling, and the ≥100 Coin / ≥30 day / ≥99%
-   pass-rate eligibility are not implemented.
+A new identity locks `bond_activation` for `activation_lock_secs` (90 days, longer than the 14-day
+unbond cooldown) and receives `activation_quota` (0.5 Coin) as a **quota**, not as coins:
+
+- It is recorded against the identity in `pallet-meshline-ledger::Quotas`, never added to its balance,
+  so there is no extrinsic that can move it to anyone else.
+- It may pay only that identity's own message fee and storage rent (`spend_quota` is called from
+  `charge_message` and `charge_storage` with the payer, and no other call site exists). The Coin goes
+  from the treasury's quota pool (`QuotaPool`) straight to the fee sink or the rent escrow, so the
+  operator is paid and the identity never sees a transferable balance.
+- It lapses after `quota_validity_secs` (90 days). A lapsed quota is not consulted and its unspent
+  remainder simply ceases to exist; `expire_quota` lets anyone drop the dead row.
+- The pool's *redemptions* are capped per 30-day window at `quota_pool_bp` (0.5%) of what the treasury
+  released in that window — `QuotaBudget`, implemented by the treasury pallet — so quota spending
+  stays inside the release curve rather than beside it. Funding the pool is an ordinary approved
+  treasury spend.
+
+### The reward-pool emission curve (ADR-0003 §2)
+
+`primitives::emission` holds the curve as an integer table: tier `i` pays `floor(pool * 0.5^i / 2922)`
+per epoch, 1461 epochs per tier, and the tail drains the remainder at the last tier's rate. The
+contribution pallet pays one epoch at epoch close, on its own counter, so a quiet chain cannot skip a
+tier. Each epoch: 15% to the validator slice, then the 85% operator pot weighted by
+`min(capacity_i, 4 * median)` with a 2% per-operator ceiling, and the unallocated remainder carried for
+at most four epochs before it folds into the next tier. Eligibility is the ADR's four gates — a bond of
+at least `min_bond` (100 Coin), `min_service_days` (30) in service, a `min_pass_bp` (99%) pass rate over
+`pass_lookback_epochs` (30), and no revocation. Every number is in `EmissionConfig`.
+
+Two seams, deliberately left open and named here so nobody assumes they are closed:
+
+1. **The validator slice lands in `ValidatorPool`, not on the block author.** The runtime has no
+   `pallet_authorship`, so there is no author to name; `sc-basic-authorship` in the node builds blocks
+   without creating one. When authorship lands, the payout target changes from that account to the
+   author and nothing else in the curve moves.
+2. **"At most three operator identities per staking address" is not modelled.** The chain has no
+   staking-address mapping to count identities against, so there is nothing to check. The rule becomes
+   enforceable when such a mapping exists; until then this is a known gap rather than a constraint.
+
+### Still owed: nothing further from this thread
+
+The activation quota and the emission curve were the two mechanisms ADR-0002 §4 rule 4 and ADR-0003 §2
+specify and the chain did not implement. Both are in.

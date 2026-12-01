@@ -23,6 +23,11 @@ parameter_types! {
     pub RewardPool: AccountId = AccountIdConversion::into_account_truncating(&PalletId(*b"mshlpool"));
     /// Where slashed bonds go.
     pub TreasuryAccount: AccountId = AccountIdConversion::into_account_truncating(&PalletId(*b"mshltres"));
+    /// Where the block producers' 15% slice of each epoch's emission lands (ADR-0003 §2).
+    pub ValidatorPoolAccount: AccountId = AccountIdConversion::into_account_truncating(&PalletId(*b"mshlvald"));
+    /// The treasury's quota pool: it backs activation fee quotas (ADR-0002 §4 rule 4) and pays
+    /// operators directly when a new identity spends its quota.
+    pub QuotaPoolAccount: AccountId = AccountIdConversion::into_account_truncating(&PalletId(*b"mshlqtap"));
     /// The runtime version, exposed to `frame_system` for upgrades and for the metadata.
     pub RuntimeVersionValue: sp_version::RuntimeVersion = VERSION;
 }
@@ -79,6 +84,8 @@ impl pallet_meshline_ledger::Config for Runtime {
     type Time = Timestamp;
     type PalletId = LedgerId;
     type FeeSink = RewardPool;
+    type QuotaPool = QuotaPoolAccount;
+    type QuotaBudget = Treasury;
 }
 
 impl pallet_contribution::Config for Runtime {
@@ -87,7 +94,9 @@ impl pallet_contribution::Config for Runtime {
     type Economy = Ledger;
     type Ledger = Ledger;
     type TreasuryAccount = TreasuryAccount;
-    type Subsidies = Treasury;
+    type Quota = Ledger;
+    type RewardPool = RewardPool;
+    type ValidatorPool = ValidatorPoolAccount;
     type RuntimeHoldReason = RuntimeHoldReason;
 }
 

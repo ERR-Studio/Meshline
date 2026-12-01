@@ -25,12 +25,28 @@ pub mod weights;
 
 pub use types::{Control, ProposalState, SpendProposal};
 
-impl<T: Config> pallet_contribution::ActivationFunder<T::AccountId> for Pallet<T> {
-    fn fund_activation(
-        who: &T::AccountId,
-        amount: u128,
-    ) -> frame_support::pallet_prelude::DispatchResult {
-        Self::pay_activation_subsidy(who, amount)
+/// The quota pool's monthly budget, which only the treasury can compute (ADR-0002 §4 rule 4).
+///
+/// The pool may pay out at most `quota_pool_bp` of what the treasury released in the same 30-day
+/// window. That keeps every quota redemption inside the release curve instead of beside it, and it
+/// is a cap on redemptions rather than on funding, so the pool cannot be drained faster than the
+/// treasury earns the right to back it.
+impl<T: Config> pallet_meshline_ledger::quota::QuotaBudget for Pallet<T> {
+    fn quota_headroom() -> u128 {
+        // Roll first: without it a redemption made just after the boundary would still be judged
+        // against last window's release and last window's counter, so one actual month could spend
+        // the previous window's headroom and then the new window's as well.
+        Self::roll_window();
+        let policy = Policy::<T>::get();
+        let cap = ReleasedThisWindow::<T>::get() * u128::from(policy.quota_pool_bp) / 10_000;
+        cap.saturating_sub(QuotaRedeemedThisWindow::<T>::get())
+    }
+
+    fn record_quota_redemption(amount: u128) {
+        // No roll here on purpose: the ledger asks `quota_headroom` immediately before it records, so
+        // the window is already the current one and a second roll would only add writes to the
+        // weighed path.
+        QuotaRedeemedThisWindow::<T>::mutate(|paid| *paid = paid.saturating_add(amount));
     }
 }
 
@@ -95,6 +111,10 @@ pub mod pallet {
     /// Nano released since genesis.
     #[pallet::storage]
     pub type ReleasedTotal<T> = StorageValue<_, u128, ValueQuery>;
+
+    /// Nano the quota pool has redeemed in this 30-day window (ADR-0002 §4 rule 4).
+    #[pallet::storage]
+    pub type QuotaRedeemedThisWindow<T> = StorageValue<_, u128, ValueQuery>;
 
     /// Nano standing as bond guarantees, which do not consume circulating supply.
     #[pallet::storage]
@@ -172,13 +192,6 @@ pub mod pallet {
             /// Seats on the council.
             seats: u32,
         },
-        /// A new identity's activation was funded from the treasury.
-        ActivationFunded {
-            /// Who was funded.
-            who: T::AccountId,
-            /// Nano paid.
-            amount: u128,
-        },
     }
 
     /// Failure modes of the treasury.
@@ -210,8 +223,6 @@ pub mod pallet {
         CouncilAlreadyActive,
         /// Genesis minted a supply that does not match the policy.
         SupplyMismatch,
-        /// The treasury cannot fund an activation subsidy right now.
-        SubsidyUnavailable,
     }
 
     #[pallet::hooks]
@@ -336,31 +347,6 @@ pub mod pallet {
             <T::Currency as frame_support::traits::fungible::Inspect<T::AccountId>>::balance(
                 &Self::account(),
             )
-        }
-
-        /// Pay an activation subsidy out of the treasury, recording it against the window.
-        ///
-        /// # Errors
-        ///
-        /// Fails when the treasury cannot cover the amount.
-        pub fn pay_activation_subsidy(who: &T::AccountId, amount: u128) -> DispatchResult {
-            Self::roll_window();
-            // A subsidy is a treasury outflow like any other: it must fit the month's allowance.
-            Self::ensure_within_allowance(amount)?;
-            ensure!(Self::balance() >= amount, Error::<T>::SubsidyUnavailable);
-            <T::Currency as Mutate<T::AccountId>>::transfer(
-                &Self::account(),
-                who,
-                amount,
-                frame_support::traits::tokens::Preservation::Expendable,
-            )
-            .map_err(|_| Error::<T>::SubsidyUnavailable)?;
-            Self::record_outflow(amount);
-            Self::deposit_event(Event::ActivationFunded {
-                who: who.clone(),
-                amount,
-            });
-            Ok(())
         }
     }
 }

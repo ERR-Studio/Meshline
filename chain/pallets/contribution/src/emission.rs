@@ -20,8 +20,8 @@ use frame_support::{
 use meshline_chain_primitives::{epoch_emission, EmissionConfig};
 
 use crate::{
-    types::Bond, Bonds, Emission, Emitted, EmissionCarry, InServiceAt, LastProof, Pallet, Providers,
-    Revoked,
+    types::Bond, Bonds, Emission, EmissionCarry, Emitted, InServiceAt, LastProof, Pallet,
+    Providers, Revoked,
 };
 
 /// One operator's verified capacity and what it earned this epoch.
@@ -69,12 +69,22 @@ impl<T: crate::Config> Pallet<T> {
     }
 
     /// Median of the eligible capacities, which is what stops one whale from eating the pot.
-    fn median(mut capacities: alloc::vec::Vec<u128>) -> u128 {
+    pub(crate) fn median(mut capacities: alloc::vec::Vec<u128>) -> u128 {
         if capacities.is_empty() {
             return 0;
         }
         capacities.sort_unstable();
         capacities[capacities.len() / 2]
+    }
+
+    /// Weights for one epoch: each capacity clamped at `median_multiple * median`.
+    pub(crate) fn clamped_weights(
+        capacities: &[u128],
+        cfg: &EmissionConfig,
+    ) -> alloc::vec::Vec<u128> {
+        let median = Self::median(capacities.to_vec());
+        let clamp = median.saturating_mul(u128::from(cfg.median_multiple));
+        capacities.iter().map(|cap| (*cap).min(clamp)).collect()
     }
 
     /// Pay out one epoch of emission. Returns the weight it cost.
@@ -101,18 +111,18 @@ impl<T: crate::Config> Pallet<T> {
         }
         let pot = cfg.operator_pot(available);
         let shares = Self::eligible_shares(epoch, &cfg);
-        let median = Self::median(shares.iter().map(|s| s.capacity).collect());
-        let clamped: alloc::vec::Vec<u128> = shares
-            .iter()
-            .map(|s| s.capacity.min(median.saturating_mul(u128::from(cfg.median_multiple))))
-            .collect();
+        let capacities: alloc::vec::Vec<u128> = shares.iter().map(|s| s.capacity).collect();
+        let clamped = Self::clamped_weights(&capacities, &cfg);
         let weight_total: u128 = clamped.iter().copied().sum();
         let ceiling = cfg.operator_ceiling(pot);
         let mut paid = 0u128;
-        if weight_total > 0 {
+        if let Some(weight_total) = weight_total.into() {
             for (share, weight) in shares.iter().zip(clamped.iter()) {
-                let due = pot.saturating_mul(*weight) / weight_total;
-                let due = due.min(ceiling);
+                let due = pot
+                    .checked_mul(*weight)
+                    .map(|scaled| scaled / weight_total)
+                    .unwrap_or(0)
+                    .min(ceiling);
                 if due == 0 {
                     continue;
                 }

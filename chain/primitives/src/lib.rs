@@ -21,12 +21,12 @@ pub mod pdp;
 pub mod receipt;
 pub mod treasury;
 
-pub use emission::{curve_total, epoch_emission};
 pub use config::EmissionConfig;
 pub use config::{
     AbsencePenalty, ContributionRules, EconomyConfig, EconomyProvider, PurposeTag, TreasuryConfig,
     BYTES_PER_GIB, BYTES_PER_KIB, BYTES_PER_MIB, NANO_PER_COIN, SECONDS_PER_DAY,
 };
+pub use emission::{curve_total, epoch_emission};
 pub use hash::{hash_parts, leaf_hash, node_hash, Hash};
 pub use merkle::{chunk_root, compute_root, merkle_root, sibling_path, verify_path};
 pub use pdp::{challenge_seed, samples, verify_sample, Sample};

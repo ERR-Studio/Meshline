@@ -20,6 +20,7 @@
 
 pub use pallet::*;
 pub mod ops;
+pub mod quota;
 pub mod settlement;
 pub mod types;
 pub mod weights;
@@ -32,6 +33,8 @@ mod economics;
 mod mock;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_quota;
 
 #[frame_support::pallet]
 pub mod pallet {
@@ -64,6 +67,12 @@ pub mod pallet {
 
         /// Where non-refundable message fees go: the contribution reward pool of ADR-0003.
         type FeeSink: Get<Self::AccountId>;
+
+        /// The treasury's quota pool (ADR-0002 §4 rule 4): the account that backs activation quotas.
+        type QuotaPool: Get<Self::AccountId>;
+
+        /// What the pool may redeem this window. Only the treasury knows its own release schedule.
+        type QuotaBudget: crate::quota::QuotaBudget;
     }
 
     #[pallet::pallet]
@@ -90,6 +99,15 @@ pub mod pallet {
     /// Number of tombstones, so a trace has a monotonic sequence number.
     #[pallet::storage]
     pub type TombstoneCount<T> = StorageValue<_, u64, ValueQuery>;
+
+    /// Activation fee quotas, one per activated identity (ADR-0002 §4 rule 4).
+    #[pallet::storage]
+    pub type Quotas<T: Config> =
+        StorageMap<_, Blake2_128Concat, T::AccountId, crate::types::Quota, OptionQuery>;
+
+    /// Nano the quota pool has paid out in total, for auditability.
+    #[pallet::storage]
+    pub type QuotaRedeemed<T> = StorageValue<_, u128, ValueQuery>;
 
     /// Relay income per `(epoch, provider)`, used by the single-source share cap.
     #[pallet::storage]
@@ -160,6 +178,31 @@ pub mod pallet {
             /// The epoch of the deletion.
             epoch: u32,
         },
+        /// A new identity was granted a fee quota.
+        QuotaGranted {
+            /// Who holds it.
+            who: T::AccountId,
+            /// Nano granted.
+            amount: u128,
+            /// When the remainder lapses.
+            expires_at: u64,
+        },
+        /// A quota paid part of a fee or a rent.
+        QuotaSpent {
+            /// Whose quota paid.
+            who: T::AccountId,
+            /// Nano the pool covered.
+            amount: u128,
+            /// Nano left in the quota.
+            remaining: u128,
+        },
+        /// A lapsed quota was dropped; the unspent remainder never became money.
+        QuotaExpired {
+            /// Whose quota lapsed.
+            who: T::AccountId,
+            /// Nano that lapsed unspent.
+            unspent: u128,
+        },
         /// An unclaimed escrow returned to its payer.
         EscrowRefunded {
             /// Who got the money back.
@@ -198,6 +241,14 @@ pub mod pallet {
         RentalExists,
         /// An escrow already exists for that envelope.
         EnvelopeExists,
+        /// This identity already holds a quota; it is granted once.
+        QuotaExists,
+        /// A quota of zero would be pointless.
+        ZeroQuota,
+        /// No quota is recorded for that account.
+        UnknownQuota,
+        /// The quota has not lapsed yet.
+        QuotaStillValid,
     }
 
     #[pallet::hooks]
@@ -288,6 +339,16 @@ pub mod pallet {
         pub fn refund_escrow(origin: OriginFor<T>, envelope: EnvelopeId) -> DispatchResult {
             ensure_signed(origin)?;
             Self::settle_refund(&envelope)
+        }
+
+        /// Drop a lapsed activation quota, so storage does not keep dead rows.
+        ///
+        /// Permissionless and moneyless: the unspent remainder was never a balance and simply lapses.
+        #[pallet::call_index(4)]
+        #[pallet::weight(crate::weights::expire_quota())]
+        pub fn expire_quota(origin: OriginFor<T>, who: T::AccountId) -> DispatchResult {
+            ensure_signed(origin)?;
+            Self::drop_lapsed_quota(&who)
         }
     }
 

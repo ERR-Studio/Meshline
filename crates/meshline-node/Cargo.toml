@@ -6,6 +6,16 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# 配置文件格式由 ADR-0013 定为 TOML + serde；两者都是纯解析库，不含密码学。
+serde.workspace = true
+toml.workspace = true
+# 传输身份（ed25519）与多地址类型来自 libp2p；节点只把它们交给 meshline-internet。
+libp2p.workspace = true
+# 生成密钥种子与消息编号时取操作系统随机源。
+getrandom = "0.3"
+async-trait.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 meshline-core = { path = "../meshline-core" }
 meshline-crypto = { path = "../meshline-crypto" }
 meshline-discovery = { path = "../meshline-discovery" }
@@ -15,6 +25,9 @@ meshline-local-link = { path = "../meshline-local-link" }
 meshline-message = { path = "../meshline-message" }
 meshline-storage = { path = "../meshline-storage" }
 meshline-transport = { path = "../meshline-transport" }
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

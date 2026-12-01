@@ -22,6 +22,8 @@ parameter_types! {
     pub FeePool: AccountId = 9_999;
     /// Where the ledger parks escrowed funds.
     pub const LedgerPalletId: PalletId = PalletId(*b"mshlldgr");
+    /// The treasury's quota pool, held by the mock treasury in real use.
+    pub QuotaPool: AccountId = 7_778;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
@@ -48,11 +50,30 @@ impl pallet_balances::Config for Test {
     type DustRemoval = ();
 }
 
+/// A stand-in for the treasury's monthly budget. Generous by default so quota tests are about the
+/// quota; a test that is about the ceiling sets `HEADROOM` first.
+pub struct MockQuotaBudget;
+
+thread_local! {
+    /// Per-test budget ceiling, in nano.
+    pub static HEADROOM: core::cell::Cell<u128> = const { core::cell::Cell::new(u128::MAX) };
+}
+
+impl crate::quota::QuotaBudget for MockQuotaBudget {
+    fn quota_headroom() -> u128 {
+        HEADROOM.with(core::cell::Cell::get)
+    }
+
+    fn record_quota_redemption(_amount: u128) {}
+}
+
 impl crate::Config for Test {
     type Currency = Balances;
     type Time = Timestamp;
     type PalletId = LedgerPalletId;
     type FeeSink = FeePool;
+    type QuotaPool = QuotaPool;
+    type QuotaBudget = MockQuotaBudget;
 }
 
 /// Start time of the mock chain: epoch 0 begins here.

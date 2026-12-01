@@ -1,13 +1,34 @@
 //! # meshline-node
 //!
-//! 角色配置与服务装配。对应规格「统一二进制与角色配置」与「8. 组件关系」：所有节点运行同一份
-//! 编译产物，角色只决定启用哪些职责，不决定编译出哪一个二进制。
+//! 所有角色运行的唯一二进制：角色配置、身份落盘与服务装配。对应规格「统一二进制与角色配置」
+//! 与「8. 组件关系」——角色只决定启用哪些职责，不决定编译出哪一个二进制（`C-ROLE-1`、`C-ROLE-2`）。
 //!
-//! 配置文件的格式与配置项写法尚未确定（规格 §9 第 12 项），因此本 crate 只固定内存中的角色
-//! 形状与装配顺序，不解析任何文件格式。
+//! - [`config`]：TOML 配置（ADR-0013）。角色只来自这里，没有 `--role` 开关，未知键报错。
+//! - [`keystore`]：主密钥与设备子密钥落盘，权限 0600，缺失时报错而不是悄悄换一个身份。
+//! - [`contacts`]：线下交换来的联系人，死在本地（`C-ID-1`）。
+//! - [`storage`]：内容存放面，把消息服务的附件密文交给真正的存储服务。
+//! - [`ledger`]：账本接缝的内存实现，等自建链客户端替换（见该文件顶部的替换点说明）。
+//! - [`node`]：装配顺序与生命周期；[`ops`] 是节点对外做的事；[`serve`] 是服务循环。
+//!
+//! 装配顺序固定为：身份、联系人、存储服务、账本接缝、消息服务、传输通道、发现。任何一步不可用
+//! 就启动失败——节点不在「少了一半服务但看起来正常」的状态下运行。
 
+pub mod config;
+pub mod contacts;
+pub mod error;
+pub mod hex;
+pub mod keystore;
+pub mod ledger;
 pub mod node;
+pub mod ops;
 pub mod roles;
+pub mod storage;
+pub mod transport;
+pub mod wire;
 
+mod serve;
+
+pub use config::NodeConfig;
+pub use error::NodeError;
 pub use node::Node;
 pub use roles::{Capability, Role, RoleConfig};

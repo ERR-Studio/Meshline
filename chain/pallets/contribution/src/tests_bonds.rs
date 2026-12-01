@@ -29,21 +29,43 @@ fn a_bond_bigger_than_the_balance_is_refused() {
 }
 
 #[test]
-fn activation_needs_the_bond_and_pays_the_subsidy_once() {
+fn activation_needs_the_bond_and_grants_the_quota_once() {
     new_test_ext(&[1]).execute_with(|| {
         let economy = EconomyConfig::ratified();
-        let treasury_before = crate::mock::Balances::free_balance(7_777);
+        let balance_before = crate::mock::Balances::free_balance(1);
         assert_ok!(crate::Pallet::<Test>::activate(&1));
         assert_eq!(Pallet::<Test>::held(&1), economy.bond_activation);
+        // The bond is a hold, so free balance drops by exactly that and nothing else moves: the
+        // quota is not money the identity can hold.
         assert_eq!(
-            treasury_before - crate::mock::Balances::free_balance(7_777),
-            economy.activation_subsidy
+            balance_before - crate::mock::Balances::free_balance(1),
+            economy.bond_activation
         );
+        let quota = crate::mock::Ledger::quota_of(&1);
+        assert_eq!(quota.granted, economy.activation_quota);
+        assert_eq!(quota.remaining, economy.activation_quota);
         assert!(Bonds::<Test>::get(1).activated);
         assert_noop!(
             crate::Pallet::<Test>::activate(&1),
             Error::<Test>::AlreadyActivated
         );
+    });
+}
+
+#[test]
+fn the_activation_bond_is_locked_for_the_longer_activation_window() {
+    new_test_ext(&[1]).execute_with(|| {
+        let economy = EconomyConfig::ratified();
+        assert_ok!(crate::Pallet::<Test>::activate(&1));
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        // 14 days would be the ordinary unbond cooldown; an activated identity waits 90.
+        advance(economy.unbond_cooldown_secs);
+        assert_noop!(
+            crate::Pallet::<Test>::withdraw(&1),
+            Error::<Test>::UnbondTooEarly
+        );
+        advance(economy.activation_lock_secs - economy.unbond_cooldown_secs);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
     });
 }
 
@@ -109,9 +131,10 @@ fn withdrawing_a_storage_bond_retires_the_audit_entry() {
 #[test]
 fn withdrawing_does_not_reset_activation_eligibility() {
     new_test_ext(&[1]).execute_with(|| {
+        let economy = EconomyConfig::ratified();
         assert_ok!(crate::Pallet::<Test>::activate(&1));
         assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
-        advance(EconomyConfig::ratified().unbond_cooldown_secs);
+        advance(economy.activation_lock_secs);
         assert_ok!(crate::Pallet::<Test>::withdraw(&1));
         assert_noop!(
             crate::Pallet::<Test>::activate(&1),
@@ -148,5 +171,24 @@ fn the_bond_value_matches_the_parts() {
             economy.relay_bond(1) + economy.storage_bond(2) + economy.bond_activation
         );
         assert!(Pallet::<Test>::bond_value(&bond) < 1_000 * NANO_PER_COIN);
+    });
+}
+
+#[test]
+fn activating_after_scheduling_an_unbond_extends_the_lock() {
+    new_test_ext(&[1]).execute_with(|| {
+        let economy = EconomyConfig::ratified();
+        // The bypass this guards: bond, schedule, wait out the short cooldown, activate, withdraw
+        // immediately — and keep a 90-day quota with no capital behind it.
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        assert_ok!(crate::Pallet::<Test>::activate(&1));
+        advance(economy.unbond_cooldown_secs);
+        assert_noop!(
+            crate::Pallet::<Test>::withdraw(&1),
+            Error::<Test>::UnbondTooEarly
+        );
+        advance(economy.activation_lock_secs - economy.unbond_cooldown_secs);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
     });
 }

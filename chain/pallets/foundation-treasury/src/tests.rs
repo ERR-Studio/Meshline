@@ -6,7 +6,7 @@ use meshline_chain_primitives::{PurposeTag, NANO_PER_COIN};
 use crate::{
     mock::*,
     types::{Control, ProposalState},
-    Approvals, CouncilActive, Error, Pallet, Policy, Proposals, ReleasedThisWindow, Signers,
+    Approvals, CouncilActive, Error, Pallet, Proposals, ReleasedThisWindow, Signers,
 };
 
 const COIN: u128 = NANO_PER_COIN;
@@ -196,12 +196,20 @@ fn the_window_resets_every_thirty_days() {
 }
 
 #[test]
-fn an_activation_subsidy_counts_against_the_window() {
+fn the_quota_pool_budget_is_a_share_of_the_window_release() {
     new_test_ext().execute_with(|| {
-        let subsidy = Policy::<Test>::get().premine_bp as u128; // any small amount
-        assert_ok!(Pallet::<Test>::pay_activation_subsidy(&10, subsidy));
-        assert_eq!(crate::mock::Balances::free_balance(10), subsidy);
-        assert_eq!(ReleasedThisWindow::<Test>::get(), subsidy);
+        use pallet_meshline_ledger::quota::QuotaBudget;
+        // Nothing released yet this window, so the pool may redeem nothing.
+        assert_eq!(Pallet::<Test>::quota_headroom(), 0);
+        let id = propose(10, 5_000_000 * COIN, PurposeTag::RelaySubsidy);
+        assert_ok!(Pallet::<Test>::approve(&2, id));
+        assert_ok!(Pallet::<Test>::approve(&3, id));
+        advance(7 * 86_400);
+        assert_ok!(Pallet::<Test>::execute(id));
+        // 0.5% of the 5M bootstrap release.
+        assert_eq!(Pallet::<Test>::quota_headroom(), 25_000 * COIN);
+        Pallet::<Test>::record_quota_redemption(10_000 * COIN);
+        assert_eq!(Pallet::<Test>::quota_headroom(), 15_000 * COIN);
     });
 }
 
@@ -223,13 +231,14 @@ fn the_public_lock_starts_when_the_threshold_is_reached() {
 }
 
 #[test]
-fn an_activation_subsidy_cannot_exceed_the_monthly_allowance() {
+fn a_new_window_resets_the_quota_redemption_counter() {
     new_test_ext().execute_with(|| {
-        let subsidy = meshline_chain_primitives::TreasuryConfig::ratified().premine();
-        assert_noop!(
-            Pallet::<Test>::pay_activation_subsidy(&10, subsidy),
-            Error::<Test>::ExceedsReleaseCap
-        );
+        use pallet_meshline_ledger::quota::QuotaBudget;
+        Pallet::<Test>::record_quota_redemption(1_000);
+        assert_eq!(crate::QuotaRedeemedThisWindow::<Test>::get(), 1_000);
+        advance(MONTH_SECS);
+        Pallet::<Test>::roll_window();
+        assert_eq!(crate::QuotaRedeemedThisWindow::<Test>::get(), 0);
     });
 }
 
@@ -254,5 +263,24 @@ fn a_new_month_rolls_the_allowance_before_judging_a_proposal() {
             PurposeTag::Audit,
             [0u8; 32]
         ));
+    });
+}
+
+#[test]
+fn the_budget_judges_the_window_it_is_actually_in() {
+    new_test_ext().execute_with(|| {
+        use pallet_meshline_ledger::quota::QuotaBudget;
+        let id = propose(10, 5_000_000 * COIN, PurposeTag::RelaySubsidy);
+        assert_ok!(Pallet::<Test>::approve(&2, id));
+        assert_ok!(Pallet::<Test>::approve(&3, id));
+        advance(7 * 86_400);
+        assert_ok!(Pallet::<Test>::execute(id));
+        assert_eq!(Pallet::<Test>::quota_headroom(), 25_000 * COIN);
+        // Cross the boundary without anyone calling `roll_window` first: the budget rolls itself, so
+        // last window's release cannot be spent again on top of the new window's.
+        advance(MONTH_SECS);
+        assert_eq!(Pallet::<Test>::quota_headroom(), 0);
+        Pallet::<Test>::record_quota_redemption(1_000);
+        assert_eq!(crate::QuotaRedeemedThisWindow::<Test>::get(), 1_000);
     });
 }

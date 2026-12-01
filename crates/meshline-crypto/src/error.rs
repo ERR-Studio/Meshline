@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `meshline-crypto` 的失败原因。
 //!
 //! 解码路径共用 [`CryptoError::Malformed`]；解密与签名校验失败各自只有一种错误，

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 测试共用的装配：身份、设备、联系人邀请与会话两端。
 
 #![allow(dead_code)]

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 集成测试共用的测试双。
 //!
 //! 这里的密封器**不是加密**：它逐字节异或，只为验证接线与顺序。真实加密由 `meshline-crypto`

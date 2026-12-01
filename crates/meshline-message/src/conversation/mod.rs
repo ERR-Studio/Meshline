@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 三种会话共用的一个模型，以及整个 crate 唯一的权限矩阵。
 //!
 //! 成员（私聊与群组）与订阅者（Channel）分开记录：订阅者不在成员之列，因此不会通过

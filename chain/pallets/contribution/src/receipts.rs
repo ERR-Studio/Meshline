@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Relay settlement: recipient-signed receipts, aggregated under a Merkle root (ADR-0007 §3).
 //!
 //! A receipt is valid only if the recipient the payer committed to signed it, the relay key inside

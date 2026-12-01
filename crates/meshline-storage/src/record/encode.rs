@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 把一条账本记录写成盘上字节。
 
 use meshline_core::{BlobId, NodeId};

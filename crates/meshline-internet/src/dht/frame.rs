@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 代理查询的答复帧：`status(1) | len(u32 BE) | value`。
 //!
 //! 单独成模块是为了让「失败不是缺失」这条不变量能被直接测试：帧的编解码不依赖任何流。

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 线上形状的契约测试：字段名与枚举取值必须与 `ui/src/api/types.ts` 一致。
 
 use super::*;

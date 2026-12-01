@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Issuance, treasury release and treasury control (ADR-0003).
 //!
 //! The generator is one premine at genesis (`C-ISS-1`, `C-ISS-2`): a fixed supply split into a

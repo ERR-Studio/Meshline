@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Records the treasury pallet keeps.
 
 use meshline_chain_primitives::{Hash, PurposeTag};

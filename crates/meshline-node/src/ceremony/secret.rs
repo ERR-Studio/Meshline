@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 七把创世私钥的落盘：一份 TOML、权限 0600、只在仪式现场写一次。
 //!
 //! 四条硬规则：

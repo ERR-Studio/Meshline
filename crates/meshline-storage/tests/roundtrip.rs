@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 往返：0 B、1 B、刚好一个分片、多分片、大对象，以及整条服务路径。
 
 mod common;

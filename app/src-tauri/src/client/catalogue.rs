@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 替身实现的只读样本：四个会话，覆盖三种会话类型、三种消息状态与一个空会话。
 //!
 //! 这些数据不是网络数据，也不是谁收发的消息：它们是 `StandInClientApi` 用来把界面结构摆出来的

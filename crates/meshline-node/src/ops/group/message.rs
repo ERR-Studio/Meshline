@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群消息：按权限矩阵发布，逐设备封好送出去；以及把本端的发送链起点交给成员。
 
 use std::collections::BTreeMap;

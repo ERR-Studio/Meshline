@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! FRAME configuration for every pallet the runtime carries.
 //!
 //! The two `parameter_types!` blocks below are the only place the chain picks an *address*: the

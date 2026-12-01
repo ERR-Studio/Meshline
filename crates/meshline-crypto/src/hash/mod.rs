@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BLAKE3 哈希：本 crate 唯一的摘要算法（ADR-0006）。
 //!
 //! 本模块只用 `core` + `alloc`，Substrate runtime 可以把同一套类型与域分隔约定直接编进去。

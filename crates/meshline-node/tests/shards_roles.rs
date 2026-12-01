@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 角色与落点：谁承接分片，谁只能把自己的分片送出去。
 
 mod support;

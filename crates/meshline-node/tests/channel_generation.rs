@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 频道纪元活过重启：订阅者记得自己停在第几代，即使钥匙不落盘。
 
 mod support;

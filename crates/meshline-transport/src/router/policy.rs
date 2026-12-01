@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 选路顺序：显式注入，不含内置默认（`C-LINK-4` 把链路切换策略留给 ADR）。
 
 use crate::channel::ChannelKind;

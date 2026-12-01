@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 分片到存储节点的搬运接缝。
 //!
 //! 这是真实传输接管的地方：远端实现把分片交给 [`meshline_transport::Channel`] 另一头的节点，

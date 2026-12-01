@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Records the ledger pallet keeps on chain.
 //!
 //! Every type here is deliberately graph-free: an escrow knows who paid, a custody rental knows

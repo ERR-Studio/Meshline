@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The economic policy of the chain, as data.
 //!
 //! `C-INC-7` / `B8` forbid burying a rate, threshold or cycle in logic, so every number below is a

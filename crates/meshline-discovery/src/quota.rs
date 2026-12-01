@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 写入配额（ADR-0012 第 2 节）。
 //!
 //! 两类配额：每个 peer 每 24 小时最多写 200 条记录；`mailbox` 单独计 16 条/小时。配额按签发者

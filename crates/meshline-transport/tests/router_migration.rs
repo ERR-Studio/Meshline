@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 多通道路由的行为测试：选路、同时保活多条、链路死亡时迁移在途帧。
 //!
 //! 对应规格「传输层」`C-LINK-1`/`C-LINK-2`/`C-LINK-3`：上层只认 `Channel`，链路可替换，

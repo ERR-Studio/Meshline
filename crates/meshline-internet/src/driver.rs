@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! swarm 驱动循环：把 libp2p 的事件翻译成通道状态，并执行拨号与直连探测。
 //!
 //! 循环里只做翻译：状态写入 [`Shared`]，入站帧交给通道的队列。策略（先直连、后中继、每

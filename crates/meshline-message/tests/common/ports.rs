@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 记录型接缝：把内存账本与内容存放包一层，好让测试在事后读回它们看到了什么。
 
 use std::sync::Arc;

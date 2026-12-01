@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 设备授权状态与失败发送：吊销、过期、以及「发不出去也不该白烧一把会话钥匙」。
 
 mod common;

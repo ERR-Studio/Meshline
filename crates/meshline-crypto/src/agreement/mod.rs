@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 混合密钥协商：X25519 + ML-KEM-768（ADR-0006）。
 //!
 //! 两段共享秘密一起进 BLAKE3，任一段被攻破都不足以得到会话密钥：后量子那一半对付「先存

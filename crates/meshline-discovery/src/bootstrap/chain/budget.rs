@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 对称差预算与运营者集合的计算（ADR-0012 第 3 节）。
 //!
 //! 预算的基准是 `anchor`，不是上一版：把基准钉在 anchor 上，小步改动才会累积。

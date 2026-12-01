@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话正文的明文内层：消息编号与正文。
 
 use meshline_core::{IdentityId, MessageId};

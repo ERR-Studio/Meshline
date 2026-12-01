@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话类型：规格只支持三种，不得新增（C-CONV-1）。
 
 use std::fmt;

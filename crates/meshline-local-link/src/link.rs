@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 本地链路种类与通道（规格「传输层」）。
 //!
 //! 三条链路都实现同一个 [`Channel`]，并报告各自真实的特性档（见 [`crate::profile`]）。真实 OS

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 附件只以引用进入消息；存储接缝只收到密封后的字节。
 
 mod common;

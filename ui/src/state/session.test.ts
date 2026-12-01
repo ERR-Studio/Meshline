@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // 会话状态的并发、失败路径与推送。这里的 TestClient 只是测试替身，用于控制响应时机；
 // 产品里唯一的实现仍然在 Rust 侧（NodeClientApi，背后是一个真的 meshline-node）。
 

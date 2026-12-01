@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel 的发送侧与订阅侧（规格「会话类型」：仅所有者发布，订阅者只收）。
 //!
 //! 两种句柄是两个类型，能力不同：

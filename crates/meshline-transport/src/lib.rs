@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-transport
 //!
 //! 可插拔通道抽象。对应规格「传输层」：上层的消息逻辑与存储逻辑只依赖统一的通道接口，

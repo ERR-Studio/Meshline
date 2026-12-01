@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Runtime APIs the node and light clients call into.
 //!
 //! `impl_runtime_apis!` generates a const, a module and several items of its own, so the

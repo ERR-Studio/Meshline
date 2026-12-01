@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-incentive
 //!
 //! 贡献事件与链客户端接缝。对应规格「5. 激励层」与「初始 coin 发行」。

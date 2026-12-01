@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 本地链路段：蓝牙、Wi-Fi Direct、LoRa（ADR-0013 §2）。
 //!
 //! 三段都只有解析与校验：真实 OS 绑定还没实现，所以在配置里启用它们会让节点在启动时明确失败

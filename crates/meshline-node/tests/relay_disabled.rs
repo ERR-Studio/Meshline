@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 中继与配置角色：`C-NET-1` 的「先直连」在程序层面成立，且中继能力由角色开关双向切换。
 
 mod support;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 原子发布：同目录临时名 → fsync → rename → fsync 目录。
 //!
 //! 一次崩溃之后，读者要么看到旧的完整文件，要么什么都看不到；半截的临时文件既不会被当成分片，

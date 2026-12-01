@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 对端材料的登记：联系人、会话、群钥链与频道密钥。
 //!
 //! 这些都是装配时一次性喂进来的东西（`meshline-node` 负责收发它们），消息服务只记下来，

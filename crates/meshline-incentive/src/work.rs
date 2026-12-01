@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The work a node reports, in the shape the chain verifies.
 //!
 //! ADR-0002 §1 gives every unit of work one identifier that the contributor signs, and ADR-0007

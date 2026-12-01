@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Command line surface: the shared node flags plus the subcommands this node supports.
 
 use clap::Parser;

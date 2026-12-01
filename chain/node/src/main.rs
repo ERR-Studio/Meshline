@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Meshline incentive chain node.
 //!
 //! Aura authors blocks, GRANDPA finalizes them, and `sc-service` serves the JSON-RPC endpoint.

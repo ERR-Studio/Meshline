@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 查询隐私（ADR-0012 第 4 节）。
 //!
 //! ADR 的结论很硬：`channel` 与 `inbox` 的键不是伪名。`channel_id` 是稳定标识，公开频道还会被

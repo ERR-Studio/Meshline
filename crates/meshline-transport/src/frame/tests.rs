@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 帧编解码的属性测试：任意字节无损往返，说明编解码只看长度。
 
 use super::*;

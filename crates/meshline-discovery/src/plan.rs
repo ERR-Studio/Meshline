@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 发现的阶段顺序（规格「节点发现」实现约束）。
 //!
 //! 规格要求双轨：bootstrap 列表拿初始 peer，DHT 负责后续发现与路由表维护，两者互为备份，

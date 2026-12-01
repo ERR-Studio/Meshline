@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 传输层撒野：丢包、重复、乱序之后状态机仍然收敛，而且不产生重复的账本记录。
 
 mod common;

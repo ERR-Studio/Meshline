@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 拨号与本地地址：驱动循环的输入口，以及供测试/运维观察的计数。
 
 use libp2p::{Multiaddr, PeerId};

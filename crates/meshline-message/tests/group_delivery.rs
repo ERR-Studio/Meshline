@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群消息的已投递指「到达全部成员设备」：只到一个成员时仍是已上链待投递。
 
 mod common;

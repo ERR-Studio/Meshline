@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 通道装配的自检：帧上限与默认链路集合。
 
 use super::{FRAME_HEADROOM, max_frame};

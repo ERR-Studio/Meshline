@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 失败注入：容错矩阵、位翻转、截断与门槛不足都必须失败关闭。
 
 mod common;

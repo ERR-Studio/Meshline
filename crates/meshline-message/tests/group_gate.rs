@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 收件端的成员门：名单不在就拒收。
 
 mod common;

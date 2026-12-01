@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 隐私顺序：账本与传输只看到封好的字节，看不到正文、身份或精确时间。
 
 mod common;

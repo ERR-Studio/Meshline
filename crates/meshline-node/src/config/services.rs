@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `[bootstrap]` 与 `[relay]` 两段（ADR-0013 §2、ADR-0012、`C-INC-1`）。
 //!
 //! 中继与存储是两个独立开关：`C-INC-1` 要求纯转发节点与纯存储节点都能单独存在，所以两段

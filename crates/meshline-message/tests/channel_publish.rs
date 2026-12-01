@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel 可反复发布：一个频道对象发布任意多条，订阅者全部能读。
 
 mod common;

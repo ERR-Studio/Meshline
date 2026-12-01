@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 生命周期：按配置启动、打印角色、服务、关停；同一个密钥文件重启后身份不变。
 
 mod support;

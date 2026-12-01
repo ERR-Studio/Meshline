@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 修复落点的选择。
 //!
 //! 单独成文件是因为这里有两条容易被忽略的规则：落点优先放回清单记的那个节点（`apply_repair`

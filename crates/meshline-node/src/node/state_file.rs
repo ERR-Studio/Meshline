@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 整份状态文件的原子读写：临时名 → fsync → rename → fsync 目录。
 //!
 //! 群状态与频道记录都是「一份小文件说清一件事」。两份都用这条发布路径，所以掉电只留旧文件或新

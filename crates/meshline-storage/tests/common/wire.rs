@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 两条真实端点的进程内链路：把 `Channel` 与节点的服务循环按真样接起来。
 //!
 //! 这里唯一的替身是**密码学**：`Auth` 用逐字节混合代替 Ed25519 签名（本 crate 不做密码学，

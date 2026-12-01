@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 频道的落盘记录：本端知道哪些频道、它是谁的所有者、频道叫什么。
 //!
 //! 这里**不存频道密钥**。`meshline-crypto` 的 `Channel`/`ChannelKey` 没有序列化入口，而把一把活

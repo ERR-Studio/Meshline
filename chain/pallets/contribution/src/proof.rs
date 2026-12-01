@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Storage proof of data possession: anchoring, committing, challenging, and the penalty ladder.
 //!
 //! The challenge seed comes from the epoch's block hash (ADR-0007 §2), so any full node can

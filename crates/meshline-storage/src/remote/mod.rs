@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 远端分片仓库：一片一片地经 [`meshline_transport::Channel`] 搬到别的节点。
 //!
 //! 这一层把「分片在别人那里」做成一件可验证的事，而不是一句配置声明：

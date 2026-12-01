@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! [`ClientApi`] 的唯一实现：每个方法只做一次转发，判断都在 [`super::read`]、[`super::write`] 与
 //! [`super::manage`]。
 //!

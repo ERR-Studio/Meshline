@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 存储面的两个小参数：分布种子与单对端配额。
 //!
 //! 种子由节点标识派生，所以同一台节点每次算出同一张分布计划；配额按 `[storage] capacity_gib`

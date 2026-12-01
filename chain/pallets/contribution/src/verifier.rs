@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Signature checks for receipts and shard handoffs.
 //!
 //! Ed25519 is fixed by ADR-0006. The pallet verifies a *one-time* public key carried inside the

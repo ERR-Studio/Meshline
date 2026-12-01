@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `ShardStore` 的远端实现：把「放一片」「取一片」翻成请求/回执往返。
 //!
 //! 回执的含义在这里被逐个钉死：`Stored` 是收下（并附一句「是否已落盘」的声明），`Bytes` 要过

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 替身实现：内存里的只读样本，**只在测试里编译进来**（`#[cfg(test)]`）。
 //!
 //! 它曾经是产品里唯一的后端。现在不是了：`lib.rs` 只装配 `NodeClientApi`，这个类型在发布产物里

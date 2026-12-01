@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 import type { Conversation } from '../api/types';
 import { CONVERSATION_KIND_LABEL, formatClock } from '../domain/labels';

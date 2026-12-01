@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The foundation release curve as pure arithmetic (ADR-0003 §3).
 //!
 //! Two linear phases and a hard monthly cap, no floating point and no clock: `month` is an input,

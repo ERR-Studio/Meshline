@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 事件驱动的等待原语。
 //!
 //! 三个等待都挂在 [`crate::state::Shared`] 的版本号上：状态一变就醒，等满预算就放弃。没有轮询

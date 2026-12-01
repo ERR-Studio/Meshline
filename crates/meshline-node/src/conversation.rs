@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 三种会话共用一个可解析的标识：`direct:<hex>` / `group:<hex>` / `channel:<hex>`。
 //!
 //! 会话标识出现在三处：历史日志的文件名、节点 API 的参数、界面上的 `conversationId`。三处用同一个

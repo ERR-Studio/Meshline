@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 被取代清单的保留窗口（ADR-0005）。
 
 use crate::{manifest::ObjectManifest, migration::SUPERSEDE_GRACE_MS};

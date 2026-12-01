@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-discovery
 //!
 //! 节点发现：签名 bootstrap 版本链 + Kademlia DHT，两条路径互为备份（规格「节点发现」、

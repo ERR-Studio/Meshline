@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Hand-tuned weights, conservative and pending benchmarking.
 //!
 //! Each is expressed in the storage touches its extrinsic can make, so the bound is obviously

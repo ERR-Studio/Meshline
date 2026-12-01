@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Measures the chain runtime's extrinsic weights.
 //!
 //! Thin wrapper over `frame-benchmarking-cli`'s `benchmark pallet`: it exists so the measurement

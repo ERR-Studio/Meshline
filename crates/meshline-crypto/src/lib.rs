@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-crypto
 //!
 //! 身份密钥、设备子密钥、联系人交换、会话密钥与元数据封装。对应规格「好友与身份确认」

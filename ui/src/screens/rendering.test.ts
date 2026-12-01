@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment jsdom
 //
 // 渲染期的守卫：Channel 视图挂载出来的 DOM 里没有输入控件。这条比「源文件里没有导入 Composer」

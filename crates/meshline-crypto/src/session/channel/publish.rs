@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 所有者侧的可复用发布权柄：每次发布现铸一张一次性凭证。
 //!
 //! [`Channel`] 本身可以被反复使用：把频道与所有者身份借给 [`ChannelPublisher`]，就能按需

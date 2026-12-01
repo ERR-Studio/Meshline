@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The node's service: client, import queue, network, RPC, Aura authoring and GRANDPA.
 //!
 //! This is a solochain assembly of the pinned `sc-service` train. Aura produces blocks, GRANDPA

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Builds the runtime's wasm blob.
 //!
 //! `SKIP_WASM_BUILD=1` skips it, which is how the pallet test suites keep their build time down.

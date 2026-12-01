@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! DHT 接线：真实的 Kademlia 线协议跑在进程内的真实 swarm 上。
 //!
 //! 这一层只验证「字节进得去、出得来」以及一跳代理查询的路径：记录语义（签名、键归属、

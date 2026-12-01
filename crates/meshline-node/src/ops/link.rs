@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 通道上的收发：帧的发送与把一段消息报文交给消息服务。
 
 use std::sync::Arc;

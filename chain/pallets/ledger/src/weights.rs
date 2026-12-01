@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Extrinsic weights for the ledger pallet.
 //!
 //! **Three of the five are measured.** `send_message`, `record_storage_write` and `expire_quota`

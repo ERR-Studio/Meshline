@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 创世仪式（ADR-0012 第 5 节）：生成七把创世密钥、签发创世版本、写两份文件。
 //!
 //! 入口是 `meshline genesis`，但实现留在库里：二进制只把参数与输出接上，仪式本身可以被测试直接

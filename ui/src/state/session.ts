@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话状态。整个 UI 只有一个 ClientApi 实例，在 `main.ts` 里装配，这里只持有引用。
 
 import { reactive } from 'vue';

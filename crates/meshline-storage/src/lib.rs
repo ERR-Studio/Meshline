@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-storage
 //!
 //! 存储微服务：本地加密 → 密文分片 → 纠删编码 → 分布到多个节点 → 按门槛重建。对应规格

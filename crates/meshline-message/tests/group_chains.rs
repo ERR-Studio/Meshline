@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群钥链的索引与前进规则：同一个发送设备在两个群里各有一条链，旧分发记录不许回滚。
 
 mod common;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `meshline-incentive` 的失败原因。
 
 /// 贡献上报与上链可能产生的错误。

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话、群钥链与 Channel 的行为测试。
 //!
 //! 证明的安全性质：

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 权限矩阵、发布凭证与「订阅者没有发送路径」的类型事实。
 
 mod common;

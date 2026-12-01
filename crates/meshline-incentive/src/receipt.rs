@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The offline receipt queue and its 72-hour deadline.
 //!
 //! ADR-0002 §5 allows a node that cannot reach the chain to accumulate receipts and submit them

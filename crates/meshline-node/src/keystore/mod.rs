@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 身份落盘：主密钥种子与设备子密钥种子（`B5`、`C-DEV-1`、ADR-0013 §3）。
 //!
 //! 三条硬规则：

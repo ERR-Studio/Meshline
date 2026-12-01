@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话材料的交换与收件人侧的解封。
 //!
 //! 握手是两侧对称的：任一端都可以先把预共享包推过去，也可以向对方要一份。`SessionReady` 让

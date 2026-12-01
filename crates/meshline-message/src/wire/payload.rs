@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 解开信封后看到的载荷。
 
 use meshline_core::{BlobId, IdentityId, MessageId};

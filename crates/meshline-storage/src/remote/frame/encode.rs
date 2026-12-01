@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 帧的编码：一帧进，一帧出，长度前缀必须与正文相符。
 
 use super::{

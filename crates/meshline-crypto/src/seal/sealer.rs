@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 发送侧封装：内层签名、内容钥匙、定长填充。
 
 use alloc::vec::Vec;

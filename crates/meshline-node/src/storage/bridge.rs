@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 同步接缝到 async 搬运之间的一根线。
 //!
 //! `meshline-message` 的内容存放接缝是同步的（`BlobPort::put` / `get`），而真实的分片搬运要等

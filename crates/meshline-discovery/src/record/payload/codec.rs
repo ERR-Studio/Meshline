@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 负载的确定性编解码。
 
 use super::Payload;

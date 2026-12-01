@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 帧的只读访问：谁在场、签名覆盖什么。
 
 use crate::shard::ShardDigest;

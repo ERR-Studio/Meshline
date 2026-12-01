@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Property tests for the Merkle-PDP building blocks (`B3`: crypto paths get property tests).
 //!
 //! The unit tests pin the shapes; these push random leaf sets, indices and tampering at the same

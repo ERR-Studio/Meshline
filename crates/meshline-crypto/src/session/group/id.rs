@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 分组标识。
 
 use crate::{hash, identity::IdentityPublic};

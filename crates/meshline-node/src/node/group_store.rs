@@ -173,12 +173,11 @@ fn write(root: &Path, id: GroupId, bytes: &[u8]) -> Result<(), NodeError> {
         })
         .and_then(|()| std::fs::rename(&temp, &path));
     match published {
-        Ok(()) => std::fs::File::open(root)
-            .and_then(|dir| dir.sync_all())
-            .map_err(|source| NodeError::Io {
-                what: "syncing the groups directory",
-                source,
-            }),
+        // 与历史、状态文件同一条路径：Unix 上是真的 fsync 目录，非 Unix 上是空操作（见 `fs_sync`）。
+        Ok(()) => crate::fs_sync::sync_dir(root).map_err(|source| NodeError::Io {
+            what: "syncing the groups directory",
+            source,
+        }),
         Err(source) => {
             let _ = std::fs::remove_file(&temp);
             Err(NodeError::Io {

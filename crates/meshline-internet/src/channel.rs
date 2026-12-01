@@ -24,6 +24,7 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::behaviour::build;
 use crate::config::{InternetConfig, RelayMode};
+use crate::dht::{self, DhtHandle, DhtSwitch};
 use crate::driver::{Driver, protocol as frame_protocol};
 use crate::error::InternetError;
 use crate::identity::node_id_of_keypair;
@@ -43,6 +44,7 @@ struct Started {
     shared: Arc<Shared>,
     control: Mutex<Control>,
     inbound: Mutex<mpsc::UnboundedReceiver<Inbound>>,
+    dht: DhtHandle,
 }
 
 impl InternetChannel {
@@ -90,7 +92,12 @@ impl InternetChannel {
         let incoming = control
             .accept(frame_protocol())
             .map_err(InternetError::behaviour)?;
+        let lookups = control
+            .accept(dht::lookup_protocol())
+            .map_err(InternetError::behaviour)?;
         let (inbound_tx, inbound_rx) = mpsc::unbounded_channel();
+        let (dht_commands, dht_commands_rx) = mpsc::unbounded_channel();
+        let dht = DhtHandle::new(dht_commands.clone(), Arc::clone(&shared), control.clone());
         let probe_interval = config
             .policy
             .direct_probe_interval
@@ -103,6 +110,10 @@ impl InternetChannel {
                 commands: command_rx,
                 inbound: inbound_tx,
                 probe_interval,
+                dht: DhtSwitch::new(),
+                dht_commands: dht_commands_rx,
+                dht_sender: dht_commands,
+                lookups,
             }
             .run(),
         );
@@ -115,6 +126,7 @@ impl InternetChannel {
                 shared,
                 control: Mutex::new(control),
                 inbound: Mutex::new(inbound_rx),
+                dht,
             }),
             plan: DialPlan::for_peer(relay),
             max_frame: config.max_frame,

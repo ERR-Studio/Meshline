@@ -10,12 +10,13 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::io::AsyncReadExt;
 use libp2p::swarm::SwarmEvent;
-use libp2p::{PeerId, StreamProtocol, Swarm, dcutr, identify, relay};
+use libp2p::{Multiaddr, PeerId, StreamProtocol, Swarm, dcutr, identify, relay};
 use libp2p_stream::IncomingStreams;
 use meshline_transport::{Inbound, frame};
 use tokio::sync::mpsc;
 
 use crate::behaviour::{Behaviour, BehaviourEvent, FRAME_PROTOCOL};
+use crate::dht::{DhtCommand, DhtSwitch};
 use crate::identity::node_id_of;
 use crate::plan::Path;
 use crate::state::{Command, Shared, is_relayed};
@@ -28,6 +29,14 @@ pub(crate) struct Driver {
     pub(crate) commands: mpsc::UnboundedReceiver<Command>,
     pub(crate) inbound: mpsc::UnboundedSender<Inbound>,
     pub(crate) probe_interval: Duration,
+    /// DHT 查询的等待者表。
+    pub(crate) dht: DhtSwitch,
+    /// 本端下发的 DHT 命令。
+    pub(crate) dht_commands: mpsc::UnboundedReceiver<DhtCommand>,
+    /// 交给入站代理查询处理任务的发送端。
+    pub(crate) dht_sender: mpsc::UnboundedSender<DhtCommand>,
+    /// 一跳代理查询的入站流。
+    pub(crate) lookups: IncomingStreams,
 }
 
 impl Driver {
@@ -39,9 +48,11 @@ impl Driver {
             tokio::select! {
                 event = self.swarm.select_next_some() => self.on_swarm_event(event),
                 Some(command) = self.commands.recv() => self.on_command(command),
+                Some(command) = self.dht_commands.recv() => self.dht_command(command),
                 Some((peer, stream)) = self.incoming.next() => {
                     self.on_inbound_stream(peer, stream);
                 }
+                Some((_peer, stream)) = self.lookups.next() => self.on_lookup(stream),
                 _ = probe.tick() => self.probe_direct(),
             }
         }
@@ -50,7 +61,10 @@ impl Driver {
     fn on_command(&mut self, command: Command) {
         match command {
             Command::Dial(addr) => {
-                if let Err(_error) = self.swarm.dial(addr) {
+                // 用 `PortUse::New` 拨号：让内核挑一个空闲的本地端口，而不是复用监听端口。
+                // 复用监听端口时，上一次拨号的 socket 还躺在 TIME_WAIT 里，下一次拨号会直接拿到
+                // EADDRINUSE——那会让「一条 bootstrap 条目挂掉」连累后面所有拨号。
+                if let Err(_error) = self.swarm.dial(dial_opts(addr)) {
                     // 拨号失败不需要单独上报：策略会继续看后续事件，超时由等待预算兜底。
                 }
             }
@@ -66,6 +80,8 @@ impl Driver {
             } => {
                 let remote = endpoint.get_remote_address();
                 self.shared.mark_connected(peer_id);
+                let known = self.shared.addresses_of(peer_id);
+                self.note_peer_addresses(peer_id, known);
                 self.shared.learn_addrs(peer_id, vec![remote.clone()]);
                 if is_relayed(remote) {
                     self.shared.set_path(peer_id, Path::Relay);
@@ -83,7 +99,7 @@ impl Driver {
                 peer_id,
                 info,
                 ..
-            })) => self.shared.learn_addrs(peer_id, info.listen_addrs),
+            })) => self.note_peer_addresses(peer_id, info.listen_addrs),
             SwarmEvent::Behaviour(BehaviourEvent::Dcutr(dcutr::Event {
                 remote_peer_id,
                 result,
@@ -101,6 +117,7 @@ impl Driver {
             SwarmEvent::Behaviour(BehaviourEvent::RelayClient(
                 relay::client::Event::ReservationReqAccepted { .. },
             )) => {}
+            SwarmEvent::Behaviour(BehaviourEvent::Kad(event)) => self.dht_event(event),
             _ => {}
         }
     }
@@ -140,6 +157,30 @@ impl Driver {
                 self.shared.dial(addr);
             }
         }
+    }
+}
+
+/// 把一个多地址变成一次显式拨号：本地端口由内核挑，地址里带 `/p2p/` 时钉住对端身份。
+fn dial_opts(address: Multiaddr) -> libp2p::swarm::dial_opts::DialOpts {
+    use libp2p::multiaddr::Protocol;
+    use libp2p::swarm::dial_opts::DialOpts;
+
+    // 取最后一个 `/p2p/`：电路地址里它前面还有一个中继的 `/p2p/`，目的地才是最后那个。
+    let mut peer = None;
+    for protocol in address.iter() {
+        if let Protocol::P2p(found) = protocol {
+            peer = Some(found);
+        }
+    }
+    match peer {
+        Some(peer) => DialOpts::peer_id(peer)
+            .addresses(vec![address])
+            .allocate_new_port()
+            .build(),
+        None => DialOpts::unknown_peer_id()
+            .address(address)
+            .allocate_new_port()
+            .build(),
     }
 }
 

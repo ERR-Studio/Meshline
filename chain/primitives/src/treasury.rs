@@ -49,15 +49,16 @@ pub const fn cumulative_release(cfg: &TreasuryConfig, month: u32) -> u128 {
     bootstrap_total + stabilization_total * months_in as u128 / cfg.stabilization_months as u128
 }
 
-/// How much of `month`'s scheduled step the cap still lets through, given the balance that
-/// remains in the treasury.
+/// How much of `month`'s scheduled step the cap lets through.
 ///
-/// The cap is 2% of the *current* balance per 30-day window, so a shrinking treasury decelerates
-/// the outflow instead of hitting a cliff at month 24 (ADR-0003 §3).
+/// The cap is 2% of the *genesis* balance per 30-day window (ADR-0003 §3), which is 6M Coin for the
+/// 300M premine. Using the current balance instead would make the cap fall below the scheduled step
+/// as the treasury shrinks, so the plan could never finish; with the genesis base the cap only stops
+/// a catch-up from becoming one large outflow.
 #[must_use]
-pub const fn monthly_allowance(cfg: &TreasuryConfig, month: u32, balance: u128) -> u128 {
+pub const fn monthly_allowance(cfg: &TreasuryConfig, month: u32) -> u128 {
     let step = cumulative_release(cfg, month).saturating_sub(cumulative_release(cfg, month - 1));
-    let cap = balance * cfg.monthly_cap_bp as u128 / 10_000;
+    let cap = cfg.premine() * cfg.monthly_cap_bp as u128 / 10_000;
     if step < cap {
         step
     } else {
@@ -118,22 +119,19 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_is_loose_early_and_binding_later() {
+    fn the_cap_is_twice_the_bootstrap_step() {
         let cfg = TreasuryConfig::ratified();
-        let fresh = cfg.premine();
-        // 2% of 300M is 6M, above the 5M monthly step: no constraint in the first months.
-        assert_eq!(monthly_allowance(&cfg, 1, fresh), 5_000_000 * COIN);
-        // A treasury down to 100M caps the month at 2M instead of the 5M step.
-        assert_eq!(
-            monthly_allowance(&cfg, 1, 100_000_000 * COIN),
-            2_000_000 * COIN
-        );
+        assert_eq!(cfg.premine() * 200 / 10_000, 6_000_000 * COIN);
+        // Both steps sit below the 6M window, so the schedule releases in full and the cap only
+        // bounds a catch-up month.
+        assert_eq!(monthly_allowance(&cfg, 1), 5_000_000 * COIN);
+        assert_eq!(monthly_allowance(&cfg, 25), 2_500_000 * COIN);
     }
 
     #[test]
     fn nothing_is_released_after_the_schedule_ends() {
         let cfg = TreasuryConfig::ratified();
-        assert_eq!(monthly_allowance(&cfg, 97, cfg.premine()), 0);
+        assert_eq!(monthly_allowance(&cfg, 97), 0);
         assert_eq!(remaining_schedule(&cfg, 96), 0);
         assert_eq!(remaining_schedule(&cfg, 48), 120_000_000 * COIN);
     }
@@ -141,21 +139,15 @@ mod tests {
     #[test]
     fn the_rate_never_exceeds_the_monthly_cap() {
         let cfg = TreasuryConfig::ratified();
-        let mut balance = cfg.premine();
+        let window_cap = cfg.premine() * 200 / 10_000;
         let mut released = 0u128;
         for month in 1..=96u32 {
-            let allowance = monthly_allowance(&cfg, month, balance);
-            assert!(
-                allowance <= balance * 200 / 10_000,
-                "month {month} broke the 2% cap"
-            );
-            balance -= allowance;
+            let allowance = monthly_allowance(&cfg, month);
+            assert!(allowance <= window_cap, "month {month} broke the 2% window");
             released += allowance;
         }
-        // A treasury drawn down at the cap shrinks geometrically: 96 months of 2% does not empty
-        // it, so the cap alone can never turn the premine into a fire sale.
-        assert_eq!(released, 251_275_034_281_187_007);
-        assert!(released < cfg.premine());
-        assert_eq!(balance, cfg.premine() - released);
+        // 5M for 24 months plus 2.5M for 72 releases the whole 300M premine by month 96, which is the
+        // plan ADR-0003 §3 states; the cap is a guard against a single big outflow, not a second curve.
+        assert_eq!(released, cfg.premine());
     }
 }

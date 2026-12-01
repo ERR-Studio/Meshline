@@ -2,7 +2,7 @@
 
 use frame_support::{ensure, pallet_prelude::DispatchResult};
 use meshline_chain_primitives::{
-    monthly_allowance, purpose_allowed, PurposeTag, TreasuryConfig, SECONDS_PER_DAY,
+    cumulative_release, purpose_allowed, PurposeTag, TreasuryConfig, SECONDS_PER_DAY,
 };
 
 use crate::{Error, GenesisAt, Pallet, Policy, ReleasedThisWindow, ReleasedTotal, WindowStart};
@@ -31,15 +31,21 @@ impl<T: crate::Config> Pallet<T> {
 
     /// What the treasury may still pay out right now.
     ///
-    /// The smaller of the month's scheduled step and the 2% cap on the current balance, minus what
-    /// this window already paid. A spend larger than this simply cannot execute.
+    /// The smaller of what the plan still owes up to this month and what one 30-day window may pay.
+    ///
+    /// The window cap is 2% of the **genesis** balance (ADR-0003 §3), not of the current one: with a
+    /// shrunk balance the cap would fall below the scheduled step and the plan could never finish. What
+    /// a month does not release is carried forward rather than forfeited, so a governance pause does
+    /// not silently shorten the curve; the window cap is what keeps a catch-up from becoming one large
+    /// outflow.
     #[must_use]
     pub fn allowance_now() -> u128 {
         let policy = Policy::<T>::get();
-        let balance = Self::balance();
-        let month = Self::month_now();
-        let scheduled = monthly_allowance(&policy, month, balance);
-        scheduled.saturating_sub(ReleasedThisWindow::<T>::get())
+        let window = (policy.premine() * u128::from(policy.monthly_cap_bp) / 10_000)
+            .saturating_sub(ReleasedThisWindow::<T>::get());
+        let owed = cumulative_release(&policy, Self::month_now())
+            .saturating_sub(ReleasedTotal::<T>::get());
+        owed.min(window)
     }
 
     /// Refuse a spend the schedule or the cap does not cover.

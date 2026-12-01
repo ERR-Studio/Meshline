@@ -5,7 +5,7 @@
 //! Issuance happens exactly once, at genesis, from a single enum variant (`C-ISS-1`, `C-INC-8`):
 //! the fixed supply is split into the foundation treasury and the contribution reward pool. Nothing
 //! after that mints. Treasury money leaves only through an approved `SpendProposal` inside the
-//! month's schedule and the 2% balance cap of ADR-0003 §3.
+//! month's schedule and the 2%-of-genesis window cap of ADR-0003 §3.
 //!
 //! The curve itself is a pure function in [`meshline_chain_primitives::treasury`]; this pallet only
 //! counts months, approvals and windows around it.

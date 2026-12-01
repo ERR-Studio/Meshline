@@ -14,11 +14,20 @@ use super::{Draft, History, Record, log};
 impl History {
     /// 追加一条消息，返回它的游标。
     ///
+    /// 按消息编号幂等：同一个编号已经记过就返回它原来的游标，不再写第二条。收件端本来就是幂等的
+    /// （传输层会重发），所以重试路径可以放心再记一次而不把同一句话记成两条。
+    ///
     /// # Errors
     ///
     /// 日志读不出来、写不进去或淘汰重写失败时返回错误。
     pub fn append(&self, conversation: ConversationRef, draft: Draft) -> Result<u64, NodeError> {
         self.with_log(conversation, |history, key, log| {
+            if let Some(seq) = log.records.iter().find_map(|record| match record {
+                Record::Message { seq, id, .. } if *id == draft.id => Some(*seq),
+                Record::Message { .. } | Record::Hide { .. } | Record::State { .. } => None,
+            }) {
+                return Ok(seq);
+            }
             let seq = log.next_seq;
             let record = Record::Message {
                 seq,
@@ -99,3 +108,6 @@ impl History {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -89,6 +89,13 @@ impl Node {
         mut service: tokio::sync::MutexGuard<'_, meshline_message::MessageService>,
     ) -> Result<(), NodeError> {
         let outcome = service.receive(self.inbox.as_ref(), now_ms()).await?;
+        // 重复报文只带回编号，正文还留在收件箱里。之前那次没能落盘的话（磁盘当时写不进去），
+        // 这一次把正文取回来补记——否则那条消息会在「已经回过确认」之后凭空消失。
+        let unpersisted = match &outcome {
+            meshline_message::Received::Duplicate { id, .. } => service.received(id).cloned(),
+            meshline_message::Received::Message { .. }
+            | meshline_message::Received::Delivery { .. } => None,
+        };
         // 锁只负责「从队列里取下一条」。回确认要拨号，可能等上整个直连超时；把锁带到那里，
         // 所有本地使用消息服务的地方都要陪着等。
         drop(service);
@@ -104,13 +111,30 @@ impl Node {
                 }
                 // 收件端拿到了一条新消息：推给订阅者（外壳据此显示，不轮询）。没有订阅者时这条
                 // send 失败并被丢掉，消息流程与没有这条接缝时完全一样。
-                self.record_inbound(message);
+                // 落盘之后才回确认。写不进去就不确认：发送方会重发，重发走重复分支再补记一次。
+                if let Err(error) = self.record_inbound(message) {
+                    self.log(
+                        crate::config::LogLevel::Error,
+                        &format!(
+                            "kept a message unacknowledged because the log refused it: {error}"
+                        ),
+                    );
+                    return Ok(());
+                }
                 self.announce(NodeEvent::Received(message.clone()));
                 acknowledgement.as_ref()
             }
             meshline_message::Received::Duplicate {
                 acknowledgement, ..
-            } => acknowledgement.as_ref(),
+            } => {
+                // 上一次没落盘：这次补记，记上了才继续回确认的路径。
+                if let Some(message) = &unpersisted {
+                    if self.record_inbound(message).is_ok() {
+                        self.announce(NodeEvent::Received(message.clone()));
+                    }
+                }
+                acknowledgement.as_ref()
+            }
             // 收到别端对一条本端消息的确认：状态推进了，推给订阅者。
             meshline_message::Received::Delivery { id, state } => {
                 self.record_advance(*id, *state);

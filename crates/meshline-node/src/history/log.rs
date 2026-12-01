@@ -87,6 +87,9 @@ pub(super) fn append(path: &Path, record: &Record) -> Result<(), NodeError> {
     let mut frame = Vec::with_capacity(HEADER + payload.len());
     frame.extend_from_slice(&len.to_be_bytes());
     frame.extend_from_slice(&payload);
+    // 新建出来的文件多一步：目录项本身也要 fsync，否则掉电之后文件存在但目录里没有它。
+    // 已经存在的文件不需要——它的目录项早就在盘上了。
+    let fresh = !path.exists();
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -94,7 +97,16 @@ pub(super) fn append(path: &Path, record: &Record) -> Result<(), NodeError> {
         .map_err(|source| io_error("opening a history log for append", source))?;
     file.write_all(&frame)
         .and_then(|()| file.sync_data())
-        .map_err(|source| io_error("appending to a history log", source))
+        .map_err(|source| io_error("appending to a history log", source))?;
+    if fresh {
+        let dir = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        // 目录 fsync 失败不该让一次已经落盘的追加失败：文件在，目录项大概率也在。
+        let _ = sync_dir(dir);
+    }
+    Ok(())
 }
 
 /// 用给定的记录整体重写一份日志（原子发布）。

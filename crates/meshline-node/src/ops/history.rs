@@ -130,7 +130,14 @@ impl Node {
     }
 
     /// 把一条收到的消息记进历史。到达本端就是「已投递」，不代表已读。
-    pub(crate) fn record_inbound(&self, message: &ReceivedMessage) {
+    ///
+    /// 失败要往上抛：没落盘的消息不能回确认，否则发送方以为本端收下了，而本端重启之后它就不存在了。
+    /// 重发会走收件端的重复分支，那时再记一次（按编号幂等）。
+    ///
+    /// # Errors
+    ///
+    /// 历史写不进去时返回错误。
+    pub(crate) fn record_inbound(&self, message: &ReceivedMessage) -> Result<(), NodeError> {
         let conversation = conversation_of(message);
         let draft = Draft {
             id: message.id(),
@@ -140,12 +147,14 @@ impl Node {
             state: MessageState::Delivered,
             body: message.body().to_vec(),
         };
-        if let Err(error) = self.history.append(conversation, draft) {
+        let recorded = self.history.append(conversation, draft);
+        if let Err(error) = &recorded {
             self.log(
-                crate::config::LogLevel::Warn,
+                crate::config::LogLevel::Error,
                 &format!("could not record an inbound message: {error}"),
             );
         }
+        recorded.map(|_seq| ())
     }
 
     /// 记一次状态推进。只有本端发出、而且落在历史里的消息才有这一步。

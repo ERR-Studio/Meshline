@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! ClientApi 的失败形状：类别、被拒绝的操作与给人看的说明。
 //!
 //! UI 只按类别给固定文案，不解析后端字符串。类别是封闭的，而且区分了三件不同的事：

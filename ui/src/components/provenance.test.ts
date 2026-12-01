@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment jsdom
 //
 // 来源横幅的三条性质：真节点时**没有**横幅；替身时横幅说出替身的名字；节点没起来时横幅给出原因。

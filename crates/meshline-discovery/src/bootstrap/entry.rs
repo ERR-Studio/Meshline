@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一条 bootstrap 条目与它的规范化编码。
 //!
 //! 条目身份是 `peer_id`：地址可以换，运营者可以换地址，但"列表里有没有这个节点"只由 peer_id

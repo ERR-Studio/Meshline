@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 本端对象账本：按对象标识索引清单与软删除记录。
 //!
 //! 表是缓存，盘上的记录才是事实：挂上 [`FileManifests`] 之后，写入先落盘再记账，查不到就去盘上

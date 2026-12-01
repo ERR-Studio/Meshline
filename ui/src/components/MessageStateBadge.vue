@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 import type { MessageState } from '../api/types';
 import { MESSAGE_STATE_HINT, MESSAGE_STATE_LABEL } from '../domain/labels';

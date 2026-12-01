@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 已经受理并解开的一条消息。正文只在端侧存在，附件只是引用。
 
 use meshline_core::{BlobId, DeviceId, IdentityId, MessageId};

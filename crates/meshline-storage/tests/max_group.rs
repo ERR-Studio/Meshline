@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一组的最大分片数（ADR-0005 的 `k+m` 上限）。
 //!
 //! `reed-solomon-simd` 工作在 GF(2^16) 上，一组最多 65536 片：`k=64512, m=1024` 正好填满

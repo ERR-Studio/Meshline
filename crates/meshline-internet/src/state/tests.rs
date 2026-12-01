@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 共享状态的单元测试：地址分类、路径计数、打洞失败连击。
 
 use super::*;

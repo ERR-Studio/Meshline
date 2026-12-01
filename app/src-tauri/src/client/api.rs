@@ -1,8 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! ClientApi：外壳与 UI 之间的唯一接缝。
 //!
-//! 数据形状在 [`crate::client::types`]，失败形状在 [`crate::client::errors`]。这里只有 trait：
-//! 真实实现在 [`crate::client::node`]（`NodeClientApi`，由一个真的 `meshline_node::Node` 支撑），
-//! 测试用的替身在 [`crate::client::standin`]。选哪一个由 `lib.rs` 一处决定，命令层与 UI 都不动。
+//! 数据形状在 [`crate::client::types`]，失败形状在 [`crate::client::errors`]。这里只有 trait：真实实现在
+//! [`crate::client::node`]（背后是一个真的 `meshline_node::Node`），替身在 [`crate::client::standin`]。
 
 pub use crate::client::errors::{ClientApiError, ClientApiErrorKind};
 pub use crate::client::types::ExchangeMode;

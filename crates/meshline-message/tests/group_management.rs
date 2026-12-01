@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群管理授权矩阵：增删成员与改群名只认群主密钥，被移除的成员发不了消息。
 
 mod common;

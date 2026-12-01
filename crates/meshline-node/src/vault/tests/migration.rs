@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 明文迁移：保留每一条记录、可重复跑、失败时原文件仍在、孤儿密文不换钥匙。
 
 use crate::vault::{Plan, Vault, VaultError, format, migrate};

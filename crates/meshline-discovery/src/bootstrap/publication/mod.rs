@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一份 bootstrap 版本（ADR-0012 第 3 节）。
 //!
 //! ```text

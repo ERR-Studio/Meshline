@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* 样式入口：按职责分文件，顺序即层叠顺序。无远程字体、无 CDN 资源。 */
 
 @import './tokens.css';

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 键派生用的 BLAKE3 摘要（ADR-0006、ADR-0012）。
 //!
 //! 构造与 `meshline_crypto::hash::digest` 完全一致：BLAKE3 的 derive-key 模式，上下文串作为域

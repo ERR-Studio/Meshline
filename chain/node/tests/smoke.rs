@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The scripted smoke path: submit one escrow charge to a running dev node and read it back.
 //!
 //! `scripts/smoke.sh` starts the node and runs this test against it, so the whole path — start,

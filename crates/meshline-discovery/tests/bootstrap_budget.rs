@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! bootstrap 版本的对称差预算与 anchor 前移（ADR-0012 第 3 节）。
 //!
 //! 这一组只针对「换掉多少」。基准是 `anchor` 而不是上一版：小步会累积，六次「每次只换三分之一」

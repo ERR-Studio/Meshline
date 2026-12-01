@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 展示文案。中文面向用户，标识符保持英文。
 
 import type { ConversationKind, MessageState, Role } from '../api/types';

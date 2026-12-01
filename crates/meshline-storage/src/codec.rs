@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 纠删编码接缝（规格 §4：先对密文分片，再做 Reed-Solomon 纠删编码）。
 //!
 //! 编码器只吃 [`Ciphertext`]、只吐密文分片，对分片将来落在哪里一无所知——分布是

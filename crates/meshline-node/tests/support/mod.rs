@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 端到端测试的装配：两个真实节点、各自独立的配置与密钥文件、一个进程内集群存储面。
 //!
 //! 这里没有任何假网络：两个节点各起一条真的 libp2p swarm，在 127.0.0.1 上用真的 TCP 与 Noise

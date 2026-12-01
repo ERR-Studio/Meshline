@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 频道活过重启：记录在盘上、历史读得到、钥匙不在本端要明说。
 //!
 //! 频道密钥不落盘（见 `node::channel_store`），所以重启之后本端记得「有这个频道、它属于谁」，但不持有

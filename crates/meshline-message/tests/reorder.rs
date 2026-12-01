@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 乱序：会话计数器拒绝跳号，状态机只等重传，不会因为顺序错乱而误判已投递。
 
 mod common;

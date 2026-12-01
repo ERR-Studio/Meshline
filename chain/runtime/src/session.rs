@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The node's session keys.
 //!
 //! There is no session pallet on this chain: Aura's and GRANDPA's authority sets are the genesis

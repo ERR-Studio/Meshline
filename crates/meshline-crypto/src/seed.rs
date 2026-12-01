@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 密钥种子、随机源与派生。
 //!
 //! 种子只在构造身份或设备密钥的那一刻存在；离开作用域时由 [`zeroize`] 清零。

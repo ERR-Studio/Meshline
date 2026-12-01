@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 口令回退：Argon2id 派生设备密钥，终端提示不回显。
 //!
 //! 参数集随 `vault.toml` 落盘，所以日后调高成本不会让老密文打不开。默认取 OWASP 的 Argon2id

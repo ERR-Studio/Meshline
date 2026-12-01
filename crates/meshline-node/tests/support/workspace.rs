@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 临时目录：每个测试一对独立的配置与密钥文件。
 
 use std::path::{Path, PathBuf};

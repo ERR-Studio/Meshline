@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 import { navigate, session } from '../state/session';
 import ConversationList from './ConversationList.vue';

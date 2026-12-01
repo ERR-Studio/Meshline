@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 软删除：本端隐藏 + 链上墓碑；不撤回、不擦除、不通知对端。
 
 mod common;

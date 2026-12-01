@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 接收链：缓存每个发送者的链状态，按序号逐条推进。
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};

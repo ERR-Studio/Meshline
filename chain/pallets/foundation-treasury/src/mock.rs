@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Mock runtime for the treasury: system, timestamp, balances, treasury.
 
 use frame_support::{derive_impl, parameter_types, traits::ConstU32, PalletId};

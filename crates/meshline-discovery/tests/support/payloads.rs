@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 九种记录类型各一条样例负载，用于逐个往返。
 
 use meshline_discovery::Payload;

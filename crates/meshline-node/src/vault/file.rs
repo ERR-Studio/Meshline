@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 封盘文件的原子发布与读取。
 //!
 //! 发布路径与群状态、频道记录原来那条完全一致：临时名 → fsync → rename → fsync 目录。区别只有
@@ -39,7 +40,10 @@ pub(super) fn publish(key: &StateKey, path: &Path, plaintext: &[u8]) -> Result<(
     publish_raw(path, &sealed)
 }
 
-/// 封盘并新建一份状态文件：目标已存在就失败。`create_new` 由内核保证「谁先到谁赢」。
+/// 封盘并新建一份状态文件：目标已存在就失败，且新文件的内容要么全在、要么不在。
+///
+/// 走临时文件 + `hard_link`：链接是原子的，目标已存在时内核直接拒绝，所以两个并发的初始化不会各写
+/// 一份身份；内容先进临时文件并 fsync，所以半份状态文件不会顶着正式名字留在盘上。
 pub(super) fn publish_new(key: &StateKey, path: &Path, plaintext: &[u8]) -> Result<(), VaultError> {
     let purpose = super::purpose_of(path)?;
     let sealed = key.seal_file(&purpose, plaintext)?;
@@ -48,20 +52,22 @@ pub(super) fn publish_new(key: &StateKey, path: &Path, plaintext: &[u8]) -> Resu
         what: "creating a state directory",
         source,
     })?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    set_private(&mut options);
-    let mut handle = options.open(path).map_err(|source| VaultError::Io {
-        what: "creating a new sealed state file",
-        source,
-    })?;
-    handle
-        .write_all(&sealed)
-        .and_then(|()| handle.sync_all())
-        .map_err(|source| VaultError::Io {
+    let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+    let temp = dir.join(format!(".{}.{serial}.vault.new", std::process::id()));
+    if let Err(source) = write_private(&temp, &sealed) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(VaultError::Io {
             what: "writing a new sealed state file",
             source,
-        })?;
+        });
+    }
+    let installed = std::fs::hard_link(&temp, path);
+    // 链接装好之后临时名就没用了；删不掉只留下一个 0600 的密文临时文件，不影响状态。
+    let _ = std::fs::remove_file(&temp);
+    installed.map_err(|source| VaultError::Io {
+        what: "installing a new sealed state file",
+        source,
+    })?;
     sync_dir(&dir)
 }
 

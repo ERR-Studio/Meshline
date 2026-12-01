@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel 原语：所有者持有频道密钥，只有所有者能发布。
 //!
 //! Channel 与群组共用同一套加密要求，差别只在发布权限（规格 C-CONV-3）：这里没有「订阅者

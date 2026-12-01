@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 消息历史落盘：每个会话一份只追加的日志，读的时候用游标分页。
 //!
 //! 落盘位置在 `node.data_dir` 的 `history/` 下（没有 `data_dir` 时与密钥文件同目录），一个会话一个

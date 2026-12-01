@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OS 密钥库：Linux Secret Service、macOS Keychain、Windows Credential Manager。
 //!
 //! 设备密钥从不落文件。有密钥库的平台把它放进去；没有的平台上 [`super::metadata`] 退回口令。

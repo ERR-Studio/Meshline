@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点之间的一帧：用途头加在服务交上来的字节外面。
 //!
 //! 通道外衣（请求与回执两个方向）在 [`ports`]。

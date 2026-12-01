@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-message
 //!
 //! 消息微服务：三种会话、三态状态机、软删除与附件引用。对应规格「3. 消息层」「会话类型」
@@ -18,7 +19,7 @@
 //! 正文与信封字段一起进桶，账本与传输只看到[`port::SealedBytes`]。端口签名接不了明文——见
 //! [`port::LedgerPort`] 与 [`port::BlobPort`] 的入参类型。服务本身接收本端明文，因为「先校验再加密」
 //! 只能在这里做：会话钥匙只能用一次，任何在校验之前加密的实现都会在失败路径上烧掉一把钥匙。
-//! 这条边界写在 C-MSG-3 的规则行里，该行按原文改写、**尚待 raiot 追认**（见 `docs/PROJECT-CONSTRAINTS.md`）。
+//! 这条边界写在 C-MSG-3 的规则行里，该行按原文改写、**尚待 ratify**（见 `docs/PROJECT-CONSTRAINTS.md`）。
 //!
 //! ## 这里没有的东西
 //!

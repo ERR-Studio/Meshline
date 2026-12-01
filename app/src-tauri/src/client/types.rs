@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! ClientApi 在线上传输的形状（DTO）。与 `ui/src/api/types.ts` 逐字对应。
 //!
 //! 枚举都是封闭的：会话类型只有三种（C-CONV-1），消息状态只有三种（C-SM-2），所以「已读」

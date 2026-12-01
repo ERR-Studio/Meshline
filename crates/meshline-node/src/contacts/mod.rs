@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 联系人簿：只在本地保存，交换在线下完成（`C-ID-1`、`C-ID-2`）。
 //!
 //! 一条联系人记录包含三样东西，缺一不可：

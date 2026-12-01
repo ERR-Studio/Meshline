@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一条待交给传输层的封好报文（消息本体与投递确认都走它）。
 
 use meshline_core::{DeviceId, NodeId};

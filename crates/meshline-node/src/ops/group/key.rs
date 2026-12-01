@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群发送链的两种来往：收下成员发来的一条链起点，以及被要的时候把自己的那条再发一次。
 //!
 //! 链不落盘（见 [`crate::node::group_store`]），所以「要一次」是重启之后的正常路径，不是补丁：

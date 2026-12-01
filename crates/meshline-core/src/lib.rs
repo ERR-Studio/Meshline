@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-core
 //!
 //! 共享类型、标识、错误与服务接缝。对应规格 §7「可扩展性」与 §8「组件关系」：

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-internet
 //!
 //! 互联网通道：先打洞直连，失败再走可选中继。对应规格「2. 网络层」，时序依据 ADR-0004。

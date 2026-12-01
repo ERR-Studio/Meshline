@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Paying the contribution pool out by verified capacity (ADR-0003 §2).
 //!
 //! The share is anchored to capacity the chain has actually verified, not to bytes forwarded, not to

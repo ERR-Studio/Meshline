@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 服务循环：把通道上的帧分拣成握手、频道分发与消息（规格「3. 消息层」）。
 //!
 //! 分拣只看头字节的用途，不看内容：消息帧原样交给 `MessageService::receive`，由它解封、去重、

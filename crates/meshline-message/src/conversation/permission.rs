@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话内的位置、可做的动作，以及发布凭证。
 
 use meshline_core::IdentityId;

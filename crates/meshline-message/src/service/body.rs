@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 解开一条会话正文密文：三种会话各用自己那把钥匙，并带回它属于哪个会话。
 
 use std::collections::BTreeMap;

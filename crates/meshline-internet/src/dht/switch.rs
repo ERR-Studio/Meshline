@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 把 DHT 命令翻译成 Kademlia 调用，把 kad 事件翻译回等待者。
 //!
 //! 驱动循环只调用这两个入口：`command` 执行一条命令，`event` 落一条事件。查询本身的进度由

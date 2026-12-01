@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 外层头：转发节点能看见的那一层，字段顺序与长度都写死。
 
 use alloc::vec::Vec;

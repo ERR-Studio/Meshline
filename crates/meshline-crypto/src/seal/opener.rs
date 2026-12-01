@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 接收侧解封：核对标签、解开内容钥匙、还原内层。
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};

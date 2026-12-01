@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # 文件长度门禁。
 #
 # 硬上限 1000 行：任何受版本管理的源文件超过它，CI 失败。

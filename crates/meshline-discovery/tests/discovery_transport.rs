@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 装配形态：节点持有传输，发现借用同一个句柄（一条 swarm、一个身份）。
 //!
 //! 这两个测试证明的是一件事：`Discovery::attach` 用的是**节点的那条通道**。如果它偷偷再起一条

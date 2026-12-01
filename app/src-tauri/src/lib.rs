@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 外壳启动：一个窗口、一个后端、一处选择点。
 //!
 //! 后端**只有一处**决定：`client()`。它装配 [`NodeClientApi`]——背后是一个真的

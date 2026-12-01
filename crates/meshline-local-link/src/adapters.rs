@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 真实 OS 绑定欠账清单（规格「传输层」：本地链路要接入蓝牙、Wi-Fi Direct 与 LoRa）。
 //!
 //! 本 PR 只到模拟器：[`crate::sim`] 是 CI 用的确定性测试传输。真实绑定要做的事逐条写在这里，

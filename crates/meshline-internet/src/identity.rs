@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `NodeId` 与 libp2p `PeerId` 的互相转换。
 //!
 //! 这是整个 crate 里唯一知道两者关系的文件。上层只会看到 [`NodeId`]（32 字节），因此任何

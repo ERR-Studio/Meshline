@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # `pallet-contribution`
 //!
 //! Proof-of-contribution, not proof-of-work (`C-INC-4`). The chain verifies three things and pays

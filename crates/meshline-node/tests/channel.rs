@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel 端到端：A 建频道、分发密钥给 B、发布一条消息；B 只能收。
 //!
 //! 「B 没有发送路径」在类型层面由 `meshline-message` 保证（订阅句柄不实现 `Outbound`）；在这里

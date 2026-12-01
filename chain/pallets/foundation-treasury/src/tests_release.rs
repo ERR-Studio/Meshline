@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The release curve as the pallet sees it: months, allowances and the cap.
 
 use meshline_chain_primitives::{TreasuryConfig, NANO_PER_COIN};

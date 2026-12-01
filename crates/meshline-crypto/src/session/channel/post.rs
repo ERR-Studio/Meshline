@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 频道消息：所有者身份钥匙签名，频道密钥加密。
 
 use alloc::vec::Vec;

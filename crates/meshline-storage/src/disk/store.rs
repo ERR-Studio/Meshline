@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 盘上分片仓库：一个分片一个文件，写入原子发布，重启之后还在。
 //!
 //! 三道边界在这里：

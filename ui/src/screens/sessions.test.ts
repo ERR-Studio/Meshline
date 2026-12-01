@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment jsdom
 //
 // 群组与 Channel 的视图：从节点的真实形状渲染，管理控件只对群主存在，Channel 订阅者的组件树里没有

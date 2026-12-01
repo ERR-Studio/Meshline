@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The contribution pool's distribution: who is eligible, how the pot is weighted, what is capped.
 
 use frame_support::{assert_ok, traits::fungible::Mutate};

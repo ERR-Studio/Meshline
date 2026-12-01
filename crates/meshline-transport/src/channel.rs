@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 通道 trait 与报文类型（规格「传输层」、§6「安全与隐私」）。
 
 use async_trait::async_trait;

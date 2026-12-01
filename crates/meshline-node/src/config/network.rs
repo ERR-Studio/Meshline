@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `[network]` 与 `[network.nat]`：对外地址声明与打洞时序（ADR-0013 §2、ADR-0004）。
 
 use serde::Deserialize;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 版本自己的线格式：条目按 `peer_id` 排序、签名按公钥排序，因此同一份内容的字节只有一种。
 
 use crate::DiscoveryError;

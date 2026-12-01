@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel 发布权柄：一个频道可以发布任意多条，凭证一次性，订阅者没有发布路径。
 
 mod common;

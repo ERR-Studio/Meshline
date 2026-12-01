@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `meshline-message` 的失败原因。
 
 use meshline_core::{BlobId, DeviceId, IdentityId, MessageId};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 三态状态机：只有三个状态、只有两个外部事件、没有任何已读出口。
 
 mod common;

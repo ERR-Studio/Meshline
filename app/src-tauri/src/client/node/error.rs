@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点的失败 → 外壳的失败。类别只按「界面该怎么说明」分，不吞掉节点给的原文。
 
 use meshline_node::NodeError;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 服务接缝（规格 §3「消息服务与存储服务是并行关系」、§7、§8）。
 //!
 //! 消息微服务需要存放较大对象时只调用这里的 trait，不直接依赖 `meshline-storage`。

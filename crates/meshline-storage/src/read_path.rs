@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 读取路径：逐条条带凑 k 个分片、核摘要、重建，然后拼接、解密（规格 §4、C-STO-4）。
 //!
 //! 失败一律关闭：任一条条带的健康分片少于 k 就报 [`StorageError::ThresholdNotMet`]，摘要不符

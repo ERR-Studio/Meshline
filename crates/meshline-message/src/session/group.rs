@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群组发送句柄（规格「群组聊天」：成员都能发，群管理由群主密钥授权）。
 //!
 //! 正文走 `meshline_crypto` 的 sender-key 链：每个发送者一条链，按纪元推进。群钥怎么送到

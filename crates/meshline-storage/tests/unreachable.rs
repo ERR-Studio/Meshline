@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点不可达与修复落点迁移：缺一个节点不该毁掉一次读取，搬走的副本必须记进清单。
 
 mod common;

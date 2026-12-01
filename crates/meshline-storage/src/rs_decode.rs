@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 由分片重建一条条带的密文字节。
 //!
 //! 从 [`crate::reed_solomon`] 里分出来的理由很单纯：编码是"切+算校验"、解码是"凑够 k 片解方程"，

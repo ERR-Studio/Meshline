@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 设备密钥与它的两条封装：一整份文件、一条追加记录。
 //!
 //! 算法由 ADR-0006 定案：XChaCha20-Poly1305、192 位随机 nonce、BLAKE3 派生。这里不复制任何原语，

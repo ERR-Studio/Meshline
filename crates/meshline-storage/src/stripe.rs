@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 条带划分（ADR-0005 §1）。
 //!
 //! 单组 Reed-Solomon 的数据容量是 `k × shard_size`，而 `shard_size` 自己被 16 MiB 的天花板卡住，

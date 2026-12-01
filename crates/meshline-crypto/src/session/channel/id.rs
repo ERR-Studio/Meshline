@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 频道标识：由所有者身份与频道名派生。
 
 use crate::{hash, identity::IdentityPublic};

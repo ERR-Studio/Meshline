@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel：所有者建频道、分发密钥、发布；订阅者的订阅与收信封见 `ops::subscribe`。
 //!
 //! 这里只有所有者侧的事：建频道时把分发信封逐个送到订阅者，发布时只借用频道对象。

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 历史：往落盘日志里记一条、按游标翻页、软删除本端隐藏。
 //!
 //! 历史是节点自己的事情，界面只通过 [`Node::history_page`] 读它。记录发生在两处：本端发出并上链

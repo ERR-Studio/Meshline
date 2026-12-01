@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 角色：不承接分片的节点也要回话，回的是明确的拒绝。
 
 mod common;

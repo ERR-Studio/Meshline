@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 入网：bootstrap 先打、DHT 接手，两者互不设前提（规格「节点发现」、`C-DISC-2`、`C-DISC-3`）。
 //!
 //! 双轨在这里合流，但**谁先谁后不是入网条件**：

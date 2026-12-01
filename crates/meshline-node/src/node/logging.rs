@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 服务循环的启动与启动日志。
 //!
 //! 从 [`Node::start`] 里拆出来的一步：装配完毕之后，节点要做三件事——把启动状态写进日志、起服务

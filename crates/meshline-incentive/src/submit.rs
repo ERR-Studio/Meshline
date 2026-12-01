@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The submission seam, and an in-memory chain for tests.
 //!
 //! `meshline-node` wires a real chain client behind [`ReceiptSubmitter`] and

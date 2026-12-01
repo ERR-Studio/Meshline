@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 历史对外的三个形状：写进去的一条、读出来的一条、一页。
 
 use meshline_core::{IdentityId, MessageId};

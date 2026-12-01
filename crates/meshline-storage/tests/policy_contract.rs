@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `ErasurePolicy` 的校验与派生量。
 
 use meshline_storage::ErasurePolicy;

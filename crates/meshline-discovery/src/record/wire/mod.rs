@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 记录与 bootstrap 版本共用的确定性二进制编码。
 //!
 //! 只提供定长大端整数与长度前缀字节串：同一份结构永远编成同一串字节，因此签名覆盖的比特

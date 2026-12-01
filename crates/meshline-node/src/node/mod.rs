@@ -1,10 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点的装配与生命周期（规格「8. 组件关系」、`docs/ARCHITECTURE.md`）。
 //!
-//! 装配顺序是固定的，而且每一步都真装配：身份、联系人、存储服务、账本接缝、消息服务、传输
-//! 通道、发现。任何一步不可用就启动失败——节点不在「少了一半服务但看起来正常」的状态下运行。
+//! 装配顺序固定且每一步都真装配：状态库与身份、联系人、存储服务、账本接缝、消息服务、传输通道、发现。
+//! 任何一步不可用就启动失败——节点不在「少了一半服务但看起来正常」的状态下运行。
 //!
-//! 每一层只认接缝：消息服务拿到的是 `LedgerPort` 与 `BlobPort`，通道拿到的是 `Channel`。
-//! 因此这里也是唯一知道具体实现的地方，其他 crate 都不需要认识节点。
+//! 每一层只认接缝：消息服务拿到 `LedgerPort` 与 `BlobPort`，通道拿到 `Channel`。
 
 mod logging;
 mod start;
@@ -108,7 +108,7 @@ pub struct Node {
 }
 
 impl Node {
-    /// 配置。
+    /// 配置。当前启用的角色见 [`Node::roles`]。
     #[must_use]
     pub fn config(&self) -> &NodeConfig {
         &self.config

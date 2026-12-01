@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一对**各自装配真分片后端**的节点：不经注入，存储面就是节点按联系人簿做放置的那一个。
 
 use std::sync::Arc;

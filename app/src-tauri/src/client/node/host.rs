@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 承载一个真的 `meshline_node::Node` 的宿主：自己的运行时、一次懒启动、一份本端记录、一条事件流。
 //!
 //! 三件事只在这里发生：

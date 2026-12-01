@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Kademlia 参数（ADR-0012 决策表第一行）。
 //!
 //! 默认值就是 ADR 写下的数字：k=20、α=3、查询超时 60 s。移动链路下的 180 s 查询超时由调用方

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 记录类型与键派生（ADR-0012 第 2、4 节）。
 //!
 //! 键一律是 `BLAKE3(key_type ‖ subject)` 的 32 字节结果，主题是节点标识、频道标识、内容根等。

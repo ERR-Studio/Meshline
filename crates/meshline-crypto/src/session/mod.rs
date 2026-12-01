@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话层：混合密钥协商、一对一会话、群组 sender-key 链、Channel 分发。
 //!
 //! 三种会话共用同一套加密与计数器要求（规格 C-CONV-2），差异只在发布权限：

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 链客户端接缝（规格「5. 激励层」「初始 coin 发行」）。
 //!
 //! 账本写在自建链上，而不是中心数据库；框架限定为 Substrate 或 Cosmos SDK 之一，二者选哪个

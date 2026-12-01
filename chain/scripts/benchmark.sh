@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Regenerate the ledger's weights with frame-benchmarking.
 #
 # Two workspaces, because `frame-benchmarking-cli` cannot share a feature resolution with the

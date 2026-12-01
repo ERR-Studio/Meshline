@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 追加式日志的封盘帧：固定文件头、一条记录一份密文、明文日志的一次性迁移。
 //!
 //! 文件布局：头部 `[MSHLVLT1][VERSION]`，之后是日志自己的 `[u32 长度][nonce 24][密文+tag]` 帧。

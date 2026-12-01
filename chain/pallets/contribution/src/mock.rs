@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Mock runtime for the contribution pallet: system, timestamp, balances, ledger, contribution.
 
 use frame_support::{

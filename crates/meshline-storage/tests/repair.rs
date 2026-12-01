@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 修复：缺片可重建，缺到门槛以下就不可恢复。
 
 mod common;

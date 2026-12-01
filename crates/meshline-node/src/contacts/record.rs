@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 联系人记录的线格式：一段文本就是一次线下交换。
 
 use meshline_core::NodeId;

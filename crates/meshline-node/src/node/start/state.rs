@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 把盘上的本端状态读回来：历史、群、频道。
 //!
 //! 三样都落在 `data_dir` 下，都经 [`Vault`] 解封。任何一样打不开就启动失败——「历史看起来在存」

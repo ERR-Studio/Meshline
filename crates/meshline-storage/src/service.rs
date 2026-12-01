@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 存储服务：把写入、分布与读取按规格串起来。
 //!
 //! 服务自己不发明策略：编码参数由调用方按 [`crate::tuning`] 的档位选好传进来，分布交给

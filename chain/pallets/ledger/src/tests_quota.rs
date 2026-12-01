@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The activation fee quota: what it may pay, that it cannot become money, and that it lapses.
 //!
 //! The two properties that make a quota a quota rather than a gift are here: it never reaches the

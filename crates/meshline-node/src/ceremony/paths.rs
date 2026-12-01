@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 两份输出路径的检查：它们是两个不同的文件，并且它们的父目录已经存在。
 
 use std::fs;

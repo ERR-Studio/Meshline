@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 所有角色运行的唯一二进制（规格「统一二进制与角色配置」）。
 //!
 //! ```

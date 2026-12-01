@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 import { openConversation, session } from '../state/session';
 import ConversationRow from './ConversationRow.vue';

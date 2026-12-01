@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 身份：主密钥（Ed25519）及其公钥形态。
 //!
 //! 主密钥只在两件事上签名：授权设备子密钥、吊销设备子密钥（[`crate::device`]）。

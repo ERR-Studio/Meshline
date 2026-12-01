@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `meshline genesis` 的参数：两份输出路径与至少三个 bootstrap 条目。
 //!
 //! 参数解析放在库里而不是二进制里，理由和配置解析一样：二进制只该负责把参数接上，能被直接调用的

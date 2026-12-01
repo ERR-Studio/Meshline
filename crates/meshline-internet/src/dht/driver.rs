@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 驱动循环里的 DHT 分支：命令转发、kad 事件落地、一跳代理查询的应答。
 //!
 //! 应答代理查询的任务是独立 spawn 的：它把一次查询的等待交给 [`DhtCommand`] 通道，自己只负责

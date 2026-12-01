@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `NodeClientApi`：外壳唯一的真实实现，背后是一个真的 `meshline_node::Node`。
 //!
 //! 每条路径都走节点自己的实现，外壳不重做业务判断：

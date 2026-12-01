@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel：所有者发布、订阅者只收；订阅者在类型上就没有发布路径。
 
 mod common;

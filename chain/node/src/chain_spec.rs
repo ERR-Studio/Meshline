@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The node's chain specs.
 //!
 //! One spec exists: `dev`, a single-authority development chain. Its genesis is the runtime's

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Treasury control: the premine, approvals, the lock, the cap and the purpose whitelist.
 
 use frame_support::{assert_noop, assert_ok};

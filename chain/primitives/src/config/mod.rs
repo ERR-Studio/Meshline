@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One documented config type per policy area.
 //!
 //! They are plain data: `no_std`, integer-only, `Encode`/`Decode` so a pallet can keep them in

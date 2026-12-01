@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 本端状态的落盘加密（vault）。
 //!
 //! 节点把消息历史、群记录、频道记录、联系人簿和身份密钥文件都写在 `data_dir` 下。这一层给它们

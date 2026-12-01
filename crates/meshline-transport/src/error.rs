@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 通道失败原因。
 
 use std::time::Duration;

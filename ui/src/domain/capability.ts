@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话能力判断。发布权限是三种会话唯一的差异（C-CONV-3），所以集中在这里判断一次。
 
 import type { Conversation } from '../api/types';

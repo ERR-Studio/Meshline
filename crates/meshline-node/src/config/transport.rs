@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `[transport]`：可插拔通道的启用开关与各自的参数（ADR-0013 §2、`C-LINK-1`）。
 //!
 //! 角色不决定通道是否**编译进来**（`C-ROLE-4`），只决定启动时装配哪几条。

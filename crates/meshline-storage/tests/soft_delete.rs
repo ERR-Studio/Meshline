@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 软删除：本端隐藏、链上留痕、分片一片不动、没有远程擦除。
 
 mod common;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 盘上的同步核心：写、读、删与账本。阻塞 IO，调用方负责把它挪出投递循环。
 //!
 //! 三道边界在这里：

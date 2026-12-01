@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment jsdom
 //
 // 输入框的三条行为：失败不清草稿、发送中不重发、组字期间（含 WebKit 的 keyCode 229）的回车不提交。

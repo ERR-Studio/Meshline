@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 私聊发送句柄（规格「会话类型」：私聊双方都能发）。
 //!
 //! 正文走 `meshline_crypto` 的一对一会话钥匙：按方向与代次分开派生，每条消息带计数器，

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 落盘加密在节点这一层的两件事：
 //!
 //! 1. 旧版本留下的明文状态，在升级之后的第一次启动里被封盘，身份与历史都还在。
@@ -71,6 +72,38 @@ async fn plaintext_state_is_sealed_on_the_first_start_and_the_identity_survives(
             "the identity survived the migration"
         );
         again.shutdown().await.expect("clean shutdown");
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn the_first_passphrase_provisions_a_vault_for_a_legacy_profile() {
+    tokio::time::timeout(BUDGET, async {
+        // 升级上来的老配置：明文身份文件、没有 vault.toml，本机也没有可用的 OS 密钥库。
+        let workspace = support::Workspace::new();
+        let config = workspace.config("legacy", &[RoleName::Client], false, false);
+        let dir = workspace.path().join("legacy");
+        write_plaintext_keystore(&dir.join("identity.key"));
+        assert!(!dir.join("vault.toml").exists());
+
+        let vault =
+            Vault::unlock_or_provision_with_passphrase(&dir, "meshline-test-only-passphrase-1")
+                .expect("the first passphrase provisions the vault");
+        assert!(dir.join("vault.toml").exists(), "metadata is written");
+        let node = Node::start_with_vault(&config, vault, None)
+            .await
+            .expect("the node starts and seals the legacy state");
+        let identity = node.identity();
+        node.shutdown().await.expect("clean shutdown");
+
+        let again = Vault::unlock_with_passphrase(&dir, "meshline-test-only-passphrase-1")
+            .expect("the same passphrase opens the vault next time");
+        let restarted = Node::start_with_vault(&config, again, None)
+            .await
+            .expect("the node restarts on the sealed state");
+        assert_eq!(restarted.identity(), identity);
+        restarted.shutdown().await.expect("clean shutdown");
     })
     .await
     .expect("bounded");

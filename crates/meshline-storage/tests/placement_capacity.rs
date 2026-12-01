@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 容量预算与耐久性上限：`plan` 只能产出「丢一个节点还重建得出来」的布置。
 
 mod common;

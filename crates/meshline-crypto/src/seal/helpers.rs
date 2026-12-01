@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 封装与解封共用的派生步骤。
 
 use alloc::vec::Vec;

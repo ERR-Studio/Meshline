@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一次发送：按优先级取通道、逐帧交付、链路中途死亡时把在途帧挪到下一条通道。
 
 use std::collections::VecDeque;

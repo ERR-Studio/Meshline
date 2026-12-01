@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 存储面的对端方向：接住对端推来的分片请求，把回执交回给等它的人。
 //!
 //! **分片服务不在分拣循环上**：请求被交给一个有界服务池（`SHARD_SERVING_WORKERS`），分拣循环

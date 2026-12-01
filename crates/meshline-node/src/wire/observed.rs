@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会记下每帧字节的通道包装：端到端测试用它断言链路上没有明文。
 
 use std::collections::VecDeque;

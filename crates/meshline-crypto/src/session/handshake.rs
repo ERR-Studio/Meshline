@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话建立：一次带签名的 hello 换出一个双方共享的会话。
 //!
 //! 发起方先拿着对方的预共享包做一次混合封装，再用自己的设备钥匙对 hello 签名。签名覆盖

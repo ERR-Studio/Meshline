@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 入站记录的准入：验签、键归属、时间，以及 ADR-0012 的写入配额。
 //!
 //! 这是 `meshline-internet` 的 [`Admission`] 实现。DHT 服务端会收到任何对端投来的记录，读取侧

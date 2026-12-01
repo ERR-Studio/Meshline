@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 三个回退触发与探测节奏的逐条测试（ADR-0004）。
 
 use super::*;

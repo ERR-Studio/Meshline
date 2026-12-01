@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 确定性的本地链路模拟器——**测试传输，不是网络实现**。
 //!
 //! 只在 CI 与测试里使用：若干节点挂在同一段虚拟介质上，按链路特性档（[`crate::profile`]）

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 附件端到端：先封装，再经存储服务分片存放，收件人取回后解封，逐字节相同。
 //!
 //! 存储面是真的：`StorageService` 选档、分片、纠删编码、按门槛重建。

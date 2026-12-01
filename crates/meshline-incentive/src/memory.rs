@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Chain stand-ins for tests: one that accepts and remembers, one that is never reachable.
 
 use crate::{

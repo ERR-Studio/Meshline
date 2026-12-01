@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 配置文件的根结构与 `[node]` 段（ADR-0013 §2）。
 //!
 //! 角色**只**来自这里：没有 `--role` 开关，同一份二进制读哪种配置就承担哪种职责（`C-ROLE-1`）。

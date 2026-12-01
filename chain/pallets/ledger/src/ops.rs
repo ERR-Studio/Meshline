@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bodies of the ledger extrinsics.
 //!
 //! Kept out of the pallet macro so the macro-heavy declaration file stays readable, and so the

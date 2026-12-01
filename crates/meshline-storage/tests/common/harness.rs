@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 集成测试共用的装配：一个已经装好对象的存储服务，外加故障注入入口。
 
 use std::sync::Arc;

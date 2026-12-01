@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 封盘与解封本身：回环、错钥、篡改、跨槽位搬用、口令错、目录被拷走。
 
 use crate::vault::{StateKey, Vault, VaultError, format};
@@ -135,4 +136,18 @@ fn a_copied_data_dir_is_useless_without_the_passphrase() {
     }
     let _ = std::fs::remove_dir_all(&original);
     let _ = std::fs::remove_dir_all(&copied);
+}
+
+#[test]
+fn a_passphrase_vault_is_refused_when_the_config_asks_for_the_keychain_only() {
+    let dir = super::temp("os-only");
+    let _ = super::vault(&dir);
+    // `keystore = "os"` 的配置不认口令：这份目录绑的是口令，就不该被当成密钥库那份用起来。
+    match Vault::unlock_keychain_only(&dir).err() {
+        Some(VaultError::Keyring { .. }) => {}
+        other => {
+            panic!("a passphrase vault must be refused under keystore = \"os\", got {other:?}")
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

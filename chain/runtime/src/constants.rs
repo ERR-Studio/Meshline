@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Runtime constants: block shape, fees, and the chain's identity.
 //!
 //! The economic numbers are *not* here. Rates, bonds and release phases live in the pallets'

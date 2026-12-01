@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 天序号：`channel` 与 `inbox` 的键按天换桶的输入（ADR-0012 第 4 节）。
 //!
 //! 天以 UTC 零点为界。换桶之后，同一频道的查询在不同日子之间不可关联——代价是发布方每天要重发

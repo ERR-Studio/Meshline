@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 集成测试里的「一块盘」：一个用完即删的临时目录。
 
 #![allow(dead_code)]

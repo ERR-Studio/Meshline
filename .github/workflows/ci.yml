@@ -53,8 +53,12 @@ jobs:
     # The incentive chain is a separate workspace (chain/VERSIONS.md, ADR-0008). It gets its own job
     # so the root job above stays fast: FRAME compiles ~400 crates and building the runtime's wasm
     # blob is the most expensive thing in this repository.
-    name: chain (fmt, clippy, test)
+    name: chain (fmt, clippy, test, benchmarks)
     runs-on: ubuntu-latest
+    # Carries fmt, clippy, the plain suites and the two runtime-benchmarks suites. A cold run of the
+    # four compile steps took ~19 minutes before these two moved here; 60 minutes leaves headroom for
+    # a cold cache without letting a hung job hold the queue.
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
       # Substrate wasm builds are memory-hungry; two jobs keep a standard 4 vCPU runner honest.
@@ -93,6 +97,16 @@ jobs:
       - name: cargo test
         run: cargo test
 
+      # The benchmark harness and the pallets' benchmark suites only compile with the feature on, so
+      # they need their own feature resolution. They live here, beside the plain suites, because they
+      # need a compiler and not a node binary: the `chain node` job used to build three separate cold
+      # graphs (plain, runtime-benchmarks, then the node without it) in one serialized job.
+      - name: cargo test -p pallet-meshline-ledger --features runtime-benchmarks
+        run: cargo test -p pallet-meshline-ledger --features runtime-benchmarks
+
+      - name: cargo test -p meshline-chain-runtime --features runtime-benchmarks
+        run: cargo test -p meshline-chain-runtime --features runtime-benchmarks
+
       - name: install cargo-deny
         uses: taiki-e/install-action@v2
         with:
@@ -110,9 +124,10 @@ jobs:
     # hung node fails the job instead of holding the queue.
     name: chain node (build, weights compile, smoke)
     runs-on: ubuntu-latest
-    # The node build is the expensive part (~13 minutes cold) and it comes after clippy and two
-    # feature-specific test suites, so 45 minutes was not enough.
-    timeout-minutes: 60
+    # One cold feature graph is left in this job — clippy, then the node build that the smoke needs —
+    # because the benchmark suites moved to the `chain` job, which runs beside this one. 45 minutes
+    # covers a cold runner with room to spare; the smoke run itself is bounded separately.
+    timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
       CARGO_BUILD_JOBS: 2
@@ -178,23 +193,6 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         working-directory: chain
         run: cargo clippy -p meshline-chain-node --all-targets -- -D warnings
-
-      # The benchmark harness and the ledger's benchmark test suite only compile with the feature
-      # on, so they are checked here rather than in the `chain` job.
-      - name: cargo test -p pallet-meshline-ledger --features runtime-benchmarks
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        env:
-          SKIP_WASM_BUILD: 1
-        run: cargo test -p pallet-meshline-ledger --features runtime-benchmarks
-
-      - name: cargo test -p meshline-chain-runtime --features runtime-benchmarks
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        env:
-          SKIP_WASM_BUILD: 1
-          CARGO_BUILD_JOBS: 2
-        run: cargo test -p meshline-chain-runtime --features runtime-benchmarks
 
       # Builds the runtime wasm blob too: the dev chain spec embeds it, so the node cannot run
       # without it.

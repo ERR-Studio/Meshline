@@ -75,12 +75,12 @@ pub(super) fn spawn(node: &Arc<Node>, host: &Arc<NodeHost>) {
                         .and_then(|transcript| transcript.conversation_of(&id));
                     let Some(conversation_id) = conversation_id else {
                         // 确认可以先于本端的记录到达；先收着，记录落地时再算。
-                        host.remember_confirmation(id);
+                        host.sessions().remember_confirmation(id);
                         continue;
                     };
                     // 会话标识就是发送方身份：这条确认证明那条会话在对端是活的。
                     if let Ok(peer) = view::peer(&conversation_id) {
-                        host.note_confirmed(peer);
+                        host.sessions().note_confirmed(peer);
                     }
                     host.emit(UiEvent::State {
                         conversation_id,

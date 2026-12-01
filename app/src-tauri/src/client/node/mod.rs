@@ -16,6 +16,7 @@ mod error;
 mod host;
 mod pump;
 mod read;
+mod session;
 mod transcript;
 mod view;
 mod write;

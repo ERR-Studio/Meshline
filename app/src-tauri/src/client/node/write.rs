@@ -29,10 +29,10 @@ impl NodeClientApi {
             let node = self.host.ensure_node().await?;
             // 同一对端的握手 + 发送排队走：两条消息同时重握手会让接收端只留最后一条会话，而帧之间
             // 的到达顺序不受保证。
-            let lock = self.host.send_lock(peer);
+            let lock = self.host.sessions().lock_for(peer);
             let _guard = lock.lock().await;
             self.session_for(&node, peer).await?;
-            self.host.note_sent(peer);
+            self.host.sessions().note_sent(peer);
             let id = node
                 .send_direct(peer, body.as_bytes(), None)
                 .await
@@ -54,8 +54,8 @@ impl NodeClientApi {
                 transcript.record(message.clone(), Some(id));
             }
             // 确认可能比这条记录先到：那时它没找到会话，只能先收着。
-            if self.host.take_confirmation(&id) {
-                self.host.note_confirmed(peer);
+            if self.host.sessions().take_confirmation(&id) {
+                self.host.sessions().note_confirmed(peer);
             }
             Ok(message)
         })
@@ -93,18 +93,19 @@ impl NodeClientApi {
         node: &meshline_node::Node,
         peer: meshline_core::IdentityId,
     ) -> Result<(), ClientApiError> {
-        if !self.host.needs_handshake(peer) {
+        let sessions = self.host.sessions();
+        if !sessions.needs_handshake(peer) {
             return Ok(());
         }
         // 上一条还没被确认时，先给它一个确认的窗口：同一会话下连发不该变成连着手。
-        self.host.wait_confirmed(peer, CONFIRM_BUDGET).await;
-        if !self.host.needs_handshake(peer) {
+        sessions.wait_confirmed(peer, CONFIRM_BUDGET).await;
+        if !sessions.needs_handshake(peer) {
             return Ok(());
         }
         node.open_direct(peer)
             .await
             .map_err(|error| error::node_failure("sendMessage", &error))?;
-        self.host.mark_handshaked(peer);
+        sessions.mark_handshaked(peer);
         Ok(())
     }
 

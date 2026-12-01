@@ -10,6 +10,7 @@
 //! 对端时，节点照样入网——这是验收测试，不是边角情况。
 
 mod join;
+mod start;
 
 pub use join::JoinReport;
 
@@ -17,10 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use meshline_core::NodeId;
-use meshline_internet::{DhtHandle, InternetChannel, InternetConfig};
+use meshline_internet::{DhtHandle, InternetChannel};
 
-use crate::DiscoveryError;
-use crate::admission::RecordAdmission;
 use crate::bootstrap::Chain;
 use crate::privacy::LookupPolicy;
 use crate::quota::Quota;
@@ -33,8 +32,10 @@ pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 pub(crate) const SNAPSHOT_BUDGET: Duration = Duration::from_secs(5);
 
 /// 一个参与发现的节点：一条互联网通道、一个 DHT 句柄、一条 bootstrap 版本链。
+///
+/// 通道是**节点的那条**：装配层自己起通道并持有它，发现拿同一个句柄（见 [`Discovery::attach`]）。
 pub struct Discovery {
-    channel: InternetChannel,
+    channel: Arc<InternetChannel>,
     dht: DhtHandle,
     chain: Chain,
     seeds: SeedRoster,
@@ -43,62 +44,6 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    /// 起一条通道并挂上 DHT。
-    ///
-    /// # Errors
-    ///
-    /// 通道启动失败时返回错误。
-    pub async fn start(
-        config: InternetConfig,
-        chain: Chain,
-        policy: LookupPolicy,
-    ) -> Result<Self, DiscoveryError> {
-        Self::from_channel(InternetChannel::start(config).await?, chain, policy)
-    }
-
-    /// 用固定的 32 字节种子起一条通道：同一个种子就是同一个节点标识。
-    ///
-    /// 装配层应当把同一份种子同时交给 [`crate::Key::from_seed`] 与这里，于是本端 `peer`/`relay`/
-    /// `storage` 记录的键正好由本端 libp2p 公钥算出。
-    ///
-    /// # Errors
-    ///
-    /// 通道启动失败时返回错误。
-    pub async fn start_from_seed(
-        seed: &[u8; 32],
-        config: InternetConfig,
-        chain: Chain,
-        policy: LookupPolicy,
-    ) -> Result<Self, DiscoveryError> {
-        Self::from_channel(
-            InternetChannel::start_from_seed(seed, config).await?,
-            chain,
-            policy,
-        )
-    }
-
-    fn from_channel(
-        channel: InternetChannel,
-        chain: Chain,
-        policy: LookupPolicy,
-    ) -> Result<Self, DiscoveryError> {
-        let dht = channel.dht().ok_or(DiscoveryError::Malformed {
-            reason: "the channel did not expose a DHT handle",
-        })?;
-        // 入站记录与自己的发布共用同一本配额账，并先过一遍验签：别人投来的记录只有合格且没超额
-        // 的才会占本地记录池的容量。
-        let quota = Arc::new(Mutex::new(Quota::new()));
-        dht.set_admission(Arc::new(RecordAdmission::new(Arc::clone(&quota))));
-        Ok(Self {
-            channel,
-            dht,
-            chain,
-            seeds: SeedRoster::new(),
-            quota,
-            policy,
-        })
-    }
-
     /// 本端标识。
     #[must_use]
     pub fn local(&self) -> NodeId {

@@ -221,6 +221,14 @@ pub mod pallet {
     #[pallet::storage]
     pub type Emitted<T> = StorageValue<_, u128, ValueQuery>;
 
+    /// Reward that waited out `max_carry_epochs` and was returned to the pool (ADR-0003 §2).
+    ///
+    /// It is not lost and not paid to validators: payouts are capped by the pool balance, so the
+    /// later tiers' emission pays it out of the same account. The counter exists so the fold is
+    /// visible rather than implied.
+    #[pallet::storage]
+    pub type FoldedRemainder<T> = StorageValue<_, u128, ValueQuery>;
+
     /// Operator reward the last epochs could not allocate: `(amount, first epoch it was left over)`.
     ///
     /// The age is what bounds the carry; re-stamping it every epoch would let old money live forever.
@@ -314,6 +322,11 @@ pub mod pallet {
             provider: T::AccountId,
             /// The epoch missed.
             epoch: u32,
+        },
+        /// The reward list was full, so this account earns nothing until a slot frees up.
+        RewardListFull {
+            /// Who missed the list.
+            who: T::AccountId,
         },
         /// A provider was slashed.
         Slashed {

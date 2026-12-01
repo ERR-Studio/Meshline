@@ -151,28 +151,26 @@ fn carry_is_never_split_with_the_validators() {
 }
 
 #[test]
-fn a_lapsed_carry_is_folded_into_the_next_pot_not_dropped() {
+fn an_aged_carry_folds_into_the_later_tiers() {
     new_test_ext(&[1]).execute_with(|| {
         pot(1_000_000 * COIN);
-        // Fund well above what the curve pays, so the assertion is about folding rather than about
-        // the pool balance capping the pot.
-        assert_ok!(<Balances as Mutate<u64>>::mint_into(
-            &RewardPool::get(),
-            4_000_000 * COIN
-        ));
         let _ = crate::Pallet::<Test>::distribute_emission(0, 1);
-        let (first, since_first) = EmissionCarry::<Test>::get();
+        let (first, since) = EmissionCarry::<Test>::get();
         assert_eq!(first, 850_000 * COIN);
-        assert_eq!(since_first, 0);
-        // Well past `max_carry_epochs`: the tranche is still owed, so it joins the next pot rather
-        // than being stranded in the pool where the curve would never reach it.
+        assert_eq!(since, 0);
+        // Past the carry window the tranche stops being carried and is folded: it is recorded, and it
+        // stays in the pool where later epochs' emission pays it.
         let cfg = Emission::<Test>::get();
-        let old_epoch = cfg.max_carry_epochs * 3;
-        let _ = crate::Pallet::<Test>::distribute_emission(old_epoch, 2);
-        let (carried, _) = EmissionCarry::<Test>::get();
+        let _ = crate::Pallet::<Test>::distribute_emission(cfg.max_carry_epochs, 2);
+        assert_eq!(crate::FoldedRemainder::<Test>::get(), first);
+        let (carried, since) = EmissionCarry::<Test>::get();
+        assert_eq!(
+            since, cfg.max_carry_epochs,
+            "a fresh tranche starts its own clock"
+        );
         assert!(
-            carried > 850_000 * COIN,
-            "the old tranche is added to the fresh pot, not discarded"
+            carried < 2 * first,
+            "the folded tranche is not added back into the pot"
         );
     });
 }

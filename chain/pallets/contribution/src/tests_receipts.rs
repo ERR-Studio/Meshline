@@ -374,3 +374,27 @@ fn only_the_named_custodian_can_claim_a_retrieval_receipt() {
         );
     });
 }
+
+#[test]
+fn relay_weight_counts_only_bytes_that_were_paid_for() {
+    new_test_ext(&[PAYER, RELAY]).execute_with(|| {
+        uncapped();
+        assert_ok!(crate::Pallet::<Test>::add_relay_bond(&RELAY, 1));
+        escrow_for(7, 4_096);
+        let epoch = Pallet::<Test>::epoch_now();
+        let item = receipt(envelope(7), 4_096, epoch, &recipient_pair());
+        let leaf = verifier::relay_digest(&item);
+        assert_ok!(crate::Pallet::<Test>::settle_batch(
+            &RELAY,
+            epoch,
+            batch(alloc::vec![item.clone()])
+        ));
+        assert_eq!(crate::RelayBytes::<Test>::get((epoch, RELAY)), 4_096);
+        // A second submission of the same receipt pays nothing new, so it must not add weight either.
+        assert!(
+            crate::Pallet::<Test>::settle_batch(&RELAY, epoch, batch(alloc::vec![item])).is_err()
+        );
+        assert_eq!(crate::RelayBytes::<Test>::get((epoch, RELAY)), 4_096);
+        assert!(UsedReceipts::<Test>::contains_key(leaf));
+    });
+}

@@ -156,11 +156,19 @@ impl<T: crate::Config> Pallet<T> {
         // Best effort: the reward list is bounded, and a full list must never stop anyone from
         // bonding storage or circuits. An account that misses the list simply earns nothing until a
         // slot frees up, which is the safe direction for a payout list.
+        let mut listed = false;
         crate::RewardProviders::<T>::mutate(|providers| {
-            if !providers.contains(who) {
-                let _ = providers.try_push(who.clone());
+            if providers.contains(who) {
+                listed = true;
+                return;
             }
+            listed = providers.try_push(who.clone()).is_ok();
         });
+        if !listed {
+            // Nothing about bonding fails for this, but the account must know it is not on the payout
+            // list: rebonding retries, and a freed slot is what lets it in.
+            Self::deposit_event(Event::RewardListFull { who: who.clone() });
+        }
     }
 
     /// Take part of a bond as a penalty, sending it to the treasury account.

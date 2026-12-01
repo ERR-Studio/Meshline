@@ -20,8 +20,8 @@ use frame_support::{
 use meshline_chain_primitives::{epoch_emission, EmissionConfig};
 
 use crate::{
-    types::Bond, Bonds, Datasets, Emission, EmissionCarry, Emitted, InServiceAt, Pallet, Revoked,
-    RewardProviders,
+    types::Bond, Bonds, Datasets, Emission, EmissionCarry, Emitted, FoldedRemainder, InServiceAt,
+    Pallet, Revoked, RewardProviders,
 };
 
 /// One operator's verified capacity and who earned it.
@@ -38,8 +38,10 @@ impl<T: crate::Config> Pallet<T> {
     /// rounding up would hand every sub-GiB commitment a full GiB of weight.
     ///
     /// Relay capacity is the bytes the operator settled receipts for *in this epoch*, capped by what
-    /// its slots could carry. A single tiny receipt therefore buys a tiny share instead of the whole
-    /// slot weight, which is the difference between paying for traffic and paying for paperwork.
+    /// its slots could carry and counted in whole GiB. A single tiny receipt therefore buys a tiny
+    /// share instead of the whole slot weight, and a relay under one GiB of paid traffic in an epoch
+    /// earns nothing from the pool that epoch — the granularity is stated here so it is a documented
+    /// property rather than a surprise.
     fn verified_capacity(
         who: &T::AccountId,
         bond: &Bond,
@@ -55,10 +57,12 @@ impl<T: crate::Config> Pallet<T> {
             .unwrap_or(0);
         let storage_gib = u32::try_from(committed / (1 << 30)).unwrap_or(u32::MAX);
         let storage_gib = storage_gib.min(bond.storage_gib);
-        let relay_cap = u128::from(bond.relay_slots) * u128::from(cfg.relay_slot_gib);
-        let relay_gib =
-            u128::from(crate::RelayBytes::<T>::get((epoch, who.clone()))) / u128::from(1u64 << 30);
-        u128::from(storage_gib) * u128::from(cfg.storage_gib_weight) + relay_gib.min(relay_cap)
+        // Cap the bytes first and convert once, so the whole-GiB granularity applies to the
+        // operator's own traffic rather than to a truncated intermediate.
+        let relay_cap_gib = u128::from(bond.relay_slots) * u128::from(cfg.relay_slot_gib);
+        let relay_bytes = u128::from(crate::RelayBytes::<T>::get((epoch, who.clone())));
+        let relay_gib = relay_bytes.min(relay_cap_gib * (1u128 << 30)) / (1u128 << 30);
+        u128::from(storage_gib) * u128::from(cfg.storage_gib_weight) + relay_gib
     }
 
     /// Whether `who` may share in this epoch's pot (ADR-0003 §2).
@@ -117,11 +121,18 @@ impl<T: crate::Config> Pallet<T> {
         let cfg = Emission::<T>::get();
         let emission = epoch_emission(&cfg, index);
         let (carried, carried_since) = EmissionCarry::<T>::get();
-        // A carry is always payable: ADR-0003 §2 folds an unallocated remainder into a later epoch
-        // rather than destroying it. The epoch it first appeared in is kept only so a reader can see
-        // how long it has been waiting.
-        let live_carry = carried;
-        let _ = carried_since;
+        // ADR-0003 §2: a remainder is carried for at most `max_carry_epochs`, then folded into the
+        // later tiers. Folding returns it to the pool, where every later epoch's emission pays it out
+        // of the same account — never destroyed, never paid to validators. The fold is recorded so it
+        // is visible rather than implied.
+        let live_carry = if index.saturating_sub(carried_since) < cfg.max_carry_epochs {
+            carried
+        } else {
+            if carried > 0 {
+                FoldedRemainder::<T>::mutate(|folded| *folded = folded.saturating_add(carried));
+            }
+            0
+        };
         if emission == 0 && live_carry == 0 {
             return crate::weights::emission();
         }

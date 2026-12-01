@@ -53,6 +53,7 @@ impl<T: crate::Config> Pallet<T> {
         }
         let root = merkle_root(&leaves);
         let mut paid = 0u128;
+        let mut reward_bytes = 0u64;
         for item in receipts.iter() {
             let leaf = verifier::relay_digest(item);
             let due = economy.relay_fee(item.bytes);
@@ -73,6 +74,12 @@ impl<T: crate::Config> Pallet<T> {
             if claimed >= due {
                 UsedReceipts::<T>::insert(leaf, ());
             }
+            // Reward weight follows traffic that was *paid for*, and only on the first payment: a
+            // receipt resubmitted for a withheld remainder must not add its bytes again, and a
+            // receipt the cap refused outright carried nothing the chain would pay for.
+            if already == 0 && settled.paid > 0 {
+                reward_bytes = reward_bytes.saturating_add(item.bytes);
+            }
             paid = paid.saturating_add(settled.paid);
             if settled.withheld > 0 {
                 Self::deposit_event(Event::ReceiptWithheld {
@@ -83,7 +90,7 @@ impl<T: crate::Config> Pallet<T> {
             }
         }
         crate::RelayBytes::<T>::mutate((epoch, relay.clone()), |settled| {
-            *settled = settled.saturating_add(bytes);
+            *settled = settled.saturating_add(reward_bytes);
         });
         let batch = BatchCount::<T>::get((epoch, relay.clone()));
         BatchCount::<T>::insert((epoch, relay.clone()), batch.saturating_add(1));

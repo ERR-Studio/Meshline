@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Hub, Node, Policy};
-use meshline_message::{Group, ManagementOp, MessageError};
+use meshline_message::{Group, GroupRecord, ManagementOp, MessageError};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -133,4 +133,55 @@ async fn a_removed_member_cannot_publish() {
 
     let attempt = group.conversation().publisher(bob.id());
     assert!(matches!(attempt, Err(MessageError::NotPermitted { .. })));
+}
+
+#[tokio::test]
+async fn a_signed_record_travels_as_bytes_and_replays_into_the_same_group() {
+    let hub = Arc::new(Hub::new(Policy::perfect()));
+    let alice = Node::new(0, 1, &hub);
+    let bob = Node::new(1, 2, &hub);
+    let carol = Node::new(2, 3, &hub);
+
+    // 群主先建一个只有自己的群，再用签名的记录把成员加进来：成员拿到的是同一串记录，
+    // 重放出来的群状态必须与群主本端逐字段相同。
+    let mut group = Group::create(&alice.public(), "team", []);
+    let mut records = Vec::new();
+    for member in [bob.id(), carol.id()] {
+        let record = group
+            .add_member(&alice.identity, member, common::NOW)
+            .expect("owner adds");
+        group.apply(&record, &alice.public()).expect("apply add");
+        records.push(record);
+    }
+
+    // 线格式：发出去的是字节，收回来的是同一条记录。
+    let wire: Vec<Vec<u8>> = records.iter().map(GroupRecord::to_bytes).collect();
+    let decoded: Vec<GroupRecord> = wire
+        .iter()
+        .map(|bytes| GroupRecord::from_bytes(bytes).expect("decodes"))
+        .collect();
+    assert_eq!(decoded, records);
+
+    let replayed = Group::replay(&alice.public(), "team", &decoded).expect("replays");
+    assert_eq!(replayed.id(), group.id());
+    assert_eq!(replayed.name(), group.name());
+    assert_eq!(replayed.revision(), group.revision());
+    assert_eq!(
+        replayed.conversation().members().collect::<Vec<_>>(),
+        group.conversation().members().collect::<Vec<_>>()
+    );
+
+    // 被篡改的字节不会被当成记录；签名不符的记录重放不出来。
+    let mut tampered = wire[1].clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0xff;
+    let forged = GroupRecord::from_bytes(&tampered).expect("still parses");
+    assert!(matches!(
+        forged.verify(&alice.public(), group.id()),
+        Err(MessageError::Crypto(_))
+    ));
+    assert!(Group::replay(&alice.public(), "team", &[forged]).is_err());
+    for cut in 0..wire[1].len() {
+        assert!(GroupRecord::from_bytes(&wire[1][..cut]).is_err());
+    }
 }

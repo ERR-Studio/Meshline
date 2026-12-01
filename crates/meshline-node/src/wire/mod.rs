@@ -4,6 +4,7 @@
 //! 一个对端标识和一段字节。头字节只说明用途，不含收发双方、时间戳或任何可绘制关系图谱的字段
 //! （`C-SEC-6`）——正文与信封字段都在 `meshline-message` 封好之后才到这一层。
 
+pub(crate) mod bytes;
 mod frame;
 mod observed;
 mod queue;

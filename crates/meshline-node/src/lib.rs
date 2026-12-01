@@ -36,4 +36,5 @@ pub use config::NodeConfig;
 pub use error::NodeError;
 pub use node::Node;
 pub use node::events::NodeEvent;
+pub use node::groups::GroupView;
 pub use roles::{Capability, Role, RoleConfig};

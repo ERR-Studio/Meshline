@@ -93,6 +93,12 @@ pub enum NodeError {
         /// 被问到的频道标识。
         channel: String,
     },
+    /// 群不在本端持有的群表里。
+    #[error("this node does not hold group {group}")]
+    UnknownGroup {
+        /// 被问到的群标识。
+        group: String,
+    },
     /// 本端没有这个身份的联系人记录。
     #[error("unknown contact {identity}")]
     UnknownContact {

@@ -1,4 +1,6 @@
-//! Channel：所有者建频道、分发密钥、发布；订阅者只收。
+//! Channel：所有者建频道、分发密钥、发布；订阅者的订阅与收信封见 `ops::subscribe`。
+//!
+//! 这里只有所有者侧的事：建频道时把分发信封逐个送到订阅者，发布时只借用频道对象。
 
 use std::collections::BTreeMap;
 
@@ -9,7 +11,7 @@ use meshline_message::{ChannelOutlet, Conversation};
 use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::hex;
-use crate::node::{HeldChannel, Node, message_id, now_ms};
+use crate::node::{HeldChannel, Node, SubscribedChannel, message_id, now_ms};
 use crate::wire::{MessagePort, NodeFrame};
 
 impl Node {
@@ -49,6 +51,7 @@ impl Node {
             HeldChannel {
                 channel,
                 conversation,
+                name: name.to_owned(),
             },
         );
         Ok(id)
@@ -108,11 +111,10 @@ impl Node {
         self.record_outbound(id, conversation, body);
         Ok(id)
     }
-
     /// 本端订阅成功的频道。
     #[must_use]
     pub async fn subscriptions(&self) -> Vec<ChannelId> {
-        self.subscriptions.lock().await.clone()
+        self.subscriptions.lock().await.keys().copied().collect()
     }
 
     /// 收下一份频道分发信封。发件人必须是这个频道的所有者。
@@ -130,13 +132,24 @@ impl Node {
                 identity: from.to_string(),
             })?;
         // 分发信封可能因为传输层重发而到两次：同一个频道已经装好了就不再装一遍。
-        if self.subscriptions.lock().await.contains(&grant.channel()) {
+        if self
+            .subscriptions
+            .lock()
+            .await
+            .contains_key(&grant.channel())
+        {
             return Ok(());
         }
         let mut service = self.message.lock().await;
         service.install_channel_grant(&owner, &grant)?;
         drop(service);
-        self.subscriptions.lock().await.push(grant.channel());
+        self.subscriptions.lock().await.insert(
+            grant.channel(),
+            SubscribedChannel {
+                owner: owner.id(),
+                name: None,
+            },
+        );
         Ok(())
     }
 }

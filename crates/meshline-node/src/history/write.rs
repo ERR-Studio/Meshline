@@ -1,0 +1,101 @@
+//! 写路径：追加一条消息、记一次状态推进、软删除一条消息。
+//!
+//! 三种写在盘上都是「追加一条记录」，区别只在记录种类。软删除因此不是删掉消息，而是再写一条
+//! 「本端不再展示它」——消息本体与它当时的状态都留在文件里。
+
+use meshline_core::MessageId;
+use meshline_message::MessageState;
+
+use crate::conversation::ConversationRef;
+use crate::error::NodeError;
+
+use super::{Draft, History, Record, log};
+
+impl History {
+    /// 追加一条消息，返回它的游标。
+    ///
+    /// # Errors
+    ///
+    /// 日志读不出来、写不进去或淘汰重写失败时返回错误。
+    pub fn append(&self, conversation: ConversationRef, draft: Draft) -> Result<u64, NodeError> {
+        self.with_log(conversation, |history, key, log| {
+            let seq = log.next_seq;
+            let record = Record::Message {
+                seq,
+                id: draft.id,
+                direction: draft.direction,
+                sender: draft.sender,
+                sent_at_ms: draft.sent_at_ms,
+                state: draft.state,
+                body: draft.body,
+            };
+            log::append(&history.path_of(conversation), &record)?;
+            log.records.push(record);
+            log.next_seq = seq + 1;
+            history.enforce_cap(key, log)?;
+            Ok(seq)
+        })
+    }
+
+    /// 记一次状态推进。状态推进也追加记录，旧记录不改。
+    ///
+    /// # Errors
+    ///
+    /// 日志写不进去时返回错误。
+    pub fn record_state(
+        &self,
+        conversation: ConversationRef,
+        id: MessageId,
+        state: MessageState,
+    ) -> Result<(), NodeError> {
+        self.with_log(conversation, |history, _, log| {
+            let known = log.records.iter().any(|record| match record {
+                Record::Message { id: known, .. } => *known == id,
+                Record::Hide { .. } | Record::State { .. } => false,
+            });
+            if !known {
+                return Ok(());
+            }
+            let record = Record::State {
+                seq: log.next_seq,
+                id,
+                state,
+            };
+            log::append(&history.path_of(conversation), &record)?;
+            log.records.push(record);
+            log.next_seq += 1;
+            Ok(())
+        })
+    }
+
+    /// 软删除：本端不再展示这条消息，记录留在盘上。
+    ///
+    /// 返回是否真的隐藏了（已经隐藏过或本端没有这条消息时为 `false`）。
+    ///
+    /// # Errors
+    ///
+    /// 日志写不进去时返回错误。
+    pub fn hide(&self, conversation: ConversationRef, id: MessageId) -> Result<bool, NodeError> {
+        self.with_log(conversation, |history, _, log| {
+            let hidden = log.records.iter().any(|record| match record {
+                Record::Hide { id: hidden, .. } => *hidden == id,
+                Record::Message { .. } | Record::State { .. } => false,
+            });
+            let known = log.records.iter().any(|record| match record {
+                Record::Message { id: known, .. } => *known == id,
+                Record::Hide { .. } | Record::State { .. } => false,
+            });
+            if hidden || !known {
+                return Ok(false);
+            }
+            let record = Record::Hide {
+                seq: log.next_seq,
+                id,
+            };
+            log::append(&history.path_of(conversation), &record)?;
+            log.records.push(record);
+            log.next_seq += 1;
+            Ok(true)
+        })
+    }
+}

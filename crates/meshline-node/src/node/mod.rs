@@ -31,9 +31,11 @@ use crate::roles::RoleConfig;
 use crate::storage::StoragePlane;
 use crate::wire::{InboxQueue, ObservedChannel};
 
+pub(crate) mod channels;
 pub(crate) mod discovery;
 pub(crate) mod events;
 pub(crate) mod genesis;
+pub mod groups;
 mod introspect;
 
 /// 等对端材料的预算。端到端测试与真实启动都用它，所以它必须够短、也够长。
@@ -45,6 +47,16 @@ pub(crate) struct HeldChannel {
     pub(crate) channel: meshline_crypto::Channel,
     /// 订阅者清单，发送时按它取收件身份。
     pub(crate) conversation: Conversation,
+    /// 建频道时给的名字。只有所有者知道它：规格没有让频道名随分发信封走。
+    pub(crate) name: String,
+}
+
+/// 一个订阅中的频道。
+pub(crate) struct SubscribedChannel {
+    /// 所有者身份：频道消息的签名只认它。
+    pub(crate) owner: IdentityId,
+    /// 订阅者看到的频道名。分发信封不携带名字，所以这里通常是 `None`。
+    pub(crate) name: Option<String>,
 }
 
 /// 装配完成、正在服务的节点。
@@ -73,8 +85,10 @@ pub struct Node {
     pub(crate) history: History,
     /// 本端发出的消息落在哪个会话，状态推进时按它写回历史。
     pub(crate) sent: std::sync::Mutex<crate::ops::history::SentIndex>,
+    /// 本端持有的群：群状态、群主签发过的记录与自己的发送链。
+    pub(crate) groups: Mutex<BTreeMap<meshline_crypto::GroupId, groups::HeldGroup>>,
     pub(crate) channels: Mutex<BTreeMap<meshline_crypto::ChannelId, HeldChannel>>,
-    pub(crate) subscriptions: Mutex<Vec<meshline_crypto::ChannelId>>,
+    pub(crate) subscriptions: Mutex<BTreeMap<meshline_crypto::ChannelId, SubscribedChannel>>,
     pub(crate) discovery: Discovery,
     /// 这次入网打算走哪几步（bootstrap 可能缺席，DHT 阶段永远在）。
     pub(crate) discovery_plan: DiscoveryPlan,

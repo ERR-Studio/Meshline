@@ -17,6 +17,9 @@ const KIND_MESSAGE: u8 = 4;
 const KIND_SESSION_READY: u8 = 5;
 const KIND_SHARD_REQUEST: u8 = 6;
 const KIND_SHARD_REPLY: u8 = 7;
+const KIND_GROUP_LOG: u8 = 8;
+const KIND_GROUP_KEY: u8 = 9;
+const KIND_SUBSCRIBE: u8 = 10;
 
 /// 节点之间的一帧。
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -37,6 +40,12 @@ pub enum NodeFrame {
     ShardRequest(Vec<u8>),
     /// 一条分片回执。只交给在等它的那次请求，不触发任何应答。
     ShardReply(Vec<u8>),
+    /// 一个群的完整记录流（群主身份、群名与逐条签名的管理记录）。
+    GroupLog(Vec<u8>),
+    /// 一个群发送者的链起点（`SenderKeyDistribution` 的线格式）。
+    GroupKey(Vec<u8>),
+    /// 「我想订阅这个频道」（频道标识的字节）。所有者回一份分发信封。
+    Subscribe(Vec<u8>),
 }
 
 impl NodeFrame {
@@ -50,7 +59,10 @@ impl NodeFrame {
             | Self::Grant(bytes)
             | Self::Message(bytes)
             | Self::ShardRequest(bytes)
-            | Self::ShardReply(bytes) => bytes.len(),
+            | Self::ShardReply(bytes)
+            | Self::GroupLog(bytes)
+            | Self::GroupKey(bytes)
+            | Self::Subscribe(bytes) => bytes.len(),
         }
     }
 
@@ -66,6 +78,9 @@ impl NodeFrame {
             Self::SessionReady => (KIND_SESSION_READY, &[]),
             Self::ShardRequest(bytes) => (KIND_SHARD_REQUEST, bytes),
             Self::ShardReply(bytes) => (KIND_SHARD_REPLY, bytes),
+            Self::GroupLog(bytes) => (KIND_GROUP_LOG, bytes),
+            Self::GroupKey(bytes) => (KIND_GROUP_KEY, bytes),
+            Self::Subscribe(bytes) => (KIND_SUBSCRIBE, bytes),
         };
         let mut out = Vec::with_capacity(1 + body.len());
         out.push(kind);
@@ -93,6 +108,9 @@ impl NodeFrame {
             KIND_SESSION_READY => Ok(Self::SessionReady),
             KIND_SHARD_REQUEST => Ok(Self::ShardRequest(body)),
             KIND_SHARD_REPLY => Ok(Self::ShardReply(body)),
+            KIND_GROUP_LOG => Ok(Self::GroupLog(body)),
+            KIND_GROUP_KEY => Ok(Self::GroupKey(body)),
+            KIND_SUBSCRIBE => Ok(Self::Subscribe(body)),
             _ => Err(ChannelError::Malformed {
                 kind: ChannelKind::Internet,
                 reason: "unknown node frame kind",

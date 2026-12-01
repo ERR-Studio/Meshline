@@ -103,8 +103,9 @@ pub(super) fn append(path: &Path, record: &Record) -> Result<(), NodeError> {
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        // 目录 fsync 失败不该让一次已经落盘的追加失败：文件在，目录项大概率也在。
-        let _ = sync_dir(dir);
+        // 目录项没落盘，就等于这条记录随时可能整个消失：fsync 失败要报上去，调用方据此不回确认，
+        // 发送方重发。文件里可能已经多了一条，重读按帧边界处理，不会读错。
+        sync_dir(dir)?;
     }
     Ok(())
 }

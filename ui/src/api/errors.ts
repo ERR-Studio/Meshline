@@ -6,6 +6,9 @@ import type { ClientApiErrorKind, ClientApiFailure } from './types';
 const KIND_DETAIL: Record<ClientApiErrorKind, string> = {
   'node-not-wired': '这件事需要真实节点，当前外壳里的客户端是明确标注的替身实现',
   'node-unavailable': '节点没有起来：原因见上方，界面不会显示空列表代替它',
+  'vault-locked': '本端状态库锁着：这台机器没有可用的系统密钥库，需要一次口令才能打开',
+  'vault-tampered':
+    '本端状态的密文没能通过校验：文件被改过、被截断，或不是这把钥匙写的。重输口令打不开它',
   'stand-in': '这条路径上仍然是一个有名字的替身实现，不提供真实数值',
   'internal': '外壳内部的一次失败，原因见详情',
   'shell-unavailable': '界面没有运行在 Tauri 外壳里，取不到任何后端',

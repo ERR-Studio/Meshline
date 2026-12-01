@@ -19,6 +19,7 @@ import type {
   MessageState,
   Startup,
 } from '../api/types';
+import { lockOf, unlockWith, vault } from './vault';
 
 /** 侧栏可切换的区块。`chat` 的具体视图由选中会话的类型决定。 */
 export type Screen = 'conversations' | 'chat' | 'contacts' | 'settings';
@@ -148,7 +149,32 @@ export async function boot(): Promise<void> {
     session.startupFailure = failureOf('startup', cause);
     return;
   }
+  // 状态库锁着时节点起不来，但这不是一条「节点坏了」：界面要问一次口令，然后把该看的接着看完。
+  const lock = lockOf(session.startup);
+  vault.lock = lock;
+  if (lock !== null) {
+    return;
+  }
   await refreshConversations();
+}
+
+/**
+ * 交一句口令去解锁，成功之后接着做启动那一步：角色、会话列表，以及刚才打开着的那个会话。
+ *
+ * 口令只以参数形式经过这里，不落进 `session`。解锁本身失败时返回那条失败（界面据此重问，或者
+ * 在文件变了的时候停止重问），不改动任何已经显示出来的数据。
+ */
+export async function unlockVault(passphrase: string): Promise<ClientApiFailure | null> {
+  const failure = await unlockWith(api('unlock'), passphrase);
+  if (failure !== null) {
+    return failure;
+  }
+  // 解锁之后节点才起得来：把启动时被挡下的那些读补上，而不是让用户自己去点一遍。
+  await boot();
+  if (session.selectedId !== null) {
+    await openConversation(session.selectedId);
+  }
+  return null;
 }
 
 /** 重新拉会话列表。空列表是合法结果，界面据此显示空状态。 */

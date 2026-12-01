@@ -36,6 +36,7 @@ export function createTauriClient(): ClientApi {
   return {
     startup: () => call<Startup>('startup', 'startup'),
     conversations: () => call<Conversation[]>('conversations', 'conversations'),
+    unlock: (passphrase) => call<void>('unlock', 'unlock', { passphrase }),
     messages: (conversationId) => call<Message[]>('messages', 'messages', { conversationId }),
     sendMessage: (conversationId, body) =>
       call<Message>('sendMessage', 'send_message', { conversationId, body }),

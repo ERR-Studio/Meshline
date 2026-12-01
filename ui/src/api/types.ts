@@ -42,6 +42,11 @@ export interface NodeStatus {
   readonly running: boolean;
   /** 起不来时的原因原文。 */
   readonly failure?: string;
+  /**
+   * 那条失败的类别。界面按类别分支，不解析上面的文案：`vault-locked` 要问一次口令，
+   * `vault-tampered` 不是重输能解决的。
+   */
+  readonly failureKind?: ClientApiErrorKind;
   /** 本端身份指纹（`MHL1-…`），供线下核对。 */
   readonly identity?: string;
   /** 本端的通道标识。 */
@@ -160,6 +165,8 @@ export interface Contact {
 export type ClientApiErrorKind =
   | 'node-not-wired'
   | 'node-unavailable'
+  | 'vault-locked'
+  | 'vault-tampered'
   | 'stand-in'
   | 'shell-unavailable'
   | 'not-found'

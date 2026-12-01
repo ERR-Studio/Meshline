@@ -65,8 +65,9 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 ## ClientApi 接缝
 
 - `src-tauri/src/client/api.rs`：`ClientApi` trait。读路径返回 `Startup` / 会话 / 消息，写路径返回
-  `ClientApiError`（`node-unavailable`、`stand-in`、`not-found`、`config-invalid`、`invalid-request`、
-  `internal`；`node-not-wired` 只剩替身会用）。
+  `ClientApiError`（`node-unavailable`、`vault-locked`、`vault-tampered`、`stand-in`、`not-found`、
+  `config-invalid`、`invalid-request`、`internal`；`node-not-wired` 只剩替身会用）。`vault-locked`
+  是「问一次口令还能打开」，`vault-tampered` 是「文件变了，重输没有用」——两件事在界面上是两屏。
 - `src-tauri/src/client/errors.rs`：失败形状。UI 只按类别分支，不解析后端文案。
 - `src-tauri/src/client/types.rs`、`startup.rs`：线上形状，字段名与 `ui/src/api/types.ts` 一一对应，
   由单元测试钉住序列化结果。

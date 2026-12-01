@@ -5,12 +5,14 @@ import { computed } from 'vue';
 import AppSidebar from './components/AppSidebar.vue';
 import EmptyState from './components/EmptyState.vue';
 import StartupError from './components/StartupError.vue';
+import UnlockScreen from './components/UnlockScreen.vue';
 import ChannelView from './screens/ChannelView.vue';
 import ContactAddView from './screens/ContactAddView.vue';
 import DirectChatView from './screens/DirectChatView.vue';
 import GroupView from './screens/GroupView.vue';
 import SettingsView from './screens/SettingsView.vue';
 import { session } from './state/session';
+import { vault } from './state/vault';
 
 const selected = computed(
   () => session.conversations.find((item) => item.id === session.selectedId) ?? null,
@@ -18,7 +20,11 @@ const selected = computed(
 </script>
 
 <template>
-  <div v-if="session.startupFailure" class="shell shell--single">
+  <!-- 状态库锁着时先开门：这一屏之前不显示任何会话，密钥库那条路上它永远不会出现。 -->
+  <div v-if="vault.lock" class="shell shell--single">
+    <UnlockScreen :failure="vault.lock" />
+  </div>
+  <div v-else-if="session.startupFailure" class="shell shell--single">
     <StartupError title="角色配置读取失败" :failure="session.startupFailure" />
   </div>
   <div v-else-if="session.startup === null" class="shell shell--single">

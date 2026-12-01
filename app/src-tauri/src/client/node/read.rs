@@ -22,6 +22,7 @@ impl NodeClientApi {
     pub(super) fn snapshot(&self) -> Result<Startup, ClientApiError> {
         let profile = self.host.profile()?;
         let node = self.host.attempt();
+        let failure = self.host.failure();
         Ok(Startup {
             role: profile.snapshot.clone(),
             capabilities: Capability::COMPILED_IN
@@ -36,7 +37,8 @@ impl NodeClientApi {
             },
             node: NodeStatus {
                 running: node.is_some(),
-                failure: self.host.failure().map(|failure| failure.detail),
+                failure: failure.as_ref().map(|failure| failure.detail.clone()),
+                failure_kind: failure.as_ref().map(|failure| failure.kind),
                 identity: node
                     .as_ref()
                     .map(|node| meshline_crypto::Fingerprint::of(&node.identity()).to_text()),

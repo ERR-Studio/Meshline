@@ -7,6 +7,8 @@
 
 use serde::Serialize;
 
+use crate::client::errors::ClientApiErrorKind;
+
 /// 角色配置的来源：文件，或普通用户设备的默认值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -54,6 +56,10 @@ pub struct NodeStatus {
     /// 起不来时的原因原文。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// 那条失败的类别。界面按类别分支（`vault-locked` 要问一次口令、`vault-tampered` 不是重输能
+    /// 解决的），而不是去解析上面那段文案。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<ClientApiErrorKind>,
     /// 本端身份指纹（`MHL1-…`），便于线下核对。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,

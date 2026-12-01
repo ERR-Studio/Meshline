@@ -65,6 +65,14 @@ export interface ClientApi {
   /** 请频道所有者分发密钥给自己。请求发出不等于订阅成功。 */
   subscribeChannel?(owner: string, channel: string): Promise<void>;
 
+  /**
+   * 用一句口令解锁本端状态库（只在没有系统密钥库的机器上出现）。
+   *
+   * 成功之后节点下一次启动就用这把钥匙。失败时抛 `vault-locked`（口令不对，可以重输）或
+   * `vault-tampered`（文件变了，重输没用）。口令只以参数形式经过这里，不留副本。
+   */
+  unlock?(passphrase: string): Promise<void>;
+
   /** 保存一个换来的公钥。 */
   addContact(exchange: ContactExchange): Promise<Contact>;
 

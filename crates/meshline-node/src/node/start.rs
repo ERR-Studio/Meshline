@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 启动顺序与启动日志。
 //!
-//! 顺序是有意的：状态库与身份先于一切，服务先于通道（消息服务必须有地方记账与存放），通道先于
-//! 发现（发现拿到的是可以拨号的 peer）。每一步不可用都直接返回错误，不留下半个节点。
+//! 顺序是有意的：状态库与身份先于一切，服务先于通道，通道先于发现；每一步不可用都直接返回错误。
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,7 +23,9 @@ use crate::transport;
 use crate::vault::Vault;
 use crate::wire::{InboxQueue, ObservedChannel};
 
+mod seal;
 mod state;
+pub(super) mod supplied;
 pub(super) mod unlock;
 
 impl Node {
@@ -39,7 +40,7 @@ impl Node {
         Self::start_inner(config, vault, None).await
     }
 
-    /// 按配置文件启动，并注入一个内容存放面（只给端到端测试：两个节点共享一个面才扮得成一个集群）。
+    /// 按配置文件启动，并注入一个内容存放面（只给端到端测试：两个节点共享一个面才扮得成集群）。
     ///
     /// # Errors
     ///
@@ -79,7 +80,7 @@ impl Node {
             .key_path()
             .ok_or_else(|| NodeError::unsupported("the keystore path", "node.identity_key_path"))?;
         // 1. 迁移：升级之前留下的明文状态逐份封盘。失败即停，出错的那份保持原样。
-        unlock::seal_legacy(&vault, &config, &key_path)?;
+        seal::seal_legacy(&vault, &config, &key_path)?;
 
         // 2. 身份：主密钥、设备子密钥、本设备的授权记录。
         let keystore = Keystore::open(&vault, &key_path)?;
@@ -102,8 +103,7 @@ impl Node {
         // 3b. 历史、群与频道：三样都从盘上读回来，打不开就启动失败。
         let state = state::restore(&vault, &config)?;
 
-        // 4. 传输通道：角色决定它监听什么、是否提供中继。排在存储前面，因为存储的远端腿就长在这条
-        // 通道上：分片要经它搬去别的节点。顺序仍遵守「身份先于一切、服务先于通道」。
+        // 4. 传输通道：角色决定它监听什么、是否提供中继。排在存储前面，因为存储的远端腿长在这条通道上。
         let internet = transport::internet_config(&config)?;
         let started = InternetChannel::start_with_identity(
             transport::transport_keypair(&keystore)?,

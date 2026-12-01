@@ -22,6 +22,8 @@ mod keychain;
 mod metadata;
 mod migrate;
 mod passphrase;
+mod provision;
+pub mod source;
 mod state_key;
 mod unlock;
 
@@ -35,8 +37,8 @@ pub use state_key::StateKey;
 
 /// 一份已解锁的本端状态库。
 ///
-/// 它只持有一把内存里的设备密钥和 `data_dir`：读写状态文件的两个入口都在这里，调用方不碰 nonce、
-/// 不碰 AAD，也不可能「忘了加密」。
+/// 它只持有内存里的一把设备密钥和 `data_dir`：状态文件的两个入口都在这里，调用方碰不到 nonce 与
+/// AAD，也就不可能「忘了加密」。
 #[derive(Clone)]
 pub struct Vault {
     key: StateKey,
@@ -50,8 +52,17 @@ impl Vault {
     ///
     /// 元数据损坏、密钥库条目缺失、口令不对、终端问不到口令时返回错误。
     pub fn unlock(dir: impl AsRef<Path>) -> Result<Self, VaultError> {
+        Self::unlock_with_source(dir, source::Source::Prompt)
+    }
+
+    /// 按默认策略解锁，口令由调用方给：`--passphrase-fd` 与界面走这条，不问终端。绑定密钥库的
+    /// `data_dir` 仍用密钥库；口令错永远是 [`VaultError::WrongPassphrase`]，与终端那条一致。
+    pub fn unlock_with_source(
+        dir: impl AsRef<Path>,
+        source: source::Source<'_>,
+    ) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = unlock::open_or_provision(dir, false)?;
+        let key = unlock::open_or_provision(dir, false, source)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -62,7 +73,7 @@ impl Vault {
     /// 这台机器没有可用的密钥库、条目缺失，或元数据绑定的是口令时返回错误。
     pub fn unlock_keychain_only(dir: impl AsRef<Path>) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = unlock::open_or_provision(dir, true)?;
+        let key = unlock::open_or_provision(dir, true, source::Source::Prompt)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -76,7 +87,7 @@ impl Vault {
         passphrase: &str,
     ) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = unlock::provision_with_passphrase(dir, passphrase)?;
+        let key = provision::provision_with_passphrase(dir, passphrase)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -90,7 +101,7 @@ impl Vault {
         passphrase: &str,
     ) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = unlock::with_passphrase(dir, passphrase)?;
+        let key = provision::with_passphrase(dir, passphrase)?;
         Ok(Self::with_key(dir, key))
     }
 
@@ -104,7 +115,7 @@ impl Vault {
         passphrase: &str,
     ) -> Result<Self, VaultError> {
         let dir = dir.as_ref();
-        let key = unlock::unlock_or_provision_with_passphrase(dir, passphrase)?;
+        let key = provision::unlock_or_provision_with_passphrase(dir, passphrase)?;
         Ok(Self::with_key(dir, key))
     }
 

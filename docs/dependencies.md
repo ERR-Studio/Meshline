@@ -53,6 +53,21 @@ cargo tree -i <crate>                 # 谁依赖它
   `sync-secret-service`（`dbus-secret-service` + **`vendored`**，后者把 libdbus 从源码编进来，所以
   `gates` job 不需要 `libdbus-1-dev`；`crypto-rust` 让 Secret Service 会话的 DH/AES-CBC 用纯 Rust
   实现而不是 OpenSSL）。三个 feature 都只在对应平台上编译。
+- **`Cargo.lock` 里有 `openssl`，但它不在构建图里。** `openssl`、`openssl-sys`、`openssl-macros`、
+  `openssl-src` 这四个包是 `dbus-secret-service` 的**可选**依赖（`crypto-openssl` feature，外加
+  `keyring` 的 `vendored` 里的 `openssl?/vendored` 边），而 Cargo 的锁文件按全部可选依赖求闭包，所以
+  它们会出现在 `Cargo.lock` 里。启用的 feature 是 `crypto-rust` 而不是 `crypto-openssl`，于是：
+
+  ```console
+  $ cargo tree -p meshline-node -e normal | grep -ci openssl
+  0
+  $ cargo tree -i openssl
+  warning: nothing to print.
+  ```
+
+  也就是说没有任何一行 Rust 代码链接 OpenSSL，`gates` 里也不需要 `libssl-dev`；`cargo deny` 对这四
+  个包的许可证与来源照样通过了。这一条留在这里，是因为只看 `Cargo.lock` 的人会合理地以为这个项目
+  引入了 OpenSSL。
 - **维护与审计状态**：由 hwchen 维护，Linux 后端 `dbus-secret-service` 属 open-source-cooperative；
   **没有第三方审计报告**，不声称有。它做的事只有「存取一段字符串」，失败时会明确回退到口令
   （`VaultError::Keyring` / `KeyMissing` 两条可分辨的错误）。

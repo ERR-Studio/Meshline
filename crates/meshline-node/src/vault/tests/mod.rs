@@ -33,3 +33,4 @@ fn vault(dir: &Path) -> Vault {
 mod migration;
 mod properties;
 mod sealing;
+mod source;

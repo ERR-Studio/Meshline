@@ -5,6 +5,7 @@
 
 ```
 meshline --config <file>             # 启动；角色全部来自配置文件
+meshline --config <file> --passphrase-fd 3   # 无人值守：口令从 fd 3 读，不进 argv 也不进环境
 meshline check-config --config <file>  # 离线校验
 meshline init-keystore --config <file> # 首次生成身份（0600）
 meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  # 创世仪式（≥3 条 --entry）
@@ -56,8 +57,8 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
   不是启动失败（`C-DISC-3`）。测试网构件里只有一个不可达的条目，所以测试运行的节点入不了网；等
   discovery 侧给出「带容量的 peer」之后，存储候选节点才有第二个来源。
 - **非 Unix 平台的 0600 语义待补**：Windows 上封盘文件用默认 ACL，没有显式的「只有本人可读」。
-- **口令只能从终端或界面来**：服务端无人值守启动（systemd 单元）还没有一条不经过终端、也不经过
-  `MESHLINE_PASSPHRASE` 这类环境变量的解锁路径。
+- **无人值守的凭据放在哪**：`--passphrase-fd <n>` 只保证口令不进 argv 与环境变量。凭据文件本身的
+  权限、它所在的卷被谁读得到，这一层不管；见 `docs/at-rest-encryption.md` 与 ADR-0015 §1.5。
 - **三个平台的密钥库成功路径没有在真机上跑过**：Linux Secret Service、macOS Keychain、Windows
   Credential Manager 的「存进去、取回来、删掉」都只在本机编过、调用过；测试覆盖的是**另一条分支**
   ——密钥库不可用（没有会话总线）时退回口令。真正的验证需要一台有登录会话的机器：在

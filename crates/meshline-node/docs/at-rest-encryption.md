@@ -61,6 +61,17 @@ data_dir/
 3. 两条都没有（非交互环境、密钥库条目被删），节点**拒绝启动**并说明原因。不存在「悄悄用一份固定的
    钥匙」「悄悄明文落盘」这两条路。
 4. 配置 `keystore = "os"` 时只认密钥库：密钥库不可用就失败，不退回口令。
+5. 无人值守的节点用 `--passphrase-fd <n>`：口令从那个文件描述符读一行，不经过终端。生产上就是
+   systemd 的 `LoadCredentialEncrypted=`（它给的正是一个只读 fd）：
+
+   ```ini
+   LoadCredentialEncrypted=vault.pass:/etc/meshline/vault.pass.enc
+   ExecStart=/usr/bin/meshline-node --config /etc/meshline/config.toml --passphrase-fd 3
+   ```
+
+   **没有 `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`。** 前者落在 `/proc/<pid>/cmdline`，
+   后者被每个子进程继承、可从 `/proc/<pid>/environ` 读到。fd 与终端两条路走同一段派生与同一个检查
+   值核对，所以口令错了永远是同一个 `WrongPassphrase`。
 
 ## 升级：明文如何变成密文
 

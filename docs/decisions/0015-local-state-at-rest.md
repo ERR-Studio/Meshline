@@ -31,6 +31,19 @@
 4. 密钥本身**不落盘**。盘上只有 `vault.toml`：来源、条目账号、Argon2id 参数，以及一段用设备密钥封
    起来的检查值。检查值让「口令错了」（`WrongPassphrase`）与「文件坏了」（`Tampered`）在解锁时就分
    得开——AEAD 层自己分不出这两件事。
+5. **无人值守的服务端有一条非终端入口，且只走文件描述符。** `--passphrase-fd <n>` 从给定的 fd 读一
+   行；生产上就是 systemd 的 `LoadCredential=` / `LoadCredentialEncrypted=`（它给的正是一个只读 fd）：
+
+   ```ini
+   [Service]
+   LoadCredentialEncrypted=vault.pass:/etc/meshline/vault.pass.enc
+   ExecStart=/usr/bin/meshline-node --config /etc/meshline/config.toml --passphrase-fd 3
+   ```
+
+   **没有 `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`。** 前者落在 `/proc/<pid>/cmdline`，
+   后者会被每个子进程继承、可从 `/proc/<pid>/environ` 读到——它们方便到一定会有人用，所以不做成
+   选项，而不是先做出来再想办法禁掉。fd 读进来的口令与终端问来的口令走同一段 Argon2id 派生与同一个
+   检查值核对，所以口令错了永远是同一个 `WrongPassphrase`，界面不必按「口令从哪来」分情况。
 
 ### 2. 盘上的字节
 
@@ -69,6 +82,9 @@
   就等于钥匙在。
 - **被键盘记录的口令**，以及**屏幕上的明文**。
 - **时间线与体积**：文件大小、修改时间、会话文件个数仍然可见。
+- **无人值守节点上凭据所在的那个地方**：`--passphrase-fd` 与 systemd 凭据做的是「不把口令放进
+  argv 与环境」，不是「保护那份凭据文件」。它落在哪、权限多松，这一层的保护就只剩那么多；被拷走的
+  `data_dir` 与拆走的硬盘仍然什么也拿不到，这是这一层真正保住的威胁。
 
 ### 5. 故意保持明文
 
@@ -107,8 +123,8 @@
   碰不到 nonce 与 AAD，也就无法「忘了加密」。
 - 新依赖：`chacha20poly1305`、`argon2`、`keyring`、`rpassword`。前三个属于 `B10` 的密码学依赖，
   评审记录在 `docs/dependencies.md`。
-- **无人值守的服务端现在没有解锁路径**：没有终端、没有密钥库时只能失败。要不要支持环境变量或
-  `init-vault` 子命令见「待拍板」。
+- **无人值守的服务端走 `--passphrase-fd`**（§1.5）：systemd 的 `LoadCredential=` 把它交给一个只读
+  fd。没有密钥库、没有 fd、也没有终端时节点仍然失败并说明是「锁着」。
 - 桌面端（`app/`）需要一条口令输入路径：外壳已经有 `unlock` 命令与 `vault-locked` 失败类别，界面
   一侧另行处理。
 - 平台的 0600 语义仍然只在 Unix 上成立；Windows 上封盘文件是默认 ACL，与本仓库原有的那条欠账同一处。
@@ -118,5 +134,4 @@
 ## 待拍板
 
 1. **本 ADR 需要 raiot 追认**：决策由 Captain 于 2026-12-01 拍板并下达，本文是把它写成决策记录。
-2. **无人值守服务端的解锁方式**：是否接受一条不经过终端、也不经过环境变量的路径（例如
-   `meshline init-vault` 从文件描述符读口令），或者明确「服务端必须有密钥库，否则必须有人输口令」。
+   无人值守节点的解锁方式（§1.5）同样是 Captain 在 2026-12-01 拍板的，一并待追认。

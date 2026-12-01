@@ -48,7 +48,7 @@ async fn the_owner_publishes_and_subscribers_only_receive() {
     let mut outlet = ChannelOutlet::new(
         conversation.clone(),
         publisher,
-        channel,
+        &channel,
         &owner.identity,
         vec![subscriber.id()],
     )
@@ -142,10 +142,11 @@ async fn a_channel_outlet_requires_the_owner_key() {
 
     // 就算拿到了 Channel 种类的凭证，交出的密钥不是所有者时也构造不出发布句柄。
     let forged = group.publisher(owner.id()).expect("owner is permitted");
+    let not_his = Channel::create(&owner.public(), "news").expect("channel");
     let error = meshline_message::ChannelOutlet::new(
         group.clone(),
         forged,
-        Channel::create(&owner.public(), "news").expect("channel"),
+        &not_his,
         &stranger.identity,
         Vec::new(),
     )
@@ -156,7 +157,7 @@ async fn a_channel_outlet_requires_the_owner_key() {
     let outlet = meshline_message::ChannelOutlet::new(
         group,
         forged,
-        channel,
+        &channel,
         &owner.identity,
         vec![stranger.id()],
     );

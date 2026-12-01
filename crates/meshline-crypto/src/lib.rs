@@ -61,7 +61,7 @@ pub use seed::Seed;
 pub use seal::{EnvelopeFields, MetadataOpener, MetadataSealer, Opener, SealedEnvelope, Sealer};
 #[cfg(feature = "std")]
 pub use session::{
-    Channel, ChannelGrant, ChannelId, ChannelKey, ChannelPost, GroupId, PrekeyBundle,
-    ReceivingChain, Role, SenderKey, SenderKeyDistribution, SenderKeyMessage, Session,
-    SessionHello, SessionMessage,
+    Channel, ChannelGrant, ChannelId, ChannelKey, ChannelPost, ChannelPublisher, GroupId,
+    PrekeyBundle, PublishPermit, ReceivingChain, Role, SenderKey, SenderKeyDistribution,
+    SenderKeyMessage, Session, SessionHello, SessionMessage,
 };

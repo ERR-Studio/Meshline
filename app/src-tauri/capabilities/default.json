@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "外壳不装任何插件：UI 只能调用 lib.rs 里注册的命令，命令层只转给 ClientApi。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

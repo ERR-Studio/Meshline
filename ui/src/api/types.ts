@@ -1,0 +1,97 @@
+//! ClientApi 的 TypeScript 侧类型，逐字对应 `app/src-tauri/src/client/api.rs` 的序列化形状。
+//!
+//! 改这里就要同步改那里：Rust 用 `camelCase` 序列化，字段名必须与本节一致。规格约束在这里
+//! 落成类型，而不是注释：
+//! - 会话类型只有三种（C-CONV-1），状态只有三种（C-SM-2），都没有第四种可选值。
+
+/** 三种会话类型。规格不允许新增第四种（C-CONV-1）。 */
+export type ConversationKind = 'direct' | 'group' | 'channel';
+
+/** 三态消息状态机。没有「已读」这个值，类型层面就表达不出已读回执（C-SM-2、C-MSG-5）。 */
+export type MessageState = 'localPendingChain' | 'onChainPendingDelivery' | 'delivered';
+
+/** 节点角色。与 `meshline_node::Role` 一一对应（C-ROLE-3）。 */
+export type Role = 'client' | 'relay' | 'storage' | 'bootstrap';
+
+/** 本端身份在会话里的位置。Channel 订阅者不是成员（规格「会话类型」），因此单独取值。 */
+export type SelfRole = 'owner' | 'member' | 'subscriber';
+
+/** 数据从哪来：真实节点，还是明确标注的替身实现。 */
+export type Provenance = 'node' | 'stand-in';
+
+/** 角色快照。角色只可能来自配置文件或客户端默认值，没有「命令行开关」这个来源（C-ROLE-3）。 */
+export interface RoleSnapshot {
+  readonly roles: readonly Role[];
+  readonly publicIp: string | null;
+  /** 角色取自哪个文件；默认角色时为平台默认路径。 */
+  readonly source: string;
+  /** `default` 表示文件不存在、按普通用户设备的默认角色启动。 */
+  readonly origin: 'file' | 'default';
+}
+
+/** 启动画面需要的一切。UI 显示的角色只能来自这里，不得自行推断。 */
+export interface Startup {
+  readonly role: RoleSnapshot;
+  /** 编译进这份二进制的全部能力，与角色无关（C-ROLE-4）。 */
+  readonly capabilities: readonly string[];
+  readonly nodeVersion: string;
+  readonly provenance: Provenance;
+}
+
+/** 会话列表中的一项。 */
+export interface Conversation {
+  readonly id: string;
+  readonly kind: ConversationKind;
+  readonly title: string;
+  /** 副标题：私聊显示对端身份指纹，群组显示成员数，Channel 显示订阅者数。 */
+  readonly subtitle: string;
+  readonly selfRole: SelfRole;
+  readonly lastMessageAtMs: number | null;
+}
+
+/** 一条消息及其本地状态。 */
+export interface Message {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly senderLabel: string;
+  readonly sentAtMs: number;
+  readonly state: MessageState;
+  /** 是否由本端发出，决定气泡左右与角色。 */
+  readonly fromSelf: boolean;
+  readonly body: string;
+}
+
+/** Coin 余额。真实数值只有节点能给，替身实现不编造数字。 */
+export interface CoinBalance {
+  readonly amount: string;
+  readonly unit: string;
+}
+
+/** 一次加好友交换。二维码与短码是规格仅有的两种方式（C-ID-2）。 */
+export interface ContactExchange {
+  readonly mode: 'qr' | 'short-code';
+  readonly value: string;
+}
+
+/** 已保存的联系人。只存在于本端（C-ID-1）。 */
+export interface Contact {
+  readonly id: string;
+  readonly label: string;
+  readonly fingerprint: string;
+}
+
+/** 受检的错误类别。UI 按类别给出固定文案，不解析后端字符串。 */
+export type ClientApiErrorKind =
+  | 'node-not-wired'
+  | 'shell-unavailable'
+  | 'not-found'
+  | 'config-invalid'
+  | 'invalid-request';
+
+/** ClientApi 的失败值。`node-not-wired` 表示这件事需要真实节点，替身实现不假装成功。 */
+export interface ClientApiFailure {
+  readonly kind: ClientApiErrorKind;
+  /** 被拒绝的操作名，例如 `sendMessage`。 */
+  readonly operation: string;
+  readonly detail: string;
+}

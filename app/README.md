@@ -1,0 +1,126 @@
+# app/ — Tauri v2 外壳
+
+一个窗口，装载 `ui/` 的构建产物，把角色配置文件读成界面能显示的角色，并把 `ClientApi` 接进 Tauri
+的命令层。Rust 侧刻意薄：不做业务判断，不碰加密，不碰网络——那些属于 `meshline-node`（C-ROLE-1、
+C-ROLE-2）。外壳不是第二个产品：产品始终只有 `meshline-node` 这一份二进制，桌面图标只是它的前端。
+
+## 怎么跑
+
+```bash
+pnpm install                 # 只装 @tauri-apps/cli
+pnpm --dir ../ui install     # UI 依赖
+
+pnpm dev                     # 开发：起 Vite（5173）并打开窗口
+pnpm build                   # 生产：构建 UI，编译 release，产出 .deb
+```
+
+Linux 需要系统库（CI 的 `app` job 就装这些）：
+
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+`pnpm check` 跑 `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`。
+
+`src-tauri` 是一个**独立 workspace**（根 `Cargo.toml` 用 `exclude` 把它排除）。原因很直接：Tauri
+依赖 webkit2gtk 等系统库，如果混进根工作区，`ci.yml` 的 fmt / clippy / test 门禁就会在没装系统库的
+runner 上失败。
+
+## 角色配置
+
+角色只从配置文件来，没有命令行开关，也没有第二个入口（C-ROLE-3、C-ROLE-6）。
+
+- 路径：环境变量 `MESHLINE_CONFIG`；没设置时用平台默认位置：
+  - Linux：`$XDG_CONFIG_HOME/meshline/config.toml`，否则 `~/.config/meshline/config.toml`
+  - macOS：`~/Library/Application Support/meshline/config.toml`
+  - Windows：`%APPDATA%\meshline\config.toml`
+- 文件不存在：按普通用户设备的默认角色（`client`）启动，界面显示「默认值」。
+- 文件存在但读不动、TOML 写错、出现未知字段、角色名未知、启用了需要公网地址的角色却没配
+  `public_ip`：**报错并在启动页显示原因**。不退回一个猜出来的角色——那会让一台本该转发或存储的
+  服务器悄悄降级。
+
+```toml
+# 普通用户设备：什么都不写就是这个结果
+roles = ["client"]
+
+# 自有服务器：公网地址 + 转发 + 存储
+roles = ["client", "relay", "storage"]
+public_ip = "203.0.113.7"
+```
+
+**格式是临时的。** 规格 §9 第 12 项（角色配置文件的格式与配置项）还没有 ADR，所以这里只认
+`roles` / `public_ip` 两个键，并且严格解析（`deny_unknown_fields`）：ADR 定稿后出现的键会当场报错，
+不会被静默忽略。角色的语义（哪些角色存在、谁需要公网地址、编译进来哪些能力）直接取自
+`meshline-node` 的类型，不在外壳里重写一遍。
+
+## ClientApi 接缝
+
+- `src-tauri/src/client/api.rs`：`ClientApi` trait 与失败类型。读路径返回 `Startup` / 会话 / 消息，
+  写路径返回 `ClientApiError`（`node-not-wired`、`not-found`、`config-invalid`、`invalid-request`）。
+- `src-tauri/src/client/types.rs`：线上形状，字段名与 `ui/src/api/types.ts` 一一对应，由单元测试
+  钉住序列化结果。
+- `src-tauri/src/client/standin.rs`：**唯一**的实现，名字就说明了它是替身。读路径返回
+  `catalogue.rs` 里的固定样本（四个会话，覆盖三种会话类型、三种消息状态和一个空会话），写路径
+  （`sendMessage`、`addContact`、`coinBalance`）一律返回 `node-not-wired`。没有假加密、假网络、
+  假余额，也没有假成功。
+- 命令层 `src-tauri/src/commands.rs` 只做转发，不吞错误。
+
+节点接线时要做的事：写一个实现 `ClientApi` 的 `NodeClientApi`（把角色配置交给 `meshline-node` 解
+析，把会话与消息转成 DTO），在 `lib.rs` 里换掉 `StandInClientApi`，其余不动。
+
+## 打包和体积
+
+`pnpm tauri build --bundles deb` 产出 `src-tauri/target/release/bundle/deb/*.deb`。CI 的 `app` job
+会把可执行文件与 `.deb` 的字节数写进 job summary，随时看「几 MB」这个目标有没有跑偏。规格的目标
+是单数字 MB 级别；系统 webview 由系统提供，不随包分发，这是这个方案能小的原因。
+
+## webview 差异风险清单（C-UI-2）
+
+三端不是同一个内核，不能假定行为一致。上线前每端至少验证下面这些：
+
+### Linux / WebKitGTK（本 PR 的打包目标）
+
+- **系统版本跨度**：Ubuntu 22.04 是 WebKitGTK 2.36，24.04 是 2.5x；`color-mix()`、`@import` 顺序、
+  `:has()` 的实现差别要实测。界面用到的 CSS 尽量停在两年前就稳定的特性集。
+- **字体**：无 `Noto Sans CJK` 的机器会退到别的 CJK 字体，中文行高与截断会变，需要看窄宽度下的
+  省略号行为。
+- **输入法**：IBus / Fcitx5 的候选窗定位与 `keydown.enter` 的交互——回车发送与候选确认容易打架，
+  必须用真实输入法测，不能只用 ASCII。
+- **高 DPI**：HiDPI 缩放下 1px 边框与头像形状（圆形 / 圆角方 / 方角）是否仍可区分。
+- **深色模式**：`prefers-color-scheme` 是否跟随系统；不跟随的发行版要考虑后续手动开关。
+- **渲染后端**：无 GPU 或软件渲染（`WEBKIT_DISABLE_COMPOSITING_MODE=1`）下滚动与渐变是否正常。
+
+### Windows / WebView2
+
+- **运行时依赖**：WebView2 采用常青版还是固定版；没装运行时的新机器是否需要引导安装。
+- **内核差异**：Chromium 系，但 `position: sticky`、`backdrop-filter`、滚动条样式与 Linux 不同。
+- **字体**：默认 `Microsoft YaHei` 的中文度量与 Linux 不同，会话行里的单行截断要重看。
+- **输入法**：微软拼音的候选窗与 Ctrl+Enter 之类组合键的冲突。
+- **剪贴板与拖拽**：后续粘贴短码要测系统剪贴板权限。
+- **文件名与路径**：角色配置路径是 `%APPDATA%`，含空格与中文用户名时启动要能读到。
+
+### iOS / WKWebView（后续）
+
+- **没有二级窗口**：只能单视图，Tauri 的多窗口方案在这里不可用。
+- **安全区**：刘海与底部条需要 `env(safe-area-inset-*)`，否则输入框会被遮住。
+- **键盘**：软键盘顶起布局的方式与桌面完全不同，`100vh` 会失真，需要 `100dvh` 或等价处理。
+- **输入事件**：`keydown` 的 Enter 语义在软键盘上不可靠，移动端应以按钮提交为主。
+- **渲染细节**：`color-mix()` 从 iOS 16.4 才有，老设备会掉色；滚动惯性（`-webkit-overflow-scrolling`）。
+- **后台与唤醒**：App 切后台后 webview 可能被挂起，长连接状态需要由节点侧维护，界面重进时重新拉。
+
+## 已知欠账
+
+- 只有 Linux 打包。Windows / macOS / 移动的打包在下方列出所需工具链，未在本 PR 实现。
+- `cargo deny` 只扫根工作区：`app/src-tauri` 是独立 workspace，它的依赖（tauri 及其传递依赖）目前
+  没有许可证与安全公告门禁。接线节点时一并补上门禁。
+- 图标是按几何图形生成的占位图，没有做正式品牌设计。
+
+## 后续打包所需工具链
+
+| 目标 | 需要什么 |
+| --- | --- |
+| Windows | MSVC 工具链（VS Build Tools + Windows SDK）、`rustup target add x86_64-pc-windows-msvc`、WebView2 运行时（Win11 自带，Win10 需引导安装）、打包用 WiX（`.msi`）或 NSIS（`.exe`）；Tauri 的 `bundle.targets` 改成 `["msi"]` 或 `["nsis"]`。 |
+| macOS | Xcode 15+ 与命令行工具、`rustup target add aarch64-apple-darwin x86_64-apple-darwin`、Apple Developer 证书与 notarytool 公证；`bundle.targets` 用 `dmg`。 |
+| iOS | Xcode 15+、`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`、`pnpm tauri ios init`、Apple 开发者账号与描述文件、真机调试；界面要按上面 WKWebView 的条目改布局。 |
+| Android | JDK 17+、Android SDK 与 NDK、`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`、`pnpm tauri android init`；webview 是系统 WebView（Chromium 系），与 WebView2 的行为相对接近。 |

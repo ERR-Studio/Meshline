@@ -24,10 +24,8 @@ async function publish(): Promise<void> {
   if (!canPublish.value) {
     return;
   }
-  const text = draft.value.trim();
-  if (await publishMessage(props.conversationId, text)) {
-    draft.value = '';
-  }
+  // 清草稿是 store 的事，而且只清刚发出去的那一段：发布在途时接着写的字不能被一起清掉。
+  await publishMessage(props.conversationId, draft.value.trim());
 }
 </script>
 

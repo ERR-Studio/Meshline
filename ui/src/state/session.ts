@@ -205,16 +205,25 @@ export async function loadMore(): Promise<void> {
   const generation = transcriptGeneration;
   session.loadingMore = true;
   session.moreFailure = null;
+  // 请求在途时推到列表里的消息比这一页还晚：它们必须留在页后面，不能因为先到就排到前面去。
+  const settled = new Set(session.messages.map((message) => message.id));
   try {
     const page = await fetchPage(id, session.nextCursor);
     if (generation !== transcriptGeneration || session.selectedId !== id) {
       return;
     }
-    const seen = new Set(session.messages.map((message) => message.id));
     const next = page.messages
-      .filter((message) => message.conversationId === id && !seen.has(message.id))
+      .filter((message) => message.conversationId === id && !settled.has(message.id))
       .map(withState);
-    session.messages = [...session.messages, ...next];
+    const fetched = new Set(next.map((message) => message.id));
+    const between = session.messages.filter(
+      (message) => !settled.has(message.id) && !fetched.has(message.id),
+    );
+    session.messages = [
+      ...session.messages.filter((message) => settled.has(message.id)),
+      ...next,
+      ...between,
+    ];
     session.nextCursor = page.next;
   } catch (cause) {
     session.moreFailure = failureOf('messages', cause);

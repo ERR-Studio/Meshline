@@ -4,7 +4,7 @@
 //! charging rules can be unit-tested through `Pallet::` methods without a signed origin.
 
 use frame_support::{ensure, pallet_prelude::DispatchResult, traits::Get};
-use meshline_chain_primitives::Hash;
+use meshline_chain_primitives::{receipt, Hash};
 
 use crate::{
     types::EnvelopeId, Economy, Error, Escrow, Event, Messages, Pallet, Rents, StorageRent,
@@ -16,6 +16,7 @@ impl<T: crate::Config> Pallet<T> {
     pub(crate) fn charge_message(
         payer: &T::AccountId,
         envelope: EnvelopeId,
+        recipient_key: [u8; 32],
         ciphertext_len: u32,
         hops_max: u8,
         custody_days_max: u32,
@@ -30,12 +31,15 @@ impl<T: crate::Config> Pallet<T> {
         let relay_budget = economy.relay_fee(bytes) * u128::from(hops_max);
         let custody_budget = economy.custody_fee(custody_days_max);
         Self::transfer_between(payer, &T::FeeSink::get(), fee)?;
-        let escrowed = relay_budget + custody_budget;
+        // The floor keeps the escrow account above the existential deposit, so a message too small
+        // to create the account still settles; it is refundable like the rest of the budget.
+        let escrowed = (relay_budget + custody_budget).max(economy.min_escrow);
         Self::transfer_between(payer, &Self::escrow_account(), escrowed)?;
         Messages::<T>::insert(
             envelope,
             Escrow {
                 payer: payer.clone(),
+                recipient: receipt::recipient_commitment(&recipient_key),
                 bytes,
                 hops_max,
                 opened_at: Self::now_secs(),
@@ -62,6 +66,10 @@ impl<T: crate::Config> Pallet<T> {
         days: u32,
     ) -> DispatchResult {
         ensure!(days > 0, Error::<T>::EmptyRental);
+        ensure!(
+            !Rents::<T>::contains_key(shard_root),
+            Error::<T>::RentalExists
+        );
         let rent = Economy::<T>::get().storage_rent(bytes, days);
         ensure!(rent > 0, Error::<T>::EmptyRental);
         Self::transfer_between(payer, &Self::escrow_account(), rent)?;

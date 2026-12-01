@@ -345,6 +345,8 @@ pub mod pallet {
         /// Fails when the treasury cannot cover the amount.
         pub fn pay_activation_subsidy(who: &T::AccountId, amount: u128) -> DispatchResult {
             Self::roll_window();
+            // A subsidy is a treasury outflow like any other: it must fit the month's allowance.
+            Self::ensure_within_allowance(amount)?;
             ensure!(Self::balance() >= amount, Error::<T>::SubsidyUnavailable);
             <T::Currency as Mutate<T::AccountId>>::transfer(
                 &Self::account(),

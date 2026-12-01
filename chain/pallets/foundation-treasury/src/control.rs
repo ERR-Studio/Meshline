@@ -36,11 +36,14 @@ impl<T: crate::Config> Pallet<T> {
         evidence: [u8; 32],
     ) -> DispatchResult {
         ensure!(Self::is_signer(who), Error::<T>::NotASigner);
+        // Roll the window first: otherwise a new month is judged against last month's spent budget.
+        Self::roll_window();
         let policy = Policy::<T>::get();
         Self::ensure_purpose(&policy, purpose)?;
         Self::ensure_within_allowance(amount)?;
         let id = NextProposalId::<T>::get();
         NextProposalId::<T>::put(id.wrapping_add(1));
+        let (_, required) = Self::current_control();
         Proposals::<T>::insert(
             id,
             SpendProposal {
@@ -49,6 +52,9 @@ impl<T: crate::Config> Pallet<T> {
                 purpose,
                 evidence,
                 created_at: Self::now_secs(),
+                // Set only when the threshold is first reached; the public lock starts there, so a
+                // proposer cannot open early and collect approvals after the lock has run out.
+                approved_at: (required <= 1).then(Self::now_secs),
                 approvals: 1,
                 state: ProposalState::Pending,
             },
@@ -76,6 +82,12 @@ impl<T: crate::Config> Pallet<T> {
         );
         Approvals::<T>::insert(id, username.clone(), ());
         proposal.approvals = proposal.approvals.saturating_add(1);
+        let (_, required) = Self::current_control();
+        if proposal.approvals >= required {
+            // The public lock starts when the spend first has enough approvals to be carried out,
+            // so a proposer cannot bank approvals after the review window has already run.
+            proposal.approved_at.get_or_insert(Self::now_secs());
+        }
         let approvals = proposal.approvals;
         Proposals::<T>::insert(id, proposal);
         Self::deposit_event(Event::Approved { id, approvals });
@@ -96,9 +108,8 @@ impl<T: crate::Config> Pallet<T> {
             proposal.approvals >= required,
             Error::<T>::NotEnoughApprovals
         );
-        let unlock_at = proposal
-            .created_at
-            .saturating_add(u64::from(policy.lock_days) * 86_400);
+        let approved_at = proposal.approved_at.ok_or(Error::<T>::NotEnoughApprovals)?;
+        let unlock_at = approved_at.saturating_add(u64::from(policy.lock_days) * 86_400);
         ensure!(Self::now_secs() >= unlock_at, Error::<T>::StillLocked);
         Self::ensure_purpose(&policy, proposal.purpose)?;
         Self::ensure_within_allowance(proposal.amount)?;

@@ -24,6 +24,10 @@ pub type EscrowId = u64;
 pub struct Escrow<AccountId> {
     /// The payer. Needed for refunds and for the same-identity rule; never published per-receipt.
     pub payer: AccountId,
+    /// Commitment to the recipient key that may authorise a payout from this escrow (ADR-0007 §3).
+    ///
+    /// Without it, any bonded relay could sign for an envelope it merely knows the hash of.
+    pub recipient: Hash,
     /// Ciphertext bytes of the envelope, for pro-rata relay accounting.
     pub bytes: u64,
     /// Hop budget the sender paid for.
@@ -153,6 +157,7 @@ mod tests {
     fn an_escrow_is_spent_only_when_both_budgets_are_gone() {
         let mut escrow = Escrow {
             payer: 1u8,
+            recipient: [0u8; 32],
             bytes: 0,
             hops_max: 1,
             opened_at: 0,

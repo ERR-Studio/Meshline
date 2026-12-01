@@ -26,7 +26,6 @@ impl<T: crate::Config> Pallet<T> {
         Self::hold_bond(who, amount)?;
         bond.relay_slots = bond.relay_slots.saturating_add(slots);
         Bonds::<T>::insert(who, bond);
-        Self::register_provider(who)?;
         Self::deposit_event(Event::Bonded {
             who: who.clone(),
             relay_slots: slots,
@@ -44,7 +43,9 @@ impl<T: crate::Config> Pallet<T> {
         Self::hold_bond(who, amount)?;
         bond.storage_gib = bond.storage_gib.saturating_add(gib);
         Bonds::<T>::insert(who, bond);
-        Self::register_provider(who)?;
+        // Only storage obligations are audited, so only they join the sweep list (C-INC-1 keeps the
+        // relay role independent: a relay-only account must never accrue storage absences).
+        Self::add_provider(who)?;
         Self::deposit_event(Event::Bonded {
             who: who.clone(),
             relay_slots: 0,
@@ -59,13 +60,18 @@ impl<T: crate::Config> Pallet<T> {
     /// A new identity must tie up `bond_activation` to be eligible, which is what makes a sybil
     /// identity cost more than the subsidy it can collect (ADR-0002 §4 rule 4).
     pub(crate) fn activate(who: &T::AccountId) -> DispatchResult {
+        ensure!(
+            !crate::Activated::<T>::contains_key(who),
+            Error::<T>::AlreadyActivated
+        );
         let mut bond = Bonds::<T>::get(who);
         ensure!(!bond.activated, Error::<T>::AlreadyActivated);
         let economy = Self::economy();
         Self::hold_bond(who, economy.bond_activation)?;
         bond.activated = true;
         Bonds::<T>::insert(who, bond);
-        Self::register_provider(who)?;
+        // Permanent, so withdrawing and re-bonding cannot collect a second subsidy.
+        crate::Activated::<T>::insert(who, ());
         let subsidy = economy.activation_subsidy;
         T::Subsidies::fund_activation(who, subsidy).map_err(|_| Error::<T>::SubsidyUnavailable)?;
         Self::deposit_event(Event::Activated {
@@ -102,8 +108,12 @@ impl<T: crate::Config> Pallet<T> {
             amount,
             Precision::BestEffort,
         )?;
+        let was_storage = bond.storage_gib > 0;
         Bonds::<T>::remove(who);
         UnbondAt::<T>::remove(who);
+        if was_storage {
+            Self::remove_provider(who);
+        }
         Self::deposit_event(Event::Unbonded {
             who: who.clone(),
             amount,
@@ -178,10 +188,6 @@ impl<T: crate::Config> Pallet<T> {
 
     fn hold_bond(who: &T::AccountId, amount: u128) -> DispatchResult {
         <T::Currency as MutateHold<T::AccountId>>::hold(&Self::hold_reason(), who, amount)
-    }
-
-    fn register_provider(who: &T::AccountId) -> DispatchResult {
-        crate::Pallet::<T>::add_provider(who)
     }
 
     fn now_secs() -> u64 {

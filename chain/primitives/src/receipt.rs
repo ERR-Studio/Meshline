@@ -4,9 +4,28 @@
 //! field: `work_id`, bytes and epoch are enough to pay, and nothing enough to draw a
 //! communication graph (`C-INC-5`, `C-SEC-6`).
 
-use crate::config::{EconomyConfig, SECONDS_PER_DAY};
-use crate::hash::{hash_parts, Hash, RECEIPT_DOMAIN};
+use crate::config::EconomyConfig;
+use crate::hash::{hash_parts, Hash, RECEIPT_DOMAIN, RECIPIENT_DOMAIN, RELAY_KEY_DOMAIN};
 use crate::merkle::merkle_root;
+
+/// Commitment a sender records so only the intended recipient can consent to a payout.
+///
+/// The chain never sees the recipient's key: it stores this hash, and a receipt presents the key.
+/// Without it any bonded relay could sign for an envelope it merely knows the hash of, and be paid
+/// out of a stranger's escrow.
+#[must_use]
+pub fn recipient_commitment(recipient_key: &[u8; 32]) -> Hash {
+    hash_parts(&[&[RECIPIENT_DOMAIN], recipient_key])
+}
+
+/// The receipt key a relay must use in `epoch`: `BLAKE3(0x05 ‖ relay ‖ epoch)`.
+///
+/// Binding the key to the relay's account makes a receipt non-transferable: a copied receipt is
+/// useless to anyone but the relay whose account derives the key.
+#[must_use]
+pub fn relay_epoch_key(relay: &[u8], epoch: u32) -> Hash {
+    hash_parts(&[&[RELAY_KEY_DOMAIN], relay, &epoch.to_le_bytes()])
+}
 
 /// Leaf of a relay delivery receipt:
 /// `BLAKE3(0x02 ‖ envelope_id ‖ relay_epoch_key ‖ bytes ‖ epoch)`.
@@ -44,16 +63,31 @@ pub fn receipt_root(leaves: &[Hash]) -> Hash {
     merkle_root(leaves)
 }
 
-/// Number of whole epochs in the submission window (72 hours is three one-day epochs).
+/// Number of epochs the submission window spans, derived from the configured epoch length.
+///
+/// Both are durations in seconds divided by `epoch_secs` rather than by a day: the epoch is the
+/// cross-module clock (`B14`), and a twelve-hour epoch must not shorten the 72-hour window.
 #[must_use]
 pub const fn window_epochs(cfg: &EconomyConfig) -> u32 {
-    (cfg.receipt_window_secs / SECONDS_PER_DAY) as u32
+    div_ceil(cfg.receipt_window_secs, cfg.epoch_secs)
 }
 
 /// Epochs after which an unsubmitted receipt is void and the escrow refunds instead.
 #[must_use]
 pub const fn void_epochs(cfg: &EconomyConfig) -> u32 {
-    (cfg.receipt_void_secs / SECONDS_PER_DAY) as u32
+    div_ceil(cfg.receipt_void_secs, cfg.epoch_secs)
+}
+
+const fn div_ceil(value: u64, divisor: u64) -> u32 {
+    if divisor == 0 {
+        return 0;
+    }
+    let quotient = value / divisor;
+    if value.is_multiple_of(divisor) {
+        quotient as u32
+    } else {
+        quotient as u32 + 1
+    }
 }
 
 /// Whether a receipt for `receipt_epoch` may still settle at `current_epoch`.
@@ -77,6 +111,26 @@ mod tests {
 
     fn cfg() -> EconomyConfig {
         EconomyConfig::ratified()
+    }
+
+    #[test]
+    fn a_relay_key_is_bound_to_the_relay_and_the_epoch() {
+        let a = relay_epoch_key(b"relay-a", 7);
+        assert_ne!(a, relay_epoch_key(b"relay-b", 7));
+        assert_ne!(a, relay_epoch_key(b"relay-a", 8));
+        assert_ne!(
+            recipient_commitment(&[9u8; 32]),
+            recipient_commitment(&[10u8; 32])
+        );
+    }
+
+    #[test]
+    fn a_shorter_epoch_keeps_the_window_at_seventy_two_hours() {
+        let mut economy = cfg();
+        economy.epoch_secs = 12 * 3_600;
+        assert_eq!(window_epochs(&economy), 6);
+        economy.epoch_secs = 172_800;
+        assert_eq!(window_epochs(&economy), 2);
     }
 
     #[test]

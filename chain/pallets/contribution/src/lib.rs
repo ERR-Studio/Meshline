@@ -161,6 +161,26 @@ pub mod pallet {
         ValueQuery,
     >;
 
+    /// The chain-authenticated seed for the current epoch's challenge, written at epoch close.
+    ///
+    /// Providers used to supply this value; that let one reuse a seed it had answers for. Here it is
+    /// the hash of a block the provider did not author, so the sample set is unpredictable.
+    #[pallet::storage]
+    pub type ChallengeSeed<T> = StorageValue<_, <T as frame_system::Config>::Hash, OptionQuery>;
+
+    /// Accounts permanently marked as having claimed the one-time activation subsidy.
+    #[pallet::storage]
+    pub type Activated<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, (), OptionQuery>;
+
+    /// What each receipt leaf has been paid so far, so a cap-withheld remainder stays claimable.
+    #[pallet::storage]
+    pub type ReceiptClaims<T> = StorageMap<_, Blake2_128Concat, Hash, u128, ValueQuery>;
+
+    /// Number of batches a relay has submitted in an epoch, so roots are never overwritten.
+    #[pallet::storage]
+    pub type BatchCount<T: Config> =
+        StorageMap<_, Twox64Concat, (u32, T::AccountId), u32, ValueQuery>;
+
     /// Every bonded provider, so the epoch close can find who did not answer.
     #[pallet::storage]
     pub type Providers<T: Config> =
@@ -169,7 +189,7 @@ pub mod pallet {
     /// Receipt batch roots, so anyone can prove a receipt was included.
     #[pallet::storage]
     pub type ReceiptBatches<T: Config> =
-        StorageMap<_, Twox64Concat, (u32, T::AccountId), ReceiptBatchRecord, OptionQuery>;
+        StorageMap<_, Twox64Concat, (u32, T::AccountId, u32), ReceiptBatchRecord, OptionQuery>;
 
     /// Receipt leaves already settled, which makes replay a no-op instead of a double payment.
     #[pallet::storage]
@@ -272,6 +292,8 @@ pub mod pallet {
             relay: T::AccountId,
             /// The epoch the work belongs to.
             epoch: u32,
+            /// Which batch of that epoch this is.
+            batch: u32,
             /// Root over the verified leaves.
             root: Hash,
             /// Receipts settled.
@@ -280,6 +302,15 @@ pub mod pallet {
             bytes: u64,
             /// Nano paid out.
             paid: u128,
+        },
+        /// The share cap withheld part of a relay payout; it is carried for its next claim.
+        ReceiptWithheld {
+            /// The relay that will be paid later.
+            relay: T::AccountId,
+            /// Nano withheld this time.
+            withheld: u128,
+            /// The epoch the work belongs to.
+            epoch: u32,
         },
         /// A receipt was shown to be part of a settled batch.
         ReceiptProven {
@@ -333,6 +364,10 @@ pub mod pallet {
         NoRelaySlot,
         /// Capacity was revoked by the long penalty rung.
         CapacityRevoked,
+        /// The receipt names a relay key that does not belong to the submitting account.
+        RelayKeyMismatch,
+        /// The batch repeats a receipt, which would pay twice for one delivery.
+        DuplicateReceipt,
         /// The provider has no dataset commitment.
         NoDataset,
         /// The treasury could not fund the subsidy.
@@ -460,11 +495,22 @@ pub mod pallet {
         pub fn submit_pdp_proof(
             origin: OriginFor<T>,
             epoch: u32,
-            challenge_block: Hash,
             proofs: ProofsOf,
         ) -> DispatchResult {
             let provider = ensure_signed(origin)?;
-            Self::verify_challenge(&provider, epoch, &challenge_block, &proofs)
+            Self::verify_challenge(&provider, epoch, &proofs)
+        }
+
+        /// Claim custody pay for holding an envelope the recipient has since fetched.
+        #[pallet::call_index(11)]
+        #[pallet::weight(crate::weights::receipts())]
+        pub fn claim_custody(
+            origin: OriginFor<T>,
+            receipt: crate::types::RetrievalReceipt,
+            days: u32,
+        ) -> DispatchResult {
+            let provider = ensure_signed(origin)?;
+            Self::verify_custody_claim(&provider, &receipt, days)
         }
 
         /// Settle a batch of recipient-signed relay receipts.
@@ -486,12 +532,13 @@ pub mod pallet {
             origin: OriginFor<T>,
             relay: T::AccountId,
             epoch: u32,
+            batch: u32,
             receipt: RelayReceipt,
             leaf_index: u32,
             path: crate::types::Path,
         ) -> DispatchResult {
             ensure_signed(origin)?;
-            Self::prove_inclusion(&relay, epoch, &receipt, leaf_index, &path)
+            Self::prove_inclusion(&relay, epoch, batch, &receipt, leaf_index, &path)
         }
     }
 

@@ -9,6 +9,9 @@ use crate::{
     mock::*, types::ShardAnchor, verifier, Datasets, Error, LastProof, Pallet, Revoked, Rules,
 };
 
+/// The writer that hands shards over and pays their rent.
+const WRITER: u64 = 5;
+
 fn chunk_bytes(shard: u32, leaf: u32) -> alloc::vec::Vec<u8> {
     let mut out = alloc::vec![0u8; 64];
     out[0..4].copy_from_slice(&shard.to_le_bytes());
@@ -58,8 +61,9 @@ fn anchor_with(
         .as_ref()
 }
 
-/// Set up a provider with a committed dataset and return it.
+/// Set up a provider with a committed dataset, and a writer who pre-paid its rent.
 fn provider_with_dataset(who: u64) -> Dataset {
+    start_epoch();
     assert_ok!(crate::Pallet::<Test>::add_storage_bond(&who, 1));
     let dataset = build_dataset(2, 4);
     let writer = ed25519::Pair::from_seed(&[9u8; 32]);
@@ -86,7 +90,29 @@ fn provider_with_dataset(who: u64) -> Dataset {
         dataset.shards,
         dataset.chunks
     ));
+    // The writer pre-pays rent against the set root the provider just committed; answering the
+    // challenge is what releases a day of it.
+    let set_root = merkle_root(&dataset.roots);
+    assert_ok!(crate::mock::Ledger::record_storage_write(
+        RuntimeOrigin::signed(WRITER),
+        set_root,
+        32 * 1_024,
+        7
+    ));
     dataset
+}
+
+/// The seed the chain stored, which is what the provider must answer against.
+fn chain_seed() -> Hash {
+    let hash = crate::ChallengeSeed::<Test>::get().expect("the epoch close seeds the challenge");
+    let mut out = [0u8; 32];
+    out.copy_from_slice(hash.as_ref());
+    out
+}
+
+/// Advance into a new epoch so the chain has written a seed, without auditing anyone.
+fn start_epoch() {
+    close_epoch();
 }
 
 fn proofs_for(who: u64, challenge_block: &Hash, dataset: &Dataset) -> crate::pallet::ProofsOf {
@@ -121,7 +147,7 @@ fn proofs_for(who: u64, challenge_block: &Hash, dataset: &Dataset) -> crate::pal
 
 #[test]
 fn the_committed_root_is_derived_from_the_writer_signed_anchors() {
-    new_test_ext(&[1]).execute_with(|| {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
         let dataset = provider_with_dataset(1);
         let committed = Datasets::<Test>::get(1).expect("committed");
         assert_eq!(committed.set_root, merkle_root(&dataset.roots));
@@ -167,32 +193,25 @@ fn committing_without_an_ack_is_refused() {
 
 #[test]
 fn an_honest_answer_is_accepted() {
-    new_test_ext(&[1]).execute_with(|| {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
         let dataset = provider_with_dataset(1);
-        let block_hash = [5u8; 32];
         let epoch = Pallet::<Test>::epoch_now();
-        let proofs = proofs_for(1, &block_hash, &dataset);
-        assert_ok!(crate::Pallet::<Test>::verify_challenge(
-            &1,
-            epoch,
-            &block_hash,
-            &proofs
-        ));
+        let proofs = proofs_for(1, &chain_seed(), &dataset);
+        assert_ok!(crate::Pallet::<Test>::verify_challenge(&1, epoch, &proofs));
         assert_eq!(LastProof::<Test>::get(1), Some(epoch));
     });
 }
 
 #[test]
 fn a_forged_chunk_is_refused() {
-    new_test_ext(&[1]).execute_with(|| {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
         let dataset = provider_with_dataset(1);
-        let block_hash = [5u8; 32];
         let epoch = Pallet::<Test>::epoch_now();
-        let mut proofs = proofs_for(1, &block_hash, &dataset);
+        let mut proofs = proofs_for(1, &chain_seed(), &dataset);
         let first = proofs.get_mut(0).expect("has samples");
         first.chunk = BoundedVec::try_from(alloc::vec![0xAA; 64]).expect("fits");
         assert_noop!(
-            crate::Pallet::<Test>::verify_challenge(&1, epoch, &block_hash, &proofs),
+            crate::Pallet::<Test>::verify_challenge(&1, epoch, &proofs),
             Error::<Test>::ProofInvalid
         );
     });
@@ -200,10 +219,9 @@ fn a_forged_chunk_is_refused() {
 
 #[test]
 fn three_absences_cost_a_tenth_of_the_bond() {
-    new_test_ext(&[1]).execute_with(|| {
-        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
+    new_test_ext(&[1, WRITER]).execute_with(|| {
+        provider_with_dataset(1);
         let held = Pallet::<Test>::held(&1);
-        close_epoch(); // starts the epoch counter
         for _ in 0..3 {
             close_epoch();
         }
@@ -215,9 +233,8 @@ fn three_absences_cost_a_tenth_of_the_bond() {
 
 #[test]
 fn five_absences_cost_the_rest_and_the_capacity() {
-    new_test_ext(&[1]).execute_with(|| {
-        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
-        close_epoch();
+    new_test_ext(&[1, WRITER]).execute_with(|| {
+        provider_with_dataset(1);
         for _ in 0..5 {
             close_epoch();
         }
@@ -229,18 +246,12 @@ fn five_absences_cost_the_rest_and_the_capacity() {
 
 #[test]
 fn answering_does_not_earn_an_absence() {
-    new_test_ext(&[1]).execute_with(|| {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
         let dataset = provider_with_dataset(1);
         close_epoch();
-        let block_hash = [6u8; 32];
         let epoch = Pallet::<Test>::epoch_now();
-        let proofs = proofs_for(1, &block_hash, &dataset);
-        assert_ok!(crate::Pallet::<Test>::verify_challenge(
-            &1,
-            epoch,
-            &block_hash,
-            &proofs
-        ));
+        let proofs = proofs_for(1, &chain_seed(), &dataset);
+        assert_ok!(crate::Pallet::<Test>::verify_challenge(&1, epoch, &proofs));
         close_epoch();
         assert!(crate::Absences::<Test>::get(1).iter().all(|e| *e != epoch));
     });
@@ -248,12 +259,12 @@ fn answering_does_not_earn_an_absence() {
 
 #[test]
 fn a_proof_for_the_wrong_epoch_is_refused() {
-    new_test_ext(&[1]).execute_with(|| {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
         let dataset = provider_with_dataset(1);
         let epoch = Pallet::<Test>::epoch_now();
-        let proofs = proofs_for(1, &[1u8; 32], &dataset);
+        let proofs = proofs_for(1, &chain_seed(), &dataset);
         assert_noop!(
-            crate::Pallet::<Test>::verify_challenge(&1, epoch + 1, &[1u8; 32], &proofs),
+            crate::Pallet::<Test>::verify_challenge(&1, epoch + 1, &proofs),
             Error::<Test>::ChallengeEpochMismatch
         );
     });

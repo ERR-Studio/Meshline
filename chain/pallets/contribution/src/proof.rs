@@ -8,10 +8,12 @@ use codec::Encode;
 use frame_support::{ensure, pallet_prelude::DispatchResult, BoundedVec};
 use meshline_chain_primitives::{compute_root, leaf_hash, merkle_root, pdp, verify_path, Hash};
 
+use pallet_meshline_ledger::settlement::EscrowSettlement;
+
 use crate::{
     types::{AnchorSigner, ShardAnchor, ShardProof, MAX_SHARDS},
-    verifier, Absences, CurrentEpoch, Datasets, Error, Event, LastProof, Pallet, Providers,
-    Revoked, Rules,
+    verifier, Absences, ChallengeSeed, CurrentEpoch, Datasets, Error, Event, LastProof, Pallet,
+    Providers, Revoked, Rules,
 };
 
 impl<T: crate::Config> Pallet<T> {
@@ -26,6 +28,13 @@ impl<T: crate::Config> Pallet<T> {
                 .map_err(|_| Error::<T>::TooManyProviders)
         })
         .map_err(Into::into)
+    }
+
+    /// Drop an account from the audited provider list, so retiring never exhausts the bound.
+    pub(crate) fn remove_provider(who: &T::AccountId) {
+        Providers::<T>::mutate(|providers| {
+            providers.retain(|provider| provider != who);
+        });
     }
 
     /// Record a writer-signed shard handoff.
@@ -122,7 +131,6 @@ impl<T: crate::Config> Pallet<T> {
     pub(crate) fn verify_challenge(
         provider: &T::AccountId,
         epoch: u32,
-        challenge_block: &Hash,
         proofs: &crate::pallet::ProofsOf,
     ) -> DispatchResult {
         let dataset = Datasets::<T>::get(provider).ok_or(Error::<T>::NoDataset)?;
@@ -130,7 +138,8 @@ impl<T: crate::Config> Pallet<T> {
             epoch == Self::epoch_now(),
             Error::<T>::ChallengeEpochMismatch
         );
-        let seed = pdp::challenge_seed(challenge_block, &provider.encode());
+        let block_seed = ChallengeSeed::<T>::get().ok_or(Error::<T>::ChallengeEpochMismatch)?;
+        let seed = pdp::challenge_seed(&seed_bytes::<T>(&block_seed), &provider.encode());
         let expected = pdp::samples(
             &seed,
             dataset.shards,
@@ -150,6 +159,8 @@ impl<T: crate::Config> Pallet<T> {
         }
         LastProof::<T>::insert(provider, epoch);
         Self::prune_absences(provider, epoch);
+        // Answering the challenge is what unlocks a day of rent; there is no other payout path.
+        <T::Ledger as EscrowSettlement<T::AccountId>>::settle_storage(&dataset.set_root, provider)?;
         Self::deposit_event(Event::ProofAccepted {
             provider: provider.clone(),
             epoch,
@@ -194,6 +205,7 @@ impl<T: crate::Config> Pallet<T> {
             // The chain only audits epochs it has seen: the first block that finds the counter at
             // zero starts it at the current epoch instead of retroactively penalising everyone.
             CurrentEpoch::<T>::put(now);
+            ChallengeSeed::<T>::put(frame_system::Pallet::<T>::parent_hash());
             return crate::weights::epoch_close();
         }
         // A long gap is capped at the ladder's window, so one wake-up cannot sweep an unbounded
@@ -202,6 +214,11 @@ impl<T: crate::Config> Pallet<T> {
         let from = closed.max(now.saturating_sub(window));
         let providers = Providers::<T>::get();
         for provider in providers.iter() {
+            // Only storage obligations are audited: a relay-only or activation-only account has
+            // nothing to prove, and punishing it would break the independent relay role (C-INC-1).
+            if !Datasets::<T>::contains_key(provider) {
+                continue;
+            }
             let answered = LastProof::<T>::get(provider);
             let missed: alloc::vec::Vec<u32> = (from..now)
                 .filter(|epoch| answered.is_none_or(|last| *epoch > last))
@@ -211,6 +228,8 @@ impl<T: crate::Config> Pallet<T> {
             }
         }
         CurrentEpoch::<T>::put(now);
+        // Re-seed from a block the provider did not author, so yesterday's sample set is worthless.
+        ChallengeSeed::<T>::put(frame_system::Pallet::<T>::parent_hash());
         crate::weights::epoch_close()
     }
 
@@ -270,5 +289,15 @@ impl<T: crate::Config> Pallet<T> {
     }
 }
 
-#[allow(unused_imports)]
-use frame_support::traits::Get as _;
+/// Squeeze the chain's block hash into the primitive hash type.
+///
+/// `frame_system::Config::Hash` is an opaque 32-byte hash in practice; the runtime sets it to
+/// `BlakeTwo256`, so the copy is exact. A shorter hash would be zero-padded rather than rejected,
+/// which still yields a seed the provider did not choose.
+fn seed_bytes<T: frame_system::Config>(block_hash: &<T as frame_system::Config>::Hash) -> Hash {
+    let mut out = [0u8; 32];
+    let source = block_hash.as_ref();
+    let take = source.len().min(32);
+    out[..take].copy_from_slice(&source[..take]);
+    out
+}

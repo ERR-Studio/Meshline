@@ -19,6 +19,9 @@ fn envelope(seed: u8) -> [u8; 32] {
     opaque_hash(&[&[seed]])
 }
 
+/// The recipient key every escrow in these tests authorises.
+const RECIPIENT: [u8; 32] = [4u8; 32];
+
 fn fee_sink_gained(before: u128) -> u128 {
     Pallet::<Test>::balance_of(&9_999) - before
 }
@@ -32,6 +35,7 @@ fn charging_a_message_moves_the_fee_and_escrows_the_provider_budget() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(7),
+            RECIPIENT,
             1024,
             2,
             1
@@ -56,7 +60,9 @@ fn charging_a_message_moves_the_fee_and_escrows_the_provider_budget() {
 #[test]
 fn a_sender_without_funds_is_rejected() {
     new_test_ext(&[1], 1_000).execute_with(|| {
-        assert!(crate::Pallet::<Test>::charge_message(&1, envelope(1), 1024, 2, 1).is_err());
+        assert!(
+            crate::Pallet::<Test>::charge_message(&1, envelope(1), RECIPIENT, 1024, 2, 1).is_err()
+        );
         assert!(Messages::<Test>::get(envelope(1)).is_none());
     });
 }
@@ -67,12 +73,13 @@ fn the_same_envelope_cannot_be_charged_twice() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(2),
+            RECIPIENT,
             512,
             1,
             0
         ));
         assert_noop!(
-            crate::Pallet::<Test>::charge_message(&1, envelope(2), 512, 1, 0),
+            crate::Pallet::<Test>::charge_message(&1, envelope(2), RECIPIENT, 512, 1, 0),
             Error::<Test>::EnvelopeExists
         );
     });
@@ -85,6 +92,7 @@ fn a_relay_is_paid_inside_the_window_and_refused_after_it() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(3),
+            RECIPIENT,
             2_048,
             2,
             0
@@ -93,6 +101,7 @@ fn a_relay_is_paid_inside_the_window_and_refused_after_it() {
         let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(3),
             &2,
+            &RECIPIENT,
             2_048,
             epoch,
         )
@@ -105,6 +114,7 @@ fn a_relay_is_paid_inside_the_window_and_refused_after_it() {
             <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
                 &envelope(3),
                 &2,
+                &RECIPIENT,
                 2_048,
                 epoch
             ),
@@ -119,6 +129,7 @@ fn a_payer_cannot_earn_from_its_own_envelope() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(4),
+            RECIPIENT,
             4_096,
             2,
             1
@@ -128,13 +139,19 @@ fn a_payer_cannot_earn_from_its_own_envelope() {
             <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
                 &envelope(4),
                 &1,
+                &RECIPIENT,
                 4_096,
                 epoch
             ),
             Error::<Test>::SelfPayment
         );
         assert_noop!(
-            <Pallet<Test> as EscrowSettlement<AccountId>>::settle_custody(&envelope(4), &1, 1),
+            <Pallet<Test> as EscrowSettlement<AccountId>>::settle_custody(
+                &envelope(4),
+                &1,
+                &RECIPIENT,
+                1
+            ),
             Error::<Test>::SelfPayment
         );
     });
@@ -149,6 +166,7 @@ fn the_single_source_cap_withholds_the_excess() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(5),
+            RECIPIENT,
             1_048_576,
             8,
             0
@@ -157,6 +175,7 @@ fn the_single_source_cap_withholds_the_excess() {
         let open = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(5),
             &2,
+            &RECIPIENT,
             1_048_576,
             epoch,
         )
@@ -165,6 +184,7 @@ fn the_single_source_cap_withholds_the_excess() {
         let second = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(5),
             &2,
+            &RECIPIENT,
             1_048_576,
             epoch,
         )
@@ -223,6 +243,7 @@ fn an_unclaimed_escrow_returns_to_its_payer_after_the_ttl() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(9),
+            RECIPIENT,
             1_024,
             2,
             2
@@ -257,4 +278,126 @@ fn settlement_reports_are_plain_data() {
         withheld: 1,
     };
     assert_eq!(settled.paid + settled.withheld, 6);
+}
+
+#[test]
+fn a_foreign_recipient_key_cannot_drain_the_escrow() {
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        uncapped();
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &1,
+            envelope(11),
+            RECIPIENT,
+            1_024,
+            1,
+            0
+        ));
+        let epoch = Pallet::<Test>::epoch();
+        assert_noop!(
+            <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+                &envelope(11),
+                &2,
+                &[99u8; 32],
+                1_024,
+                epoch
+            ),
+            Error::<Test>::RecipientMismatch
+        );
+    });
+}
+
+#[test]
+fn a_second_rent_for_the_same_shard_set_is_refused() {
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        let shard_root = envelope(12);
+        assert_ok!(crate::Pallet::<Test>::charge_storage(
+            &1,
+            shard_root,
+            1 << 30,
+            2
+        ));
+        assert_noop!(
+            crate::Pallet::<Test>::charge_storage(&2, shard_root, 1, 1),
+            Error::<Test>::RentalExists
+        );
+    });
+}
+
+#[test]
+fn a_message_too_small_to_create_an_account_still_settles() {
+    // The runtime's existential deposit is 1,000 nano; a one-hop 1-byte message escrows less.
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        uncapped();
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &1,
+            envelope(13),
+            RECIPIENT,
+            1,
+            1,
+            0
+        ));
+        let epoch = Pallet::<Test>::epoch();
+        let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(13),
+            &2,
+            &RECIPIENT,
+            1,
+            epoch,
+        )
+        .expect("the escrow floor keeps the account alive");
+        assert!(paid.paid > 0);
+    });
+}
+
+#[test]
+fn the_cap_carries_what_it_withholds_to_the_next_claim() {
+    new_test_ext(&[1, 2, 3], 10 * NANO_PER_COIN).execute_with(|| {
+        let mut economy = EconomyConfig::ratified();
+        economy.single_source_share_bp = 5_000; // 50%: visible and easy to reason about
+        Economy::<Test>::put(economy);
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &1,
+            envelope(14),
+            RECIPIENT,
+            1_048_576,
+            1,
+            0
+        ));
+        let epoch = Pallet::<Test>::epoch();
+        let first = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(14),
+            &2,
+            &RECIPIENT,
+            1_048_576,
+            epoch,
+        )
+        .expect("first claim");
+        assert!(first.withheld > 0);
+        // A second payer grows the relay's income, making room for the carried remainder.
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &3,
+            envelope(15),
+            RECIPIENT,
+            1_048_576,
+            1,
+            0
+        ));
+        let _ = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(15),
+            &2,
+            &RECIPIENT,
+            1_048_576,
+            epoch,
+        )
+        .expect("second payer");
+        let carried = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(14),
+            &2,
+            &RECIPIENT,
+            1_048_576,
+            epoch,
+        )
+        .expect("carried claim");
+        assert!(carried.paid > 0, "the withheld share is not forfeited");
+    });
 }

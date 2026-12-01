@@ -79,6 +79,8 @@ pub struct SpendProposal<AccountId> {
     pub evidence: Hash,
     /// Seconds since the Unix epoch when it was opened.
     pub created_at: u64,
+    /// When the required approval count was first reached; the public lock starts here.
+    pub approved_at: Option<u64>,
     /// Approvals recorded so far, the proposer's included.
     pub approvals: u32,
     /// Where it stands.

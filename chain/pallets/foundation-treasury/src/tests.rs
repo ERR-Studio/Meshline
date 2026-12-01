@@ -204,3 +204,55 @@ fn an_activation_subsidy_counts_against_the_window() {
         assert_eq!(ReleasedThisWindow::<Test>::get(), subsidy);
     });
 }
+
+#[test]
+fn the_public_lock_starts_when_the_threshold_is_reached() {
+    new_test_ext().execute_with(|| {
+        let id = propose(10, 100 * COIN, PurposeTag::Audit);
+        // Waiting before the last approval does not shorten the public review window.
+        advance(7 * 86_400);
+        assert_ok!(crate::Pallet::<Test>::approve(&2, id));
+        assert_ok!(crate::Pallet::<Test>::approve(&3, id));
+        assert_noop!(
+            crate::Pallet::<Test>::execute(id),
+            Error::<Test>::StillLocked
+        );
+        advance(7 * 86_400);
+        assert_ok!(crate::Pallet::<Test>::execute(id));
+    });
+}
+
+#[test]
+fn an_activation_subsidy_cannot_exceed_the_monthly_allowance() {
+    new_test_ext().execute_with(|| {
+        let subsidy = meshline_chain_primitives::TreasuryConfig::ratified().premine();
+        assert_noop!(
+            Pallet::<Test>::pay_activation_subsidy(&10, subsidy),
+            Error::<Test>::ExceedsReleaseCap
+        );
+    });
+}
+
+#[test]
+fn a_new_month_rolls_the_allowance_before_judging_a_proposal() {
+    new_test_ext().execute_with(|| {
+        let id = propose(10, 5_000_000 * COIN, PurposeTag::RelaySubsidy);
+        assert_ok!(crate::Pallet::<Test>::approve(&2, id));
+        assert_ok!(crate::Pallet::<Test>::approve(&3, id));
+        advance(7 * 86_400);
+        assert_ok!(crate::Pallet::<Test>::execute(id));
+        // Same window: nothing left.
+        assert_noop!(
+            crate::Pallet::<Test>::open_proposal(&1, 10, COIN, PurposeTag::Audit, [0u8; 32]),
+            Error::<Test>::ExceedsReleaseCap
+        );
+        advance(MONTH_SECS);
+        assert_ok!(crate::Pallet::<Test>::open_proposal(
+            &1,
+            10,
+            COIN,
+            PurposeTag::Audit,
+            [0u8; 32]
+        ));
+    });
+}

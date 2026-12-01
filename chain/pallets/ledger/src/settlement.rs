@@ -34,6 +34,7 @@ pub trait EscrowSettlement<AccountId> {
     fn settle_relay(
         envelope: &EnvelopeId,
         provider: &AccountId,
+        recipient_key: &[u8; 32],
         bytes: u64,
         epoch: u32,
     ) -> Result<Settlement, DispatchError>;
@@ -46,6 +47,7 @@ pub trait EscrowSettlement<AccountId> {
     fn settle_custody(
         envelope: &EnvelopeId,
         provider: &AccountId,
+        recipient_key: &[u8; 32],
         days: u32,
     ) -> Result<Settlement, DispatchError>;
 
@@ -61,6 +63,7 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
     fn settle_relay(
         envelope: &EnvelopeId,
         provider: &T::AccountId,
+        recipient_key: &[u8; 32],
         bytes: u64,
         epoch: u32,
     ) -> Result<Settlement, DispatchError> {
@@ -76,6 +79,10 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
         let mut escrow = Messages::<T>::get(envelope).ok_or(Error::<T>::UnknownEnvelope)?;
         ensure!(!escrow.closed, Error::<T>::EscrowClosed);
         ensure!(escrow.payer != *provider, Error::<T>::SelfPayment);
+        ensure!(
+            receipt::recipient_commitment(recipient_key) == escrow.recipient,
+            Error::<T>::RecipientMismatch
+        );
         let due = economy.relay_fee(bytes).min(escrow.relay_budget);
         ensure!(due > 0, Error::<T>::NothingToPay);
         let (paid, withheld) = Self::cap_single_source(epoch, provider, &escrow.payer, due);
@@ -97,12 +104,17 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
     fn settle_custody(
         envelope: &EnvelopeId,
         provider: &T::AccountId,
+        recipient_key: &[u8; 32],
         days: u32,
     ) -> Result<Settlement, DispatchError> {
         let economy = Economy::<T>::get();
         let mut escrow = Messages::<T>::get(envelope).ok_or(Error::<T>::UnknownEnvelope)?;
         ensure!(!escrow.closed, Error::<T>::EscrowClosed);
         ensure!(escrow.payer != *provider, Error::<T>::SelfPayment);
+        ensure!(
+            receipt::recipient_commitment(recipient_key) == escrow.recipient,
+            Error::<T>::RecipientMismatch
+        );
         let due = economy.custody_fee(days).min(escrow.custody_budget);
         ensure!(due > 0, Error::<T>::NothingToPay);
         Self::transfer_between(&Self::escrow_account(), provider, due)?;

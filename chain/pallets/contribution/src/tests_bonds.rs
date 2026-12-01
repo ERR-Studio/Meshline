@@ -74,11 +74,49 @@ fn unbonding_waits_out_the_cooldown() {
 }
 
 #[test]
-fn a_provider_is_registered_once_however_often_it_bonds() {
+fn a_storage_provider_is_registered_once_however_often_it_bonds() {
+    new_test_ext(&[1]).execute_with(|| {
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
+        assert_eq!(crate::Providers::<Test>::get().len(), 1);
+    });
+}
+
+#[test]
+fn a_relay_only_account_is_never_audited_for_storage() {
     new_test_ext(&[1]).execute_with(|| {
         assert_ok!(crate::Pallet::<Test>::add_relay_bond(&1, 1));
-        assert_ok!(crate::Pallet::<Test>::add_relay_bond(&1, 1));
-        assert_eq!(crate::Providers::<Test>::get().len(), 1);
+        assert_ok!(crate::Pallet::<Test>::activate(&1));
+        assert!(
+            crate::Providers::<Test>::get().is_empty(),
+            "a relay has no storage to prove, so the absence sweep must not see it"
+        );
+    });
+}
+
+#[test]
+fn withdrawing_a_storage_bond_retires_the_audit_entry() {
+    new_test_ext(&[1]).execute_with(|| {
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 1));
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        advance(EconomyConfig::ratified().unbond_cooldown_secs);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
+        assert!(crate::Providers::<Test>::get().is_empty());
+        assert!(!crate::Activated::<Test>::contains_key(1));
+    });
+}
+
+#[test]
+fn withdrawing_does_not_reset_activation_eligibility() {
+    new_test_ext(&[1]).execute_with(|| {
+        assert_ok!(crate::Pallet::<Test>::activate(&1));
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        advance(EconomyConfig::ratified().unbond_cooldown_secs);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
+        assert_noop!(
+            crate::Pallet::<Test>::activate(&1),
+            Error::<Test>::AlreadyActivated
+        );
     });
 }
 

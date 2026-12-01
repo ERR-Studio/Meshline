@@ -12,6 +12,8 @@ fn envelope(seed: u8) -> [u8; 32] {
     opaque_hash(&[&[seed]])
 }
 
+const RECIPIENT: [u8; 32] = [4u8; 32];
+
 #[test]
 fn the_fee_is_flat_plus_per_byte() {
     let cfg = EconomyConfig::ratified();
@@ -44,6 +46,7 @@ fn the_first_identity_earns_nothing_from_itself() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(1),
+            RECIPIENT,
             4_096,
             2,
             1
@@ -53,6 +56,7 @@ fn the_first_identity_earns_nothing_from_itself() {
         assert!(<Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(1),
             &1,
+            &RECIPIENT,
             4_096,
             epoch
         )
@@ -65,6 +69,7 @@ fn the_first_identity_earns_nothing_from_itself() {
         let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(1),
             &2,
+            &RECIPIENT,
             4_096,
             epoch,
         )
@@ -84,6 +89,7 @@ fn the_two_hop_budget_covers_exactly_two_hops() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(2),
+            RECIPIENT,
             8_192,
             2,
             0
@@ -93,6 +99,7 @@ fn the_two_hop_budget_covers_exactly_two_hops() {
             let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
                 &envelope(2),
                 &provider,
+                &RECIPIENT,
                 8_192,
                 epoch,
             )
@@ -104,6 +111,7 @@ fn the_two_hop_budget_covers_exactly_two_hops() {
         assert!(<Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(2),
             &4,
+            &RECIPIENT,
             8_192,
             epoch
         )

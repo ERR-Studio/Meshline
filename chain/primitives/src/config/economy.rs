@@ -66,6 +66,9 @@ pub struct EconomyConfig {
     /// Lifetime of an unclaimed message escrow before the remainder returns to the payer
     /// (ADR-0002 §3: 7 days).
     pub escrow_ttl_secs: u64,
+    /// Smallest amount an escrow holds. Keeps the escrow account above the existential deposit so a
+    /// tiny message can still create it; the floor is refundable like any other unclaimed budget.
+    pub min_escrow: u128,
     /// Share of one relay's epoch income a single payer may fund, in basis points
     /// (ADR-0002 §4 rule 2: 20%). The excess is carried to the next epoch.
     pub single_source_share_bp: u32,
@@ -86,7 +89,7 @@ impl EconomyConfig {
             msg_base_fee: NANO_PER_COIN / 10_000,
             msg_byte_fee: 10,
             relay_rate: NANO_PER_COIN / 1_000,
-            custody_rate: NANO_PER_COIN / 50,
+            custody_rate: NANO_PER_COIN / 50_000,
             storage_rate: NANO_PER_COIN / 100,
             bond_relay_slot: 10 * NANO_PER_COIN,
             bond_storage_gib: NANO_PER_COIN,
@@ -97,6 +100,7 @@ impl EconomyConfig {
             receipt_void_secs: 30 * SECONDS_PER_DAY,
             unbond_cooldown_secs: 14 * SECONDS_PER_DAY,
             escrow_ttl_secs: 7 * SECONDS_PER_DAY,
+            min_escrow: 1_000,
             single_source_share_bp: 2_000,
         }
     }
@@ -179,6 +183,13 @@ mod tests {
         let storage_one_mib_month = cfg.storage_rent(BYTES_PER_MIB as u64, 30);
         assert_eq!(relay_one_mib, NANO_PER_COIN / 1_000);
         assert!(relay_one_mib > storage_one_mib_month);
+    }
+
+    #[test]
+    fn custody_is_cheaper_than_relay_per_byte() {
+        let cfg = EconomyConfig::ratified();
+        assert_eq!(cfg.custody_fee(1), NANO_PER_COIN / 50_000);
+        assert!(cfg.custody_fee(1) < cfg.relay_fee(1_048_576));
     }
 
     #[test]

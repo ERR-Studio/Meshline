@@ -192,6 +192,10 @@ pub mod pallet {
         EmptyRental,
         /// This content hash already has a tombstone.
         TombstoneExists,
+        /// A payout was claimed with a key the sender did not authorise for that envelope.
+        RecipientMismatch,
+        /// Rent is already pre-paid for that shard set.
+        RentalExists,
         /// An escrow already exists for that envelope.
         EnvelopeExists,
     }
@@ -235,12 +239,20 @@ pub mod pallet {
         pub fn send_message(
             origin: OriginFor<T>,
             envelope: EnvelopeId,
+            recipient_key: [u8; 32],
             ciphertext_len: u32,
             hops_max: u8,
             custody_days_max: u32,
         ) -> DispatchResult {
             let payer = ensure_signed(origin)?;
-            Self::charge_message(&payer, envelope, ciphertext_len, hops_max, custody_days_max)
+            Self::charge_message(
+                &payer,
+                envelope,
+                recipient_key,
+                ciphertext_len,
+                hops_max,
+                custody_days_max,
+            )
         }
 
         /// Pre-pay rent for a shard set the sender is having stored.

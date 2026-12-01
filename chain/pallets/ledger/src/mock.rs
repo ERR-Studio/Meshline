@@ -16,7 +16,7 @@ frame_support::construct_runtime!(
 );
 
 parameter_types! {
-    pub const ExistentialDeposit: u128 = 1;
+    pub const ExistentialDeposit: u128 = 1_000;
     pub const MinimumPeriod: u64 = 1_000;
     /// The reward pool message fees land in.
     pub FeePool: AccountId = 9_999;

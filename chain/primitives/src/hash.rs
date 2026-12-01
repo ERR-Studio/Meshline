@@ -23,6 +23,10 @@ pub const NODE_DOMAIN: u8 = 0x01;
 pub const RECEIPT_DOMAIN: u8 = 0x02;
 /// Domain prefix of a challenge seed.
 pub const CHALLENGE_DOMAIN: u8 = 0x03;
+/// Domain prefix of a recipient-key commitment.
+pub const RECIPIENT_DOMAIN: u8 = 0x04;
+/// Domain prefix of a relay's per-epoch receipt key.
+pub const RELAY_KEY_DOMAIN: u8 = 0x05;
 
 /// BLAKE3 over the concatenation of `parts`.
 ///

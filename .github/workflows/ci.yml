@@ -96,4 +96,4 @@ jobs:
           tool: cargo-deny@0.22.2
 
       - name: cargo deny check
-        run: cargo deny check --config chain/deny.toml
+        run: cargo deny check --config deny.toml

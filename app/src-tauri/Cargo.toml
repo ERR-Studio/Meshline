@@ -24,9 +24,12 @@ tauri = { version = "2", features = [] }
 toml = "0.9"
 
 # 规格的目标是「几 MB 的安装体积」，所以 release 只管小：链接期优化 + 去符号。
+# 用 thin LTO 而不是 fat LTO：本机构建时间相当，但 fat LTO 在 CI 的少核 runner 上要串行链接
+# 二十多分钟；thin LTO 与 codegen-units = 4 的代价只有约 0.2 MiB（2.42 → 2.63 MiB），
+# 仍然在单数字 MB 的目标内，换来的是这条必需检查几分钟就能跑完。
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 4
+lto = "thin"
 strip = true
 
 [lints.rust]

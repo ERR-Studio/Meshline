@@ -1,17 +1,20 @@
 //! 分片到存储节点的搬运接缝。
 //!
-//! 这是 P2/P3 真实传输接管的地方：真实实现把分片发给互联网通道或本地链路，本 crate 只定义
-//! 「把一段字节交给某个节点、再取回来」这两件事。
+//! 这是真实传输接管的地方：远端实现把分片交给 [`meshline_transport::Channel`] 另一头的节点，
+//! 本 crate 只定义「把一段字节交给某个节点、再取回来」这两件事。trait 是 async 的，因为真正的
+//! 搬运要等链路——同步签名会逼着实现方在某处阻塞运行时。
 //!
 //! 这里**故意没有删除方法**：规格 C-MSG-4 禁止服务端撤回与远程擦除，软删除只改本端可见性并
-//! 留链上痕迹。分片一旦离开本端，就不存在从本端召回它的入口。
+//! 留链上痕迹。分片一旦离开本端，就不存在从本端召回它的入口。线上协议里保留了一个删除用途
+//! 只为了让对端能明确拒绝它，见 [`crate::remote`]。
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use async_trait::async_trait;
 use meshline_core::{BlobId, NodeId};
 
-use crate::StorageError;
+use crate::{StorageError, shard::ShardDigest};
 
 /// 一个分片的寻址键：对象标识 + 清单世代 + 条带 + 条带内序号。
 ///
@@ -43,25 +46,45 @@ impl ShardKey {
 }
 
 /// 分片搬运边界。
+#[async_trait]
 pub trait ShardStore: Send + Sync {
     /// 把一个分片放到某个节点。
     ///
     /// # Errors
     ///
     /// 链路不可达、节点拒绝或本地队列写满时返回错误。
-    fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError>;
+    async fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError>;
 
     /// 从某个节点取回一个分片；该节点上没有这个分片时返回 `Ok(None)`。
     ///
+    /// `expected` 是清单里那一片的摘要，取回的字节必须与它相符。摘要由**调用方**给出而不是由
+    /// 对端自称，所以对端无法用一段自洽的错误字节换取读取路径的信任。
+    ///
+    /// `shard_bytes` 是清单里这一片的大小：远端实现按它给回执留传输预算，而不是按请求的大小。
+    ///
     /// # Errors
     ///
-    /// 链路不可达或读失败时返回错误。真假由调用方按清单摘要判定。
-    fn get(&self, node: &NodeId, key: &ShardKey) -> Result<Option<Vec<u8>>, StorageError>;
+    /// 链路不可达、读失败，或取回的字节与 `expected` 不符时返回错误。
+    async fn get(
+        &self,
+        node: &NodeId,
+        key: &ShardKey,
+        expected: ShardDigest,
+        shard_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StorageError>;
+
+    /// 这个仓库里的分片能不能活过一次重启。
+    ///
+    /// 默认是假的，而且**只有实现方自己知道**：远端仓库不能替对端回答这个问题——协议里没有对端
+    /// 的持久性声明，而对端的内存就是丢失。所以一个未经声明的远端确认不能被当成持久。
+    fn survives_restart(&self) -> bool {
+        false
+    }
 }
 
 type StoredKey = (NodeId, ShardKey);
 
-/// 内存实现：测试双，也是真实后端接入前 `meshline-node` 的占位。
+/// 内存实现：测试双，也是「本端自己那一份分片」的落点。
 #[derive(Default)]
 pub struct InMemoryShardStore {
     shards: Mutex<BTreeMap<StoredKey, Vec<u8>>>,
@@ -124,7 +147,7 @@ impl InMemoryShardStore {
     ///
     /// 内部锁被毒化时返回错误。
     pub fn is_empty(&self) -> Result<bool, StorageError> {
-        self.with(|shards| shards.is_empty())
+        self.with(|shards| shards.len() == 0)
     }
 
     fn with<R>(
@@ -138,14 +161,40 @@ impl InMemoryShardStore {
     }
 }
 
+#[async_trait]
 impl ShardStore for InMemoryShardStore {
-    fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
+    async fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
         self.with(|shards| {
             shards.insert((*node, *key), bytes.to_vec());
         })
     }
 
-    fn get(&self, node: &NodeId, key: &ShardKey) -> Result<Option<Vec<u8>>, StorageError> {
-        self.with(|shards| shards.get(&(*node, *key)).cloned())
+    async fn get(
+        &self,
+        node: &NodeId,
+        key: &ShardKey,
+        expected: ShardDigest,
+        _shard_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StorageError> {
+        let found = self.with(|shards| shards.get(&(*node, *key)).cloned())?;
+        match found {
+            Some(bytes) if expected.matches(&bytes) => Ok(Some(bytes)),
+            Some(_) => Err(StorageError::DigestMismatch { index: key.index }),
+            None => Ok(None),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_in_memory_store_does_not_survive_a_restart() {
+        let store = InMemoryShardStore::new();
+        assert!(
+            !store.survives_restart(),
+            "a table in memory is gone with the process; nothing may claim otherwise"
+        );
     }
 }

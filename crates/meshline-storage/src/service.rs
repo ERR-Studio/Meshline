@@ -17,6 +17,7 @@ use crate::{
     ids::{BlobIdSource, CountingBlobIds},
     ledger::{ManagedObject, ObjectLedger},
     manifest::ObjectManifest,
+    peers::{FixedPeers, PeerSet},
     placement::NodeCapacity,
     read_path,
     reed_solomon::ReedSolomon,
@@ -29,7 +30,7 @@ pub struct StorageService {
     pub(crate) coder: Arc<dyn ErasureCoder>,
     pub(crate) store: Arc<dyn ShardStore>,
     pub(crate) ids: Arc<dyn BlobIdSource>,
-    pub(crate) nodes: Vec<NodeCapacity>,
+    pub(crate) peers: Arc<dyn PeerSet>,
     pub(crate) seed: u64,
     pub(crate) objects: ObjectLedger,
 }
@@ -44,11 +45,23 @@ impl StorageService {
         nodes: Vec<NodeCapacity>,
         seed: u64,
     ) -> Self {
+        Self::with_peers(coder, store, ids, Arc::new(FixedPeers::new(nodes)), seed)
+    }
+
+    /// 用一份「每次写入时重新问一次」的节点集合装配。
+    #[must_use]
+    pub fn with_peers(
+        coder: Arc<dyn ErasureCoder>,
+        store: Arc<dyn ShardStore>,
+        ids: Arc<dyn BlobIdSource>,
+        peers: Arc<dyn PeerSet>,
+        seed: u64,
+    ) -> Self {
         Self {
             coder,
             store,
             ids,
-            nodes,
+            peers,
             seed,
             objects: ObjectLedger::new(),
         }
@@ -91,11 +104,16 @@ impl StorageService {
     /// # Errors
     ///
     /// 分片搬运、摘要校验或重建失败时返回错误。
-    pub fn retrieve_ciphertext(&self, blob: &BlobId) -> Result<Option<Ciphertext>, StorageError> {
+    pub async fn retrieve_ciphertext(
+        &self,
+        blob: &BlobId,
+    ) -> Result<Option<Ciphertext>, StorageError> {
         let Some(manifest) = self.manifest(blob)? else {
             return Ok(None);
         };
-        read_path::recover_ciphertext(self.store.as_ref(), self.coder.as_ref(), &manifest).map(Some)
+        read_path::recover_ciphertext(self.store.as_ref(), self.coder.as_ref(), &manifest)
+            .await
+            .map(Some)
     }
 
     /// 取回明文；解密只发生在持有内容密钥的端侧。
@@ -103,7 +121,7 @@ impl StorageService {
     /// # Errors
     ///
     /// 重建失败或密文无法解开时返回错误。
-    pub fn retrieve_plaintext(
+    pub async fn retrieve_plaintext(
         &self,
         sealer: &dyn ContentSealer,
         blob: &BlobId,
@@ -112,6 +130,7 @@ impl StorageService {
             return Ok(None);
         };
         read_path::recover_plaintext(self.store.as_ref(), self.coder.as_ref(), sealer, &manifest)
+            .await
             .map(Some)
     }
 }

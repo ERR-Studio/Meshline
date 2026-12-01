@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use meshline_core::NodeId;
 use meshline_crypto::ContactOffer;
 use meshline_internet::InternetChannel;
 use meshline_message::MessageService;
@@ -70,28 +69,15 @@ impl Node {
         )?;
 
         // 3. 联系人：线下交换来的身份材料，和密钥文件放在一起。
-        let contacts = ContactBook::load(config.node.contacts_path(), now)?;
-        let storage_peers: Vec<NodeId> = contacts.contacts().iter().map(|k| k.node).collect();
+        let contacts = Arc::new(Mutex::new(ContactBook::load(
+            config.node.contacts_path(),
+            now,
+        )?));
 
-        // 4. 存储服务：真实现，不是内存替身。只有消息层用不到它时才允许它缺席。
-        let policy = config.erasure_policy_for_profile()?;
-        let storage = match plane {
-            Some(plane) => plane,
-            None => Arc::new(StoragePlane::local(local_node, &storage_peers, policy)),
-        };
-
-        // 5. 账本接缝：链客户端未合入，内存替身顶在同一 trait 后面（见 `ledger.rs`）。
-        let ledger = Arc::new(EmbeddedLedger::new());
-
-        // 6. 消息服务：真 crypto、真存储，账本是第 5 步那一个。
-        let message = MessageService::new(
-            *keystore.identity().public(),
-            keystore.device_copy(),
-            Box::new(crate::ledger::LedgerHandle(Arc::clone(&ledger))),
-            Box::new(crate::storage::StorageHandle(Arc::clone(&storage))),
-        );
-
-        // 7. 传输通道：角色决定它监听什么、是否提供中继。
+        // 4. 传输通道：角色决定它监听什么、是否提供中继。
+        //
+        // 排在存储前面，因为存储的远端腿就长在这条通道上：分片要经它搬去别的节点。顺序仍然
+        // 遵守「身份先于一切、服务先于通道」——通道不依赖任何服务，存储的下半截依赖通道。
         let internet = transport::internet_config(&config)?;
         let started = InternetChannel::start_with_identity(
             transport::transport_keypair(&keystore)?,
@@ -103,9 +89,36 @@ impl Node {
         let channel = Arc::new(ObservedChannel::new(transport::SharedChannel::new(
             Arc::clone(&swarm),
         )));
-        for contact in contacts.contacts() {
+        for contact in contacts.lock().await.contacts() {
             transport::register_peer(channel.inner().swarm().as_ref(), contact).await?;
         }
+
+        // 5. 存储服务：真分片、真搬运。落点每次写入时按联系人簿重算。
+        let keystore = Arc::new(keystore);
+        let policy = config.erasure_policy_for_profile()?;
+        let storage = match plane {
+            Some(plane) => plane,
+            None => Arc::new(crate::storage::assembly::for_node(
+                local_node,
+                channel.clone(),
+                Arc::clone(&contacts),
+                Arc::clone(&keystore),
+                policy,
+                crate::storage::quota_for(config.storage.capacity_gib),
+                config.storage.enabled,
+            )?),
+        };
+
+        // 6. 账本接缝：链客户端未合入，内存替身顶在同一 trait 后面（见 `ledger.rs`）。
+        let ledger = Arc::new(EmbeddedLedger::new());
+
+        // 7. 消息服务：真 crypto、真存储，账本是第 6 步那一个。
+        let message = MessageService::new(
+            *keystore.identity().public(),
+            keystore.device_copy(),
+            Box::new(crate::ledger::LedgerHandle(Arc::clone(&ledger))),
+            Box::new(crate::storage::StorageHandle(Arc::clone(&storage))),
+        );
 
         // 8. 发现：整段接线收敛在 `discovery::start` 一处。
         let (discovery, discovery_plan, report) = discovery::start(&config, swarm).await?;
@@ -115,7 +128,7 @@ impl Node {
             offer,
             keystore,
             local_node,
-            contacts: Mutex::new(contacts),
+            contacts,
             storage,
             ledger,
             message: Mutex::new(message),

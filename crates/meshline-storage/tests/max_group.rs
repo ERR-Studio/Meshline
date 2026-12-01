@@ -8,7 +8,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{XorSealer, nodes, payload};
+use common::{XorSealer, done, nodes, payload};
 use meshline_storage::NodeCapacity;
 use meshline_storage::{
     CountingBlobIds, ErasurePolicy, InMemoryShardStore, ReedSolomon, StorageService,
@@ -40,16 +40,14 @@ fn service() -> StorageService {
 fn a_full_group_of_65536_shards_round_trips() {
     let service = service();
     let plaintext = payload(8);
-    let manifest = service
-        .store_plaintext(&XorSealer(KEY), &plaintext, max_policy())
-        .expect("store");
+    let manifest =
+        done(service.store_plaintext(&XorSealer(KEY), &plaintext, max_policy())).expect("store");
 
     assert_eq!(manifest.policy.total_shards(), 65_536);
     assert_eq!(manifest.stripes.len(), 1);
     assert_eq!(manifest.stripes[0].slots.len(), 65_536);
 
-    let recovered = service
-        .retrieve_plaintext(&XorSealer(KEY), &manifest.blob)
+    let recovered = done(service.retrieve_plaintext(&XorSealer(KEY), &manifest.blob))
         .expect("read")
         .expect("visible");
     assert_eq!(recovered, plaintext);
@@ -58,12 +56,13 @@ fn a_full_group_of_65536_shards_round_trips() {
 #[test]
 fn a_full_group_is_reported_healthy_rather_than_unreadable() {
     let service = service();
-    let manifest = service
-        .store_plaintext(&XorSealer(KEY), &payload(8), max_policy())
-        .expect("store");
+    let manifest =
+        done(service.store_plaintext(&XorSealer(KEY), &payload(8), max_policy())).expect("store");
 
     assert!(
-        service.plan_repair(&manifest.blob).expect("plan").is_none(),
+        done(service.plan_repair(&manifest.blob))
+            .expect("plan")
+            .is_none(),
         "65536 live shards is healthy, not an internal error"
     );
 }
@@ -80,17 +79,15 @@ fn one_shard_short_of_a_full_group_still_reconstructs() {
         37,
     );
     let plaintext = payload(8);
-    let manifest = service
-        .store_plaintext(&XorSealer(KEY), &plaintext, max_policy())
-        .expect("store");
+    let manifest =
+        done(service.store_plaintext(&XorSealer(KEY), &plaintext, max_policy())).expect("store");
 
     let first = manifest.stripes[0].slots[0];
     store
         .lose(&first.node, &manifest.key(0, first.index))
         .expect("lose");
 
-    let recovered = service
-        .retrieve_plaintext(&XorSealer(KEY), &manifest.blob)
+    let recovered = done(service.retrieve_plaintext(&XorSealer(KEY), &manifest.blob))
         .expect("read")
         .expect("visible");
     assert_eq!(recovered, plaintext);

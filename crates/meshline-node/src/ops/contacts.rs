@@ -65,6 +65,7 @@ impl Node {
             node: hex::encode(self.local_node.as_bytes()),
             addr: address.to_string(),
             auth: vec![hex::encode(&self.keystore.authorization()?.to_bytes()?)],
+            storage: self.config.storage.enabled,
         };
         toml::to_string(&record).map_err(|error| NodeError::Contact {
             reason: error.to_string(),

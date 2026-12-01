@@ -149,7 +149,7 @@ async fn the_default_storage_plane_refuses_writes_instead_of_pretending() {
         let node = start_one(&workspace, "solo", &[RoleName::Client], false, false).await;
         assert!(
             !node.storage().is_durable(),
-            "the in-process store is not a durable shard backend"
+            "a node that has written nothing across peers is not durable"
         );
         let handle = meshline_node::storage::StorageHandle(std::sync::Arc::clone(node.storage()));
         use meshline_message::{BlobPort, SealedBytes};
@@ -157,7 +157,7 @@ async fn the_default_storage_plane_refuses_writes_instead_of_pretending() {
             .put(&SealedBytes::from_sealed(vec![1, 2, 3]))
             .expect_err("no durable backend, no write");
         assert!(
-            error.to_string().contains("durable"),
+            error.to_string().contains("storage peers"),
             "the refusal names what is missing: {error}"
         );
         node.shutdown().await.expect("clean shutdown");

@@ -22,6 +22,9 @@ pub struct ContactRecord {
     /// 对端签发给它自己设备的授权记录，十六进制，一条一行。
     #[serde(default)]
     pub auth: Vec<String>,
+    /// 对端是否对外承接存储分片。缺省为否：没声明过的对端不该被当成存储节点。
+    #[serde(default)]
+    pub storage: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -81,6 +84,7 @@ pub(crate) fn parse_record(record: &ContactRecord, now_ms: u64) -> Result<Contac
         addr: record.addr.clone(),
         registry,
         authorizations,
+        storage: record.storage,
     })
 }
 
@@ -89,6 +93,7 @@ pub(crate) fn record_of(contact: &Contact) -> ContactRecord {
         offer: contact.offer.to_compact_string(),
         node: hex::encode(contact.node.as_bytes()),
         addr: contact.addr.clone(),
+        storage: contact.storage,
         auth: contact
             .authorizations
             .iter()

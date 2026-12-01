@@ -4,6 +4,7 @@ mod common;
 
 use std::sync::Arc;
 
+use common::done;
 use common::flaky::UnreachableNodes;
 use common::{XorSealer, nodes, payload, policy};
 use meshline_core::BlobId;
@@ -28,13 +29,12 @@ fn case(data_shards: u16, parity_shards: u16, len: usize) -> Case {
         17,
     );
     let plaintext = payload(len);
-    let manifest = service
-        .store_plaintext(
-            &XorSealer(KEY),
-            &plaintext,
-            policy(data_shards, parity_shards),
-        )
-        .expect("store");
+    let manifest = done(service.store_plaintext(
+        &XorSealer(KEY),
+        &plaintext,
+        policy(data_shards, parity_shards),
+    ))
+    .expect("store");
     Case {
         service,
         store,
@@ -77,9 +77,7 @@ fn an_unreachable_node_does_not_break_a_read_that_has_enough_shards() {
     let case = case(10, 4, 4096);
     case.store.take_down(case.node_of(0, 0));
 
-    let recovered = case
-        .service
-        .retrieve_plaintext(&XorSealer(KEY), &case.blob)
+    let recovered = done(case.service.retrieve_plaintext(&XorSealer(KEY), &case.blob))
         .expect("read")
         .expect("visible");
     assert_eq!(recovered, case.plaintext);
@@ -103,10 +101,7 @@ fn losing_more_nodes_than_parity_fails_closed() {
         .filter(|(node, _)| !down.contains(node))
         .count() as u16;
 
-    let error = case
-        .service
-        .retrieve_plaintext(&XorSealer(KEY), &case.blob)
-        .err();
+    let error = done(case.service.retrieve_plaintext(&XorSealer(KEY), &case.blob)).err();
     assert!(
         matches!(
             error,
@@ -127,9 +122,7 @@ fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
         .expect("lose");
     case.store.take_down(lost.node);
 
-    let plan = case
-        .service
-        .plan_repair(&case.blob)
+    let plan = done(case.service.plan_repair(&case.blob))
         .expect("plan")
         .expect("degraded");
     assert!(!plan.is_empty(), "the lost shard must be rebuilt");
@@ -141,7 +134,7 @@ fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
         assert_eq!((target.stripe, target.index), (0, shard.index));
     }
 
-    let updated = case.service.apply_repair(&plan).expect("apply repair");
+    let updated = done(case.service.apply_repair(&plan)).expect("apply repair");
     let target = plan.replacements[0].0;
     let relocated = updated
         .stripe(target.stripe)
@@ -151,15 +144,13 @@ fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
         .node;
     assert_ne!(relocated, lost.node);
     assert!(
-        case.service
-            .plan_repair(&case.blob)
+        done(case.service.plan_repair(&case.blob))
             .expect("plan")
             .is_none(),
         "repair restored redundancy on live nodes"
     );
     assert_eq!(
-        case.service
-            .retrieve_plaintext(&XorSealer(KEY), &case.blob)
+        done(case.service.retrieve_plaintext(&XorSealer(KEY), &case.blob))
             .expect("read")
             .expect("visible"),
         case.plaintext
@@ -175,20 +166,16 @@ fn a_repair_plan_for_a_superseded_generation_is_refused() {
         .inner()
         .lose(&lost.node, &manifest.key(0, lost.index))
         .expect("lose");
-    let stale = case
-        .service
-        .plan_repair(&case.blob)
+    let stale = done(case.service.plan_repair(&case.blob))
         .expect("plan")
         .expect("degraded");
 
-    let migration = case
-        .service
-        .plan_migration(&case.blob, policy(6, 3), 10)
-        .expect("migration plan");
-    migration.apply(case.store.as_ref()).expect("apply");
-    case.service.apply_migration(&migration).expect("supersede");
+    let migration =
+        done(case.service.plan_migration(&case.blob, policy(6, 3), 10)).expect("migration plan");
+    done(migration.apply(case.store.as_ref())).expect("apply");
+    done(case.service.apply_migration(&migration)).expect("supersede");
 
-    let error = case.service.apply_repair(&stale).err();
+    let error = done(case.service.apply_repair(&stale)).err();
     assert!(
         matches!(error, Some(StorageError::StalePlan)),
         "a repair plan for the old generation must be refused, got {error:?}"

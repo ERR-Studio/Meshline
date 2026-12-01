@@ -4,8 +4,11 @@
 //! 在规格 §9#5 的 ADR 落地后提供。
 #![allow(dead_code)]
 
+pub mod cluster;
 pub mod flaky;
 pub mod harness;
+pub mod identity;
+pub mod wire;
 
 use std::sync::{Arc, Mutex};
 
@@ -136,6 +139,18 @@ impl ErasureCoder for RecordingCoder {
         self.recorder.push(Call::Reconstruct(bytes.clone()));
         Ok(bytes)
     }
+}
+
+/// 在一条一次性运行时上跑一段 async 调用。
+///
+/// 分片搬运是真的 async（要等链路），测试保持同步写法：每个调用自己起一个单线程运行时。
+/// 这里没有并发需求，也不共享任何运行时状态。
+pub fn done<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the test runtime builds")
+        .block_on(future)
 }
 
 /// 第 `index` 个测试节点。

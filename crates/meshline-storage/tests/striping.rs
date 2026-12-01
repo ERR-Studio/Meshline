@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{XorSealer, nodes, payload, policy};
+use common::{XorSealer, done, nodes, payload, policy};
 use meshline_storage::{
     Ciphertext, ContentSealer, ErasureCoder, ReedSolomon, StorageService, stripe,
 };
@@ -95,9 +95,8 @@ fn the_manifest_records_the_stripe_count_and_every_stripe_survives_a_read() {
         23,
     );
     let plaintext = payload(40_000);
-    let manifest = service
-        .store_plaintext(&XorSealer(KEY), &plaintext, policy(4, 3))
-        .expect("store");
+    let manifest =
+        done(service.store_plaintext(&XorSealer(KEY), &plaintext, policy(4, 3))).expect("store");
 
     assert_eq!(manifest.stripe_count as usize, manifest.stripes.len());
     assert!(
@@ -109,8 +108,7 @@ fn the_manifest_records_the_stripe_count_and_every_stripe_survives_a_read() {
         assert_eq!(layout.shard_bytes, 2048);
     }
 
-    let recovered = service
-        .retrieve_plaintext(&XorSealer(KEY), &manifest.blob)
+    let recovered = done(service.retrieve_plaintext(&XorSealer(KEY), &manifest.blob))
         .expect("read")
         .expect("visible");
     assert_eq!(recovered, plaintext);
@@ -126,8 +124,7 @@ fn a_damaged_stripe_fails_the_whole_read_closed() {
         nodes(10),
         29,
     );
-    let manifest = service
-        .store_plaintext(&XorSealer(KEY), &payload(40_000), policy(4, 3))
+    let manifest = done(service.store_plaintext(&XorSealer(KEY), &payload(40_000), policy(4, 3)))
         .expect("store");
 
     // 把第二条条带的数据分片全部拿掉：第一条再健康也不该读出半份内容。
@@ -138,9 +135,7 @@ fn a_damaged_stripe_fails_the_whole_read_closed() {
             .expect("lose");
     }
 
-    let error = service
-        .retrieve_plaintext(&XorSealer(KEY), &manifest.blob)
-        .err();
+    let error = done(service.retrieve_plaintext(&XorSealer(KEY), &manifest.blob)).err();
     assert!(
         matches!(
             error,

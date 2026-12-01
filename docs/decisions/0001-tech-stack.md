@@ -104,6 +104,8 @@ Vue 3 的运行时体积（gzip 后约 34 KB）与细粒度响应式更新比 Re
 
 ## 待拍板
 
-1. **UI 框架选 Vue 3**。这是 Captain 默认；raiot 可以否决改成 React，代价是放弃上面两条理由。
-2. **P7 才引入 Tauri 客户端 crate** 这一时序是否接受。若不接受（希望更早看到可运行的壳），
-   代价是 P1–P6 期间前端与后端的能力都会停在"能装配但不能用"的状态。
+**已由 raiot 于 2026-12-01 拍板：接受本条建议** —— UI 框架采用 Vue 3（`<script setup>` +
+TypeScript + Vite），不用 React。
+
+其余两项是 Captain 默认，不另开问题：`meshline-node` 仍是唯一可执行产物；Tauri 客户端 crate 在 P7
+引入，P1–P6 期间各能力都可装配但尚无 UI。

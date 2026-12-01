@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 频道密钥：只有所有者持有，经所有者签名的信封分发。
 
 use subtle::ConstantTimeEq;

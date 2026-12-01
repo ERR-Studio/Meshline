@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 通道对外的只读视图：计划、路径、中继使用次数、以及等待监听/预留的辅助方法。
 
 use std::time::Duration;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `src/` 下的每个文件都必须真的被编译进 crate。
 //!
 //! 一个没有被 `mod` 声明的 `.rs` 文件对 cargo 来说是隐形的：不编译、不 lint、测试不跑，`cargo check`

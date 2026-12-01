@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一次批量发送的结果，以及迁移记录。
 
 use crate::channel::{ChannelKind, Receipt};

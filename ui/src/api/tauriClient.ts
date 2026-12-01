@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tauri 外壳的 ClientApi 实现：这里是唯一一处「UI 如何拿到数据」的传输代码。
 //!
 //! 它自己不产生任何数据，也不伪造成功：每个方法把结果转给外壳里的 Rust `ClientApi`，

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* 全局样式。无远程字体、无 CDN：系统字体栈 + 本地 CSS 变量，离线可用。 */
 
 :root {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 连接建立：严格按 [`DialPlan`] 走，直连先试，失败才落到中继。
 
 use libp2p::PeerId;

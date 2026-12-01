@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 介质上的一个节点视图：发送时按特性档丢帧、按虚拟时钟记到达时刻。
 
 use std::sync::Arc;

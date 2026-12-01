@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Helpers for the smoke test: JSON-RPC, signing one `send_message`, and reading a block's events.
 
 #![allow(dead_code)]

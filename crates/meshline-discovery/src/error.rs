@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 发现层的错误类型。
 //!
 //! 所有可能触达网络输入的地方都返回错误而不是 panic：记录字节、bootstrap 版本、代理答复都可能

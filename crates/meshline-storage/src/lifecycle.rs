@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 对象的生命周期操作：修复、改参迁移、软删除。
 //!
 //! 与 [`crate::service::StorageService`] 的读写方法分开成模块，是因为这些操作改的是账本状态而

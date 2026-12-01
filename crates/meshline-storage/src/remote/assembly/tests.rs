@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 拼装表的期限：一直在推进的慢传输不许过期，停工的传输必须过期。
 //!
 //! 时钟是 `tokio::time::Instant`，测试把它冻住再往前拨，所以这两条在快机器和慢机器上结论一样。

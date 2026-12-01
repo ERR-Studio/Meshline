@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 双轨入网：bootstrap 先打、DHT 接手，谁都可以缺席（`C-DISC-1`、`C-DISC-2`、`C-DISC-3`）。
 //!
 //! 每个测试都起真的进程内 swarm：真的 TCP、真的 Noise 握手、真的 `/ipfs/kad/1.0.0`。被造出来的

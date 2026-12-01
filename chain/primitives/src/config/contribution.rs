@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Verification and staking policy for contribution proofs (ADR-0002 §4, ADR-0007 §2).
 //!
 //! Same rule as [`super::EconomyConfig`]: no threshold below may appear as a literal in pallet

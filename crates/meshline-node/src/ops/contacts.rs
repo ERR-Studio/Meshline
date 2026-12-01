@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 联系人的交换与登记（`C-ID-1`：只在本地保存，交换在线下完成）。
 
 use meshline_core::IdentityId;

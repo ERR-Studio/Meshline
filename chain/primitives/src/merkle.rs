@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Merkle root, sibling path and path verification.
 //!
 //! Shape: leaves are paired left to right; an unpaired trailing node is **promoted** unchanged to

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一个会把指定节点当作不可达的存储替身。
 
 use std::collections::BTreeSet;

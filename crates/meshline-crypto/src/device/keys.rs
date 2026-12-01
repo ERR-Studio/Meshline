@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 设备子密钥：Ed25519 签名钥匙 + X25519 静态协商钥匙 + ML-KEM-768 封装钥匙。
 //!
 //! 三把钥匙一起构成设备标识：任何一把被替换，`DeviceId` 都会变，所以记录里带着描述时

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一条由群主签名的群管理记录：动作、群标识、签发时刻与签名。
 
 use std::fmt;

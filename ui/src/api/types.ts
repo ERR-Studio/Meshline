@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! ClientApi 的 TypeScript 侧类型，逐字对应 `app/src-tauri/src/client/api.rs` 的序列化形状。
 //!
 //! 改这里就要同步改那里：Rust 用 `camelCase` 序列化，字段名必须与本节一致。规格约束在这里

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 分片分布（规格 §4、C-STO-3：任何对象都不得只存在于一个节点）。
 //!
 //! 用 rendezvous hashing 给每个分片打分排序，分布只取决于「节点集合 + 种子 + 条带与分片序号」，

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一条只接受投递、不承担发送的本地队列。
 //!
 //! 服务循环把消息帧放进来，`MessageService::receive` 从这里取下一条——它只认 `Channel` 接缝，

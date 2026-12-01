@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 读路径：一页历史、条数、最后一条的时间、盘上的原始记录数。
 
 use super::view::visible;

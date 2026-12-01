@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! rendezvous hashing 的哈希函数（ADR-0005 §4 的分布打分）。
 //!
 //! 打分只需要稳定与廉价，不承担内容寻址，所以这里用 xxh3 而不是 BLAKE3：把密码学哈希塞进

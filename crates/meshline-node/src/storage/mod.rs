@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 内容存放接缝：把消息服务交给 `BlobPort` 的附件密文放进真正的存储服务。
 //!
 //! 消息服务交给这里的是**已经封好的字节**（`meshline-message` 用会话钥匙封装过），所以节点

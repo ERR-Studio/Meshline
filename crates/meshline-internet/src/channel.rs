@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 互联网通道实现（规格「2. 网络层」）。
 //!
 //! 一条通道 = 一个 libp2p swarm（QUIC + TCP，Noise，identify，ping，DCUtR，circuit relay v2，

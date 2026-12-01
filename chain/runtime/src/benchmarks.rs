@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which pallets the runtime's `Benchmark` API exposes, and the test that keeps it honest.
 //!
 //! Only the ledger's three charge extrinsics have benchmark definitions today: they are the ones

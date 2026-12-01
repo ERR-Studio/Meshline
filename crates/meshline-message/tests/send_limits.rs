@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 发送端的边界：无效成员设备只从收件集合里剔除，正文过大在加密之前就被拒绝。
 
 mod common;

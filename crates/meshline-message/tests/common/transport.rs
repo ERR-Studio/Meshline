@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 内存传输：按端点排队，可以丢包、重复与乱序。它不是网络实现。
 
 use std::collections::{BTreeMap, VecDeque};

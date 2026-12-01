@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! ClientApi：UI 与外壳之间唯一的接缝。
 //!
 //! 这个接口是规格约束的落点，不是实现细节：

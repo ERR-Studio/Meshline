@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 线协议的属性测试：任何字节都不许把解码器弄崩，构造出来的帧必须原样回环。
 
 use super::{NONCE_LEN, ShardFrame, ShardProof};

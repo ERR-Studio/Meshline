@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点的装配与生命周期（规格「8. 组件关系」、`docs/ARCHITECTURE.md`）。
 //!
 //! 装配顺序是固定的，而且每一步都真装配：身份、联系人、存储服务、账本接缝、消息服务、传输

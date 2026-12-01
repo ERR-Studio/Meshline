@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一套「两个节点 + 一条链路」的装配：服务循环、客户端仓库与答非所问的对端。
 
 #![allow(dead_code)]

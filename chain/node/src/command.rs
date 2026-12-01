@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The node's command line: which subcommand runs, and the `SubstrateCli` wiring behind it.
 
 use clap::Parser;

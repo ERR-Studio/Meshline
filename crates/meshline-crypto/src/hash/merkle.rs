@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Merkle 树：叶子摘要 → 单根，以及可验证的包含证明。
 //!
 //! 只依赖 `core` + `alloc`，供存储层的分片校验与 Substrate runtime 复用。

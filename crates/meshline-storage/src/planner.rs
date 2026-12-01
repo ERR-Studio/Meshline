@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 分布计划的计算（类型见 [`crate::placement`]）。
 
 use std::collections::BTreeMap;

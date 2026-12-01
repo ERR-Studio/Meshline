@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared `no_std` building blocks for the Meshline incentive chain.
 //!
 //! Everything the runtime must verify cryptographically, and every adjustable economic number,

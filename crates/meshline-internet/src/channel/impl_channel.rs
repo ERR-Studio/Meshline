@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `Channel` trait 的互联网实现：`send` 建连并按 DialPlan 走，`recv` 取驱动循环收下的密文帧。
 
 use async_trait::async_trait;

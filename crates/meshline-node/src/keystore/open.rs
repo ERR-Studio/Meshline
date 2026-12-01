@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 密钥文件的打开与创建。
 //!
 //! 打开时检查三件事：文件存在、权限不比 `0600` 宽、内容能被解析。创建用 `create_new`，因此

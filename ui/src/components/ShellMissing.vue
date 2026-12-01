@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <template>
   <div class="centered">
     <div class="card" style="max-width: 560px">

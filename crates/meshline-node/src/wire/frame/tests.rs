@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 线格式的自检：往返、截断与未知用途。
 
 use super::NodeFrame;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # Meshline chain runtime
 //!
 //! The incentive chain of `docs/PROPOSAL.md` §「激励层」 and §「初始 coin 发行」, assembled from the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # `pallet-meshline-ledger`
 //!
 //! The money side of the incentive chain: it charges a sender for a message or a storage write,

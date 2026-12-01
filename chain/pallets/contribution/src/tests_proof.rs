@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Proof-of-data-possession: anchoring, committing, challenging, and the penalty ladder.
 
 use codec::Encode;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Approvals, the lock window, and the 3-of-5 to 4-of-7 transition.
 
 use frame_support::{ensure, pallet_prelude::DispatchResult, traits::tokens::Preservation};

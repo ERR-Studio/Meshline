@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 进程内 swarm 测试的公共装配。
 //!
 //! 每个测试都在同一台机器上用 127.0.0.1 起真实的 libp2p 节点：真实的 QUIC/TCP、真实的 Noise

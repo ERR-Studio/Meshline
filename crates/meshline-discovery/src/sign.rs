@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Ed25519 签名（ADR-0006：本工作区唯一的签名算法）。
 //!
 //! 记录与 bootstrap 版本的签发者不是身份主密钥：身份主密钥只用于设备授权、吊销与 Channel

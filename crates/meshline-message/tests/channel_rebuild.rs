@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel 重建：纪元抬高，订阅者重新收到分发才跟得上，重发的旧信封不能把钥匙换回去。
 
 mod common;

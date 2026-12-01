@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! GF(2^16) Reed-Solomon 的具体实现（`reed-solomon-simd`，许可证 MIT AND BSD-3-Clause）。
 //!
 //! 这个模块只做字节进出：分片落在哪个节点、怎么搬运，都在别处决定；条带怎么切，由

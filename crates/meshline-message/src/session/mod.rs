@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 会话发送侧：三种会话各自的句柄，以及它们共有的 [`Outbound`] 能力。
 //!
 //! 发布权在三个句柄的构造处落实：每个句柄都要一份 [`crate::Publisher`] 凭证，而凭证只能由

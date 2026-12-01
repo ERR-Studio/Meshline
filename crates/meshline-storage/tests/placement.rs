@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 分布计划：确定性、种子、容量提示，以及「绝不能整份对象只在一个节点上」。
 
 mod common;

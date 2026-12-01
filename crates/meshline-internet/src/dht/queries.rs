@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 进行中的 kad 查询：`QueryId` 与等待者之间的对应关系。
 //!
 //! 驱动循环不解析查询结果，只把事件交给这里；一次查询真正结束（`ProgressStep::last`）时才叫醒

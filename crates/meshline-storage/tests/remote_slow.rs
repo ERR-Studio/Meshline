@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 慢链路不是失联：超时预算按载荷长度放宽。
 
 mod common;

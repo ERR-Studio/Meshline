@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The activation fee quota (ADR-0002 §4 rule 4).
 //!
 //! A new identity's 0.5 Coin is a *quota*, not money: it pays that identity's own message fees and

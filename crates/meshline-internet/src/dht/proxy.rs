@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一跳代理查询协议 `/meshline/discovery-lookup/1.0.0`（ADR-0012 第 4 节）。
 //!
 //! 请求方把 32 字节键交给一个**已建立连接**的对端，对端用自己的身份发起 DHT 查询，把记录字节

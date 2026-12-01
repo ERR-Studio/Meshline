@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 对象寻址标识的来源。
 
 use std::sync::atomic::{AtomicU64, Ordering};

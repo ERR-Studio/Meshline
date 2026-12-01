@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 中继回退：真正的 circuit relay v2 转发，以及「中继不验载荷」。
 //!
 //! 对 `C-NET-2`（中继可选但可用）与 §6「转发路径上只有密文」：中继节点自己从不解码帧，它看到的

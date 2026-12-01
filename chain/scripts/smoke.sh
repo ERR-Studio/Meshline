@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # One-command smoke path for the chain node.
 #
 # Starts a dev node on a free port, waits until it produces blocks, submits one escrow charge

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Receipt leaves and the on-chain half of the 72-hour rule (ADR-0002 §5, ADR-0007 §3–4).
 //!
 //! A receipt is signed by the party that received service, and it deliberately carries no sender

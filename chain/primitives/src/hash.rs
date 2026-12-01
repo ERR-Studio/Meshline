@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The one hash function and the domain prefixes the chain uses.
 //!
 //! ADR-0007 §2 fixes the shape so that a full node can recompute any root for free:

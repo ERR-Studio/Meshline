@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 版本链的接受规则（ADR-0012 第 3 节）。
 //!
 //! 一份新版本要被接受，必须**同时**满足四条：

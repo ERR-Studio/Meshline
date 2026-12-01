@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The month counter, the release allowance, and the 30-day window bookkeeping.
 
 use frame_support::{ensure, pallet_prelude::DispatchResult};

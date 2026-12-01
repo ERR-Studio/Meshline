@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `meshline-storage` 的失败原因。
 //!
 //! 每个变体都代表一次「失败关闭」：读取路径要么拿回完整密文，要么给出具体原因，不存在返回部分

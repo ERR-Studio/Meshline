@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 失败值的封装。UI 只按 `kind` 分支，不去解析后端文案。
 
 import type { ClientApiErrorKind, ClientApiFailure } from './types';

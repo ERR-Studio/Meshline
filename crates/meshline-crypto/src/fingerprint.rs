@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 身份指纹：`IdentityId` 的可离线比对的文本形式。
 //!
 //! 二进制形式的 `IdentityId` 是公钥摘要（32 字节）；人眼比对用这里的指纹：同样是摘要，

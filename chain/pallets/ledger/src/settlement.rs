@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The seam the contribution pallet pays through.
 //!
 //! Payouts are not public extrinsics: a relay cannot drain an escrow itself, it can only ask the

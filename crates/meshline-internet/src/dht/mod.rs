@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! DHT 的网络面：Kademlia 行为、记录存取句柄，以及一跳代理查询协议。
 //!
 //! 本模块只负责「把一段字节放进 256 位 XOR 键空间再取回来」，不认识任何记录类型的语义：

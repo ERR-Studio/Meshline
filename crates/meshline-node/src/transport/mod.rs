@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 从配置造出互联网通道的参数（ADR-0013、ADR-0004、`C-NET-1`）。
 //!
 //! 角色在这里第一次变成行为：`roles` 里有 `relay` 才可能提供中继，没有就是纯客户端，别人向它

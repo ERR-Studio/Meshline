@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 启动快照：角色、能力、节点状态，以及「这些数据到底从哪来」。
 //!
 //! 数据的来源是一个显式字段，不是界面的猜测：`node` 表示背后是一个真的 `meshline_node::Node`，

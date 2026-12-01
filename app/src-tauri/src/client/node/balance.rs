@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Coin 余额这条路：激励链客户端还没接通，先由一个**有名字的**替身占位。
 //!
 //! 名字是 [`IncentiveClientStandIn::NAME`]，界面把它原样显示出来。替身不给出任何数字——余额是链上

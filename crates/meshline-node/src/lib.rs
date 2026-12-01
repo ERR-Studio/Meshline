@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-node
 //!
 //! 所有角色运行的唯一二进制：角色配置、身份落盘与服务装配。对应规格「统一二进制与角色配置」

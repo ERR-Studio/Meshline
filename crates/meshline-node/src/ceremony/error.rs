@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 仪式失败的原因。每一条都点名是哪一半材料出了问题。
 
 use crate::NodeError;

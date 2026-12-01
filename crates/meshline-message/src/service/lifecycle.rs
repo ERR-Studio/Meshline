@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 生命周期：账本提交与链路发送两个动作，以及只改本端可见性的软删除。
 
 use std::collections::BTreeMap;

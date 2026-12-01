@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 配额账本：字节与片数两条上界，以及「重启之后按盘上的事实重来」。
 
 use meshline_core::{BlobId, NodeId};

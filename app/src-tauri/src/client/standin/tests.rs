@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 替身实现的单元测试。**这些断言只证明替身自己的行为**，不证明产品路径：产品的后端是
 //! `NodeClientApi`，它的端到端断言在 `tests/two_nodes.rs`。
 //!

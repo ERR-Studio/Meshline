@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 完整设备公钥：固定描述 + 后量子封装公钥。
 
 use alloc::vec::Vec;

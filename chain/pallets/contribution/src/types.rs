@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! On-chain records of the contribution pallet (ADR-0007).
 //!
 //! Each type below is a *claim* the chain checks against a proof: a bond against a balance hold, a

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Hand-tuned weights, pending benchmarking.
 
 use frame_support::weights::Weight;

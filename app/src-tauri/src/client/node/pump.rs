@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点推过来的事件 → 界面推送。
 //!
 //! 这是「收到的消息不用刷新就出现」的那一段：节点一收到就推一条 [`NodeEvent`]，这里把它换成界面

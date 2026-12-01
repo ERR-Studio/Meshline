@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The contribution reward pool's parameters and distribution rules (ADR-0003 §2).
 //!
 //! Every value here is a governance parameter, not a code constant (`C-INC-7`, `B8`): the curve is

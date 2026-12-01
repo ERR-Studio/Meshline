@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use meshline_core::{IdentityId, MessageId};
 use meshline_message::MessageState;

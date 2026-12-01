@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Aura authoring and the GRANDPA voter.
 //!
 //! Split from `service.rs` because it is a different responsibility: `service.rs` assembles the

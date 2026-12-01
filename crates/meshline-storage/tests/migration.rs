@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 改参迁移：清单取代，旧集合保留 30 天（ADR-0005）。
 
 mod common;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 传输扰动策略：丢包、重复、乱序。
 
 /// 传输扰动策略。`0` 表示关闭对应的扰动。

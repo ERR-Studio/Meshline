@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 身份、设备授权与吊销的行为测试。
 //!
 //! 这里证明的安全性质：

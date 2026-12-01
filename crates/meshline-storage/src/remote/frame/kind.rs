@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 用途码、拒绝理由、分段描述与签名。
 
 use meshline_core::DeviceId;

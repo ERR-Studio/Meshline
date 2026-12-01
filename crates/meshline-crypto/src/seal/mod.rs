@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 元数据封装：sealed sender、每条消息一把内容钥匙、ADR-0009 的定长分桶与小时级时间。
 //!
 //! 设计要点：**外层不放封装**。一次混合封装（1.2 KB 量级）会把最小档位 1 KiB 撑爆，所以每个

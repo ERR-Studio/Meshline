@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 角色配置文件（ADR-0013）。
 //!
 //! 一个 TOML 文件是角色的**唯一**来源：没有 `--role` 开关，同一份二进制读哪种配置就承担哪种

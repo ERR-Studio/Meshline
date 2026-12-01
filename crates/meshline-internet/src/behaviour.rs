@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! libp2p 行为组合与拨号栈（规格「2. 网络层」）。
 //!
 //! 一条互联网通道由这几个行为拼成，全部来自 well-known 的 rust-libp2p crate：

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bonding, activation, and the unbond cooldown.
 
 use frame_support::{assert_noop, assert_ok};

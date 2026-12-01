@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 每个对端的路径与回退策略：路径记录、失败连击、回退触发、探测定时。
 
 use std::time::Duration;

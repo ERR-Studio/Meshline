@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 元数据封装的行为测试（ADR-0009）。
 //!
 //! 证明的安全性质：

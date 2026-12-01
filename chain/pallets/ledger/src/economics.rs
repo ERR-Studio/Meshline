@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The economics the design claims, expressed as tests against the ratified parameter set.
 //!
 //! The important one is `self_farming_is_net_negative`: it is the argument that sender-pays plus a

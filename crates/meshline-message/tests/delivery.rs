@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 投递确认驱动状态机：确认到达才叫已投递，而且确认里没有任何阅读信息。
 
 mod common;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 按编号查一条消息，在超过一页的会话里也要查得到。
 //!
 //! 这条是「安静回退」的守门测试：`history_entry` 曾经写成只翻第一页（`MAX_PAGE` 条），于是会话超过

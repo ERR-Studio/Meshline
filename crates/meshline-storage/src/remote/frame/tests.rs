@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 线协议的定值与边界：每种用途都要原样回环，越界、撒谎的长度与未知用途都要被拒。
 
 use super::{

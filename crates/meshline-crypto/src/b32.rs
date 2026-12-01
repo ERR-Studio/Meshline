@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Crockford base32 编解码，以及 Crockford 的 mod-37 检查字符。
 //!
 //! 选它是因为字母表排除了 `U`、解码时把 `O` 视作 `0`、把 `I`/`L` 视作 `1`，

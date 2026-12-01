@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 多设备：设备子密钥、主密钥签发的授权与吊销记录，以及所有设备的登记簿。
 //!
 //! 规格「多设备」确定的部分在这里全部落地：主密钥授权（[`DeviceAuthorization`]）、

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 身份落盘的三条硬规则：0600、缺失即报错、种子可重现。
 //!
 //! 这些是启动路径上的检查，所以用真实的 `Node::start` 验证，而不是只测 `Keystore` 的私有方法。

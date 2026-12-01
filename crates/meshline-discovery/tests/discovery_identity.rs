@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一个节点一份种子：libp2p 身份与记录签发钥匙必须来自同一份种子。
 //!
 //! 否则 `peer` 记录的键与节点标识对不上，别人按节点标识查不到它的 peer 记录。

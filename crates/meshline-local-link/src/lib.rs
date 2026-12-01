@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # meshline-local-link
 //!
 //! 蓝牙、Wi-Fi Direct、LoRa 等本地链路，与互联网通道实现同一个 [`meshline_transport::Channel`]。

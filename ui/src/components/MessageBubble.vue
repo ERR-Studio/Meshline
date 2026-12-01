@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 import type { Message } from '../api/types';
 import { formatClock } from '../domain/labels';

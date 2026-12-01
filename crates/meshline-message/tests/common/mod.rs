@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 测试装配：身份、设备、记录型账本与存储，以及一个可以丢包、重复、乱序的内存传输。
 //!
 //! 这里的东西都是替身，名字里写清楚：`Hub` 不是网络，`SharedLedger` 与 `SharedBlobs` 只是

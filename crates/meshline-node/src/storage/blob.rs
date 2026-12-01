@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `BlobPort`：消息服务放附件的那条同步接缝，以及它到 async 搬运的桥。
 //!
 //! 同步签名是消息服务的既定形状（`BlobPort::put` / `get` 不是 async），所以这里经

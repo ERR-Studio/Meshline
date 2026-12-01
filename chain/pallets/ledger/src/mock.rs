@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Minimal mock runtime for the ledger pallet: system, timestamp, balances, ledger.
 
 use frame_support::{derive_impl, parameter_types, traits::ConstU32, PalletId};

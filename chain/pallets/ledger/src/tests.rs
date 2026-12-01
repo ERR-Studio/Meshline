@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Ledger behaviour: charging, escrow release, the self-payment rule, and the deletion trace.
 
 use frame_support::{assert_err, assert_noop, assert_ok};

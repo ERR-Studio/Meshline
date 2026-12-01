@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 路由表的维护策略：本端记住哪些对端，以及在失去 bootstrap 之后靠谁继续入网。
 //!
 //! XOR 距离、桶分裂、k=20 与刷新节奏由 libp2p 的 Kademlia 实现负责（`meshline-internet` 负责把它

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! bootstrap 版本链的签发权规则（ADR-0012 第 3 节）。
 //!
 //! 这一组只针对签名门槛：`4-of-7` 常规、`6-of-7` + 3 运营者升级、以及「同一把钥匙签两次只算一次」。

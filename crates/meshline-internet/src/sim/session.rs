@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一个场景跑完之后的观测结果。
 
 use std::time::Duration;

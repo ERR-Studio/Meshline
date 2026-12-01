@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 两份输出路径：不能是同一个文件，也不能是一个指向另一份材料的链接。
 
 mod support;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 两个内存替身：`InMemoryLedger` 与 `InMemoryBlobStore`。
 //!
 //! 它们不是网络、不是链、不是存储服务，只在装配与测试里顶替 [`super::LedgerPort`] 与

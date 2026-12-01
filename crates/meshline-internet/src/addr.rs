@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 端点字节的编码与判定（规格「传输层」：上层只保存通道自有的地址字节）。
 
 use libp2p::Multiaddr;

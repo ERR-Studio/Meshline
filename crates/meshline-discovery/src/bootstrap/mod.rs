@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! bootstrap 列表：签名版本链（ADR-0012 第 3 节）。
 //!
 //! bootstrap 列表不是「一份官方文件」，而是一条**自签名、版本单调、可被任何人转发**的链：

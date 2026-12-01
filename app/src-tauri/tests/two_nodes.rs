@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 两个节点、两个 `ClientApi`：A 加 B 的联系人卡片、发一条消息，B 的客户端把它显示出来，两边都看到
 //! 「已投递」。
 //!

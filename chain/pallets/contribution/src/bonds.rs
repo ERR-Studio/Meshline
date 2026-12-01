@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bonding, the sybil gate, and the activation subsidy (ADR-0002 §4).
 //!
 //! A bond is a *hold*, not a transfer: the funds stay owned by the operator, and the pallet can

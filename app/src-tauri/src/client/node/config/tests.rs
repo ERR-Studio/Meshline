@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 配置读取的测试：外壳接受与拒绝的，正好是节点接受与拒绝的那一套。
 //!
 //! 这些用例以前写在 `role_config` 里，测的是外壳自己的解析器；现在测的是 `NodeConfig` 本身。

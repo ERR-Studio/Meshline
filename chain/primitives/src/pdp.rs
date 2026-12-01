@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Challenge derivation for the Merkle proof-of-data-possession of ADR-0007 §2.
 //!
 //! The seed comes from public randomness nobody can steer: the epoch's start block hash mixed with

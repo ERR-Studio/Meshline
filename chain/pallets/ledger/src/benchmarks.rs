@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `frame-benchmarking` definitions for the ledger's charge extrinsics.
 //!
 //! Each definition measures the path the extrinsic actually takes today. For `send_message` and

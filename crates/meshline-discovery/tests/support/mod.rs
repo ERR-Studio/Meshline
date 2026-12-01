@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 进程内多节点装配：真实 swarm、真实 Kademlia，只在 127.0.0.1 上跑。
 //!
 //! 这里没有 mock 发现：每个节点都是一条真的 libp2p 通道加一套真的 `/ipfs/kad/1.0.0` 行为。

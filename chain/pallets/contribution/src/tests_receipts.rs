@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Relay settlement: signatures, the 72-hour window, replay, and inclusion proofs.
 
 use codec::Encode;

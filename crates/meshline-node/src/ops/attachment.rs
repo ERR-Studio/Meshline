@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 附件的封装密钥与取回：附件按**它到达时那条会话**的密钥封，所以密钥要单独钉住。
 
 use meshline_core::{BlobId, IdentityId};

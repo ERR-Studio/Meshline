@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `[storage]`：存储开关、容量与冗余参数（ADR-0013 §2、ADR-0005）。
 //!
 //! 冗余参数属于存储本身，因此和 `[relay]` 分开：`C-INC-1` 要求纯转发与纯存储都能单独存在。

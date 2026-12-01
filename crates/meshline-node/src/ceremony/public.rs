@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 公开构件：一份 TOML，形状与随二进制发布的 `assets/testnet-genesis.toml` 完全一致。
 //!
 //! 字段顺序固定、一行一个字段，人能直接读、能 diff。这里不含任何秘密：节点靠这份文件启动，所以

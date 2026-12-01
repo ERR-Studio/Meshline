@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The contribution reward pool's release curve (ADR-0003 §2).
 //!
 //! A piecewise integer table, not a float exponent: every four years (1461 epochs) is one tier, and

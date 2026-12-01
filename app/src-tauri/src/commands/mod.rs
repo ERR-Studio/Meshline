@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tauri 命令层：每个命令都是一次 [`ClientApi`] 调用，这里不做业务判断，也不吞错误。
 //!
 //! 命令是 `async` 的：节点的调用要跑在**它自己的**运行时上（`NodeHost` 持有那个运行时并

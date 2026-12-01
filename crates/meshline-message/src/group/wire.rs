@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群管理记录的线格式：待签名的那一段加上签名。
 //!
 //! 接收方先 [`GroupRecord::verify`] 再应用。读取越界一律 `Malformed`，不猜。

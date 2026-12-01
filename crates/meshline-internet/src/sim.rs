@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 确定性的 NAT / 打洞模型——**测试模型，不是网络实现**。
 //!
 //! 真实的 NAT 环境（移动网络、对称 NAT、桌面防火墙）无法在 CI 里复现，但 ADR-0004 的回退时序

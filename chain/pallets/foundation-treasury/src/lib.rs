@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! # `pallet-foundation-treasury`
 //!
 //! The genesis premine, the dual release curve, and the body that authorises an outflow.

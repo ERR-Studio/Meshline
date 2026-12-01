@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 进程内分片仓库：测试双，也是「本端自己那一份分片」在没有盘时的落点。
 //!
 //! 它**不**活过重启，所以 [`ShardStore::survives_restart`] 回答假，`durable` 也就永远为假。

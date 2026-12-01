@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 联系人交换的行为测试。
 //!
 //! 这里证明的安全性质：

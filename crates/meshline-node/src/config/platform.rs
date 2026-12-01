@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `[chain]`、`[metadata]`、`[limits]` 与 `[admin]`（ADR-0013 §2、ADR-0008、ADR-0009）。
 //!
 //! 这四段今天只被解析与校验：链条客户端（P6）与元数据策略的实现落在各自线程，节点不替它们

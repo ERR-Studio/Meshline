@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 一对一会话：握手、发消息、取回附件。真 crypto、真存储、真通道。
 
 use std::collections::BTreeMap;

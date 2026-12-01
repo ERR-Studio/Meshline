@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 界面与节点之间的标识搬运：会话标识、身份标识、会话类型。
 //!
 //! 写错就是调用方写错了（`invalid-request`），不是「找不到」。三种会话共用一个可解析的文本形式，

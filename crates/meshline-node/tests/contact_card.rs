@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 联系人卡片：本端必须公告一个**拨得通**的地址，且不挑传输。
 
 mod support;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! 群消息的密文外壳：只带分组、纪元、序号与密文。
 
 use alloc::vec::Vec;

@@ -1,16 +1,20 @@
-//! 读路径：启动快照、会话列表、一个会话的消息。
+//! 读路径：启动快照、会话列表、会话详情、一个会话的历史。
 //!
-//! 三条都是「节点说是什么就是什么」：角色来自节点解析过的配置，会话来自节点自己的联系人簿，
-//! 三态状态每次都重新问节点，不用本端记的旧值冒充。
+//! 四条都是「节点说是什么就是什么」：角色来自节点解析过的配置，会话与成员来自节点自己的表，消息
+//! 来自节点落盘的历史。外壳不留第二份记录——进程重启之后历史仍在，界面读到的就是重启前那些。
 
 use meshline_node::Capability;
 
-use super::{NodeClientApi, view};
+use super::view::{self, Labels};
+use super::{NodeClientApi, traffic};
 use crate::client::errors::ClientApiError;
 use crate::client::startup::{NodeStatus, Provenance, Startup};
-use crate::client::types::{ConversationView, MessageView};
+use crate::client::types::{ConversationDetail, ConversationView, MessagePage, MessageView};
 
 use super::balance::IncentiveClientStandIn;
+
+/// 一次读历史取多少条。与节点的默认页大小一致。
+pub(super) const PAGE: usize = 50;
 
 impl NodeClientApi {
     /// 启动快照：角色来自节点解析过的配置，节点状态就是刚才那次启动的结果。
@@ -41,73 +45,74 @@ impl NodeClientApi {
         })
     }
 
-    /// 会话列表：节点联系人簿里的每一个私聊对端。
+    /// 会话列表：私聊、群组与 Channel 一起出来，顺序由最近一条消息决定。
     pub(super) fn conversation_views(&self) -> Result<Vec<ConversationView>, ClientApiError> {
         let node = self.host.node_for("conversations")?;
         let me = node.identity();
-        let contacts = self.host.contacts("conversations")?;
-        let transcript =
-            self.host.transcript().lock().map_err(|_| {
-                ClientApiError::internal("conversations", "会话记录已损坏".to_owned())
-            })?;
-        Ok(contacts
-            .iter()
-            .filter(|contact| contact.identity() != me)
-            .map(|contact| {
-                let id = view::conversation_id(contact.identity());
-                view::conversation(contact, transcript.last_at(&id))
-            })
-            .collect())
+        let labels = Labels::of(&self.host.contacts("conversations")?);
+        self.host.run(async move {
+            let mut conversations = node.conversations().await;
+            conversations.sort_by_key(|summary| std::cmp::Reverse(summary.last_message_at_ms));
+            Ok(conversations
+                .iter()
+                .map(|summary| view::summary(summary, &labels, me))
+                .collect())
+        })
     }
 
-    /// 一个会话的消息：本端记录 + 每次向节点重新问到的三态状态。
+    /// 一个会话的细节：成员、所有者与标题。
+    pub(super) fn detail_of(
+        &self,
+        conversation_id: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        let conversation = traffic::conversation_ref(conversation_id)?;
+        let node = self.host.node_for("conversation")?;
+        let me = node.identity();
+        let labels = Labels::of(&self.host.contacts("conversation")?);
+        self.host.run(async move {
+            let summary = node
+                .conversations()
+                .await
+                .into_iter()
+                .find(|summary| summary.id == conversation)
+                .ok_or_else(|| ClientApiError::not_found("conversation", "这个会话"))?;
+            Ok(view::detail(&summary, &labels, me))
+        })
+    }
+
+    /// 一个会话的一页历史。
+    pub(super) fn page_of(
+        &self,
+        conversation_id: &str,
+        after: Option<u64>,
+    ) -> Result<MessagePage, ClientApiError> {
+        let conversation = traffic::conversation_ref(conversation_id)?;
+        let node = self.host.node_for("messages")?;
+        let labels = Labels::of(&self.host.contacts("messages")?);
+        // 回给界面的会话标识一律是节点的规范形式（`direct:`/`group:`/`channel:` 前缀），而不是
+        // 调用方这次传进来的写法：同一段历史不该有两种标识。
+        let canonical = traffic::conversation_id(conversation);
+        self.host.run(async move {
+            let page = node
+                .history_page(conversation, after, PAGE)
+                .await
+                .map_err(|error| super::error::node_failure("messages", &error))?;
+            Ok(MessagePage {
+                messages: page
+                    .entries
+                    .iter()
+                    .map(|entry| view::entry(entry, &canonical, &labels))
+                    .collect(),
+                next: page.next,
+            })
+        })
+    }
+
+    /// 一个会话的第一页历史。空历史是合法结果，界面显示空状态。
     pub(super) fn transcript_of(
         &self,
         conversation_id: &str,
     ) -> Result<Vec<MessageView>, ClientApiError> {
-        let peer = view::peer(conversation_id)?;
-        let node = self.host.node_for("messages")?;
-        if !self
-            .host
-            .contacts("messages")?
-            .iter()
-            .any(|contact| contact.identity() == peer)
-        {
-            return Err(ClientApiError::not_found("messages", "这个会话"));
-        }
-        let states = self.host.run(async {
-            // 先在本端记录里取出「需要问节点」的消息编号，锁在这里就放开：下面每一次问都会 await。
-            let ids: Vec<_> = {
-                let mut transcript = self.host.transcript().lock().map_err(|_| {
-                    ClientApiError::internal("messages", "会话记录已损坏".to_owned())
-                })?;
-                transcript
-                    .entries_mut(conversation_id)
-                    .iter()
-                    .filter_map(|entry| entry.node_id)
-                    .collect()
-            };
-            let mut states = Vec::with_capacity(ids.len());
-            for id in ids {
-                if let Ok(state) = node.message_state(&id).await {
-                    states.push((id, view::state(state)));
-                }
-            }
-            Ok(states)
-        })?;
-        let transcript = self
-            .host
-            .transcript()
-            .lock()
-            .map_err(|_| ClientApiError::internal("messages", "会话记录已损坏".to_owned()))?;
-        let mut messages = transcript.messages(conversation_id);
-        for message in &mut messages {
-            for (id, state) in &states {
-                if id.to_string() == message.id {
-                    message.state = *state;
-                }
-            }
-        }
-        Ok(messages)
+        Ok(self.page_of(conversation_id, None)?.messages)
     }
 }

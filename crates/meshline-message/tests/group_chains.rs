@@ -32,6 +32,9 @@ async fn two_groups_shared_with_one_device_keep_separate_chains() {
         bob.service
             .install_group_chain(device.descriptor(), &distribution, group.id())
             .expect("bob installs the chain");
+        // 收件端按成员名单拒绝非成员：名单由装配层登记，测试里就是这里。
+        bob.service
+            .install_group_members(group.id(), [alice.id(), bob.id()]);
 
         let publisher = group
             .conversation()
@@ -85,6 +88,8 @@ async fn an_equal_epoch_distribution_cannot_roll_the_chain_back() {
     bob.service
         .install_group_chain(device.descriptor(), &distribution, group.id())
         .expect("bob installs the chain");
+    bob.service
+        .install_group_members(group.id(), [alice.id(), bob.id()]);
 
     // 收一条消息，接收链前进到下一个序号。
     let publisher = group

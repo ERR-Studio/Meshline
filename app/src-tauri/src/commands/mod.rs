@@ -11,9 +11,10 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::client::api::{ClientApi, ClientApiError};
-use crate::client::types::{
-    CoinBalance, ContactView, ConversationView, ExchangeMode, MessageView, Startup,
-};
+use crate::client::types::{CoinBalance, ContactView, ExchangeMode, Startup};
+
+pub mod messages;
+pub mod sessions;
 
 /// 外壳持有的后端句柄。整个进程只有一个实现，UI 只能通过命令层碰到它。
 pub struct AppState {
@@ -28,13 +29,13 @@ impl AppState {
     }
 
     /// 交给阻塞线程的一份句柄。
-    fn handle(&self) -> Arc<dyn ClientApi> {
+    pub(super) fn handle(&self) -> Arc<dyn ClientApi> {
         Arc::clone(&self.client)
     }
 }
 
 /// 在阻塞线程池里跑一次同步的 ClientApi 调用。
-async fn off_thread<T, F>(work: F) -> Result<T, ClientApiError>
+pub(super) async fn off_thread<T, F>(work: F) -> Result<T, ClientApiError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, ClientApiError> + Send + 'static,
@@ -49,36 +50,6 @@ where
 pub async fn startup(state: State<'_, AppState>) -> Result<Startup, ClientApiError> {
     let client = state.handle();
     off_thread(move || client.startup()).await
-}
-
-/// 会话列表。
-#[tauri::command]
-pub async fn conversations(
-    state: State<'_, AppState>,
-) -> Result<Vec<ConversationView>, ClientApiError> {
-    let client = state.handle();
-    off_thread(move || client.conversations()).await
-}
-
-/// 一个会话的消息。
-#[tauri::command]
-pub async fn messages(
-    state: State<'_, AppState>,
-    conversation_id: String,
-) -> Result<Vec<MessageView>, ClientApiError> {
-    let client = state.handle();
-    off_thread(move || client.messages(&conversation_id)).await
-}
-
-/// 发一条消息。失败原样返回给界面。
-#[tauri::command]
-pub async fn send_message(
-    state: State<'_, AppState>,
-    conversation_id: String,
-    body: String,
-) -> Result<MessageView, ClientApiError> {
-    let client = state.handle();
-    off_thread(move || client.send_message(&conversation_id, &body)).await
 }
 
 /// 保存一次换来的公钥。

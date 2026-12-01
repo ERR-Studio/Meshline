@@ -1,22 +1,19 @@
-//! 写路径：发消息、加联系人、读余额（余额仍是替身）。
+//! 写路径：发消息。私聊走握手 + 发送，群组走群主的会话密钥，Channel 只有所有者能发布。
 //!
-//! 发送是「握手 → 封好 → 交出去 → 问状态」，每一步都由节点自己做，外壳只把材料接对。任何一步失败
-//! 都原样上报：没有「发送看起来成功了，其实没出去」这种状态。
+//! 每一步都由节点自己做，外壳只把材料接对。任何一步失败都原样上报：没有「发送看起来成功了，
+//! 其实没出去」这种状态。
+
+use meshline_core::MessageId;
+use meshline_node::conversation::ConversationRef;
 
 use super::balance::IncentiveClientStandIn;
-use super::{NodeClientApi, error, view};
+use super::view::{self, Labels};
+use super::{NodeClientApi, error, traffic};
 use crate::client::errors::ClientApiError;
 use crate::client::types::{CoinBalance, ContactView, MessageView};
 
-/// 等上一次发送被确认的窗口。
-///
-/// 这个数字是一笔取舍：太短会把「确认慢」（经中继、NAT 打洞后期）误判成「对端重启了」，重新握手
-/// 之后那条迟到的确认就再也解不开（接收端每台设备只留一条会话）；太长会让对端真重启之后的恢复
-/// 变得迟钝。两秒是「正常的确认几乎一定在之内、而用户已经觉得没发出去」的折中。
-const CONFIRM_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
-
 impl NodeClientApi {
-    /// 发一条消息：握手、发送、问状态，一步都不跳过。
+    /// 发一条消息。私聊与群组走这里；Channel 没有订阅者的发送路径（C-CONV-3）。
     pub(super) fn deliver(
         &self,
         conversation_id: &str,
@@ -28,40 +25,97 @@ impl NodeClientApi {
                 "正文是空的：空消息不发送".to_owned(),
             ));
         }
-        let peer = view::peer(conversation_id)?;
+        let conversation = traffic::conversation_ref(conversation_id)?;
+        if conversation.kind() == meshline_message::ConversationKind::Channel {
+            return Err(ClientApiError::invalid_request(
+                "sendMessage",
+                "Channel 只有所有者能发布：这里不是发送入口".to_owned(),
+            ));
+        }
+        let id = self.host.run(async {
+            let node = self.host.ensure_node().await?;
+            let id = match conversation {
+                ConversationRef::Direct(peer) => self.send_direct(&node, peer, body).await?,
+                ConversationRef::Group(group) => {
+                    // 群消息逐设备封：没有会话的成员设备收不到，所以先握手再发。
+                    let members = node
+                        .group(group)
+                        .await
+                        .map(|view| view.members)
+                        .unwrap_or_default();
+                    self.ensure_sessions(&node, members).await?;
+                    node.send_group(group, body.as_bytes())
+                        .await
+                        .map_err(|error| error::node_failure("sendMessage", &error))?
+                }
+                ConversationRef::Channel(_) => {
+                    return Err(ClientApiError::invalid_request(
+                        "sendMessage",
+                        "Channel 只有所有者能发布".to_owned(),
+                    ));
+                }
+            };
+            Ok(id)
+        })?;
+        self.reply(conversation_id, conversation, id)
+    }
+
+    /// 以所有者身份在一个 Channel 上发布。
+    pub(super) fn publish(
+        &self,
+        conversation_id: &str,
+        body: &str,
+    ) -> Result<MessageView, ClientApiError> {
+        if body.trim().is_empty() {
+            return Err(ClientApiError::invalid_request(
+                "publish",
+                "正文是空的：空发布不发出去".to_owned(),
+            ));
+        }
+        let conversation = traffic::conversation_ref(conversation_id)?;
+        let ConversationRef::Channel(channel) = conversation else {
+            return Err(ClientApiError::invalid_request(
+                "publish",
+                "只有 Channel 有发布路径".to_owned(),
+            ));
+        };
+        let id = self.host.run(async {
+            let node = self.host.ensure_node().await?;
+            // 频道消息同样逐设备封：先与订阅者建立会话，再发布。
+            let subscribers = node
+                .channel_view(channel)
+                .await
+                .and_then(|view| view.subscribers)
+                .unwrap_or_default();
+            self.ensure_sessions(&node, subscribers).await?;
+            node.publish(channel, body.as_bytes())
+                .await
+                .map_err(|error| error::node_failure("publish", &error))
+        })?;
+        self.reply(conversation_id, conversation, id)
+    }
+
+    /// 发出去的消息 → 界面上的气泡。读的是节点刚写进历史的那条记录，不是这里另造的形状。
+    fn reply(
+        &self,
+        conversation_id: &str,
+        conversation: ConversationRef,
+        id: MessageId,
+    ) -> Result<MessageView, ClientApiError> {
+        let labels = Labels::of(&self.host.contacts("sendMessage")?);
         self.host.run(async {
             let node = self.host.ensure_node().await?;
-            // 同一对端的握手 + 发送排队走：两条消息同时重握手会让接收端只留最后一条会话，而帧之间
-            // 的到达顺序不受保证。
-            let lock = self.host.sessions().lock_for(peer);
-            let _guard = lock.lock().await;
-            self.session_for(&node, peer).await?;
-            self.host.sessions().note_sent(peer);
-            let id = node
-                .send_direct(peer, body.as_bytes(), None)
+            let entry = node
+                .history_entry(conversation, id)
                 .await
-                .map_err(|error| error::node_failure("sendMessage", &error))?;
-            let state = node
-                .message_state(&id)
-                .await
-                .map_err(|error| error::node_failure("sendMessage", &error))?;
-            let message = MessageView {
-                id: id.to_string(),
-                conversation_id: conversation_id.to_owned(),
-                sender_label: "我".to_owned(),
-                sent_at_ms: meshline_node::node::now_ms(),
-                state: view::state(state),
-                from_self: true,
-                body: body.to_owned(),
-            };
-            if let Ok(mut transcript) = self.host.transcript().lock() {
-                transcript.record(message.clone(), Some(id));
-            }
-            // 确认可能比这条记录先到：那时它没找到会话，只能先收着。
-            if self.host.sessions().take_confirmation(&id) {
-                self.host.sessions().note_confirmed(peer);
-            }
-            Ok(message)
+                .map_err(|error| error::node_failure("sendMessage", &error))?
+                .ok_or_else(|| {
+                    ClientApiError::internal(
+                        "sendMessage",
+                        "消息已经发出，但历史里读不到它".to_owned(),
+                    )
+                })?;
+            Ok(view::entry(&entry, conversation_id, &labels))
         })
     }
 
@@ -85,32 +139,6 @@ impl NodeClientApi {
                     )
                 })
         })
-    }
-
-    /// 发送之前确认会话还活着。
-    ///
-    /// 不无条件重握手：每次重握手都会让接收端换掉当前会话，而帧的到达顺序不受保证——上一条消息
-    /// 可能还没被解开，新的 Hello 已经替换了它的钥匙。所以先等上一次发送被确认；确认不了（对端
-    /// 重启过，它的会话在内存里没了）才重新握手。
-    async fn session_for(
-        &self,
-        node: &meshline_node::Node,
-        peer: meshline_core::IdentityId,
-    ) -> Result<(), ClientApiError> {
-        let sessions = self.host.sessions();
-        if !sessions.needs_handshake(peer) {
-            return Ok(());
-        }
-        // 上一条还没被确认时，先给它一个确认的窗口：同一会话下连发不该变成连着手。
-        sessions.wait_confirmed(peer, CONFIRM_BUDGET).await;
-        if !sessions.needs_handshake(peer) {
-            return Ok(());
-        }
-        node.open_direct(peer)
-            .await
-            .map_err(|error| error::node_failure("sendMessage", &error))?;
-        sessions.mark_handshaked(peer);
-        Ok(())
     }
 
     /// Coin 余额：节点在跑，但这条路上仍然只有替身。

@@ -11,6 +11,7 @@ function conversation(kind: Conversation['kind'], selfRole: SelfRole): Conversat
     subtitle: 's',
     selfRole,
     lastMessageAtMs: null,
+    locked: false,
   };
 }
 

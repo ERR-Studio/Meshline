@@ -20,6 +20,18 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
 传输通道只起一次：节点拿着 `Arc<InternetChannel>` 收发消息，把**同一个句柄**交给发现层
 （`Discovery::attach`），所以一个进程里只有一条 swarm、一个 libp2p 身份、一张路由表。
 
+## 本端状态落盘
+
+三种会话的历史都在 `node.data_dir` 下的 `history/`：一个会话一份只追加日志，重启之后照常分页读回。
+
+- **群组可以从记录重放**：群状态写在 `groups/<id>.group`（群主、建群锚点、版本、群主签过的全部记录），
+  启动时重放，并把一条更高纪元的发送链重新分发给成员。群名与它名下的历史因此活过重启。
+- **Channel 的钥匙不落盘**：`meshline-crypto` 没有给 `Channel`/`ChannelKey` 任何序列化入口，所以频道
+  订阅只在进程存活期间有效——重启之后订阅者要重新订阅（即重新走一次 `Subscribe` 与所有者的分发信封）。
+  频道历史文件还在盘上，但没有钥匙就打不开它。
+- 历史日志是**本端明文**。落盘加密（历史、联系人设备簿、频道钥匙）是独立的一项决定，不按 crate 各自
+  发明：本仓库目前没有任何 at-rest 加密，单给某个 crate 加一层会把密钥管理与备份语义拆散。
+
 ## 已知欠账（接手的人先看这里）
 
 - **随二进制发布的创世材料仍是测试网的**：`assets/testnet-genesis.toml` 里的七把创世密钥由 crate

@@ -11,6 +11,8 @@ use crate::conversation::Conversation;
 use crate::error::MessageError;
 
 pub mod record;
+mod replay;
+mod wire;
 
 pub use record::{GroupRecord, ManagementOp};
 

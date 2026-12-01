@@ -105,6 +105,17 @@ impl NodeSection {
         )
     }
 
+    /// 历史日志目录：与密钥文件放在同一目录下的 `history/`，理由同联系人簿。
+    #[must_use]
+    pub fn history_dir(&self) -> Option<PathBuf> {
+        let key = self.key_path()?;
+        Some(
+            key.parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .map_or_else(|| PathBuf::from("history"), |dir| dir.join("history")),
+        )
+    }
+
     /// 联系人簿路径：与密钥文件放在同一目录，这样一处备份就带走身份与联系人。
     #[must_use]
     pub fn contacts_path(&self) -> Option<PathBuf> {

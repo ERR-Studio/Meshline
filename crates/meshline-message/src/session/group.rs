@@ -51,6 +51,12 @@ impl GroupOutlet {
         })
     }
 
+    /// 取回这条发送链。调用方在发完之后还要接着用同一条链，所以句柄把链交还给它，而不是丢掉。
+    #[must_use]
+    pub fn into_key(self) -> SenderKey {
+        self.key
+    }
+
     /// 当前纪元。
     #[must_use]
     pub const fn epoch(&self) -> u32 {

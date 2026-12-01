@@ -2,22 +2,25 @@
 //!
 //! 每条路径都走节点自己的实现，外壳不重做业务判断：
 //! - 角色与联系人来自节点解析过的配置与联系人簿（`NodeConfig`、`ContactBook`）；
-//! - 发送走 `Node::open_direct` + `Node::send_direct`，三态状态由 `Node::message_state` 回答；
+//! - 发送走 `Node::open_direct` + `Node::send_direct`（群组走 `Node::send_group`，Channel 所有者走
+//!   `Node::publish`），三态状态由节点写进历史的那条记录回答；
 //! - 加好友交给 `Node::add_contact`，它验签并落盘；
 //! - 只有 Coin 余额还是替身，名字写在 [`balance::IncentiveClientStandIn::NAME`] 里，界面会显示它。
 //!
-//! 收发的消息记录在本端（[`Transcript`]）：节点不持久化历史，也没有「按会话列消息」的接口，外壳
-//! 因此只对「本次运行以来自己见过的那几条」负责，界面上的空状态文案说的也是这件事。
+//! 消息历史由节点负责：它把每条消息写进 `data_dir/history/` 下的只追加日志，外壳按游标翻页读。
+//! 进程重启之后历史仍在，界面读到的就是重启前那些。
 
 mod balance;
 mod client;
 mod config;
 mod error;
+mod handshake;
 mod host;
+mod manage;
 mod pump;
 mod read;
 mod session;
-mod transcript;
+mod traffic;
 mod view;
 mod write;
 

@@ -45,7 +45,7 @@ pub struct Pair {
 ///
 /// 端到端测试各自要起两条真实 swarm；同一进程里四五个测试并行时，CI 的小机器会把直连拨号挤到
 /// 超时，于是失败的是调度而不是被测行为。串行化之后每个测试都是亚秒级，总时长几乎不变。
-fn swarm_slot() -> &'static Arc<tokio::sync::Mutex<()>> {
+pub fn swarm_slot() -> &'static Arc<tokio::sync::Mutex<()>> {
     static SLOT: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
     SLOT.get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
 }

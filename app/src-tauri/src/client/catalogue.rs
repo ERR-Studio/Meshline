@@ -27,6 +27,7 @@ pub fn conversations() -> Vec<ConversationView> {
             subtitle: "9f3a 4c21 7d05 e8b1".to_owned(),
             self_role: SelfRole::Member,
             last_message_at_ms: Some(1_796_106_945_000),
+            locked: false,
         },
         ConversationView {
             id: GROUP.to_owned(),
@@ -35,6 +36,7 @@ pub fn conversations() -> Vec<ConversationView> {
             subtitle: "5 位成员".to_owned(),
             self_role: SelfRole::Member,
             last_message_at_ms: Some(1_796_106_660_000),
+            locked: false,
         },
         ConversationView {
             id: CHANNEL.to_owned(),
@@ -43,6 +45,7 @@ pub fn conversations() -> Vec<ConversationView> {
             subtitle: "128 位订阅者".to_owned(),
             self_role: SelfRole::Subscriber,
             last_message_at_ms: Some(1_796_047_320_000),
+            locked: false,
         },
         ConversationView {
             id: EMPTY.to_owned(),
@@ -51,6 +54,7 @@ pub fn conversations() -> Vec<ConversationView> {
             subtitle: "1b7e 20cc 5a99 04f3".to_owned(),
             self_role: SelfRole::Member,
             last_message_at_ms: None,
+            locked: false,
         },
     ]
 }
@@ -140,6 +144,7 @@ fn message(
         state,
         from_self,
         body: body.to_owned(),
+        seq: None,
     }
 }
 

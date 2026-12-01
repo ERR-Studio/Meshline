@@ -1,4 +1,6 @@
-//! Channel：所有者建频道、分发密钥、发布；订阅者只收。
+//! Channel：所有者建频道、分发密钥、发布；订阅者的订阅与收信封见 `ops::subscribe`。
+//!
+//! 这里只有所有者侧的事：建频道时把分发信封逐个送到订阅者，发布时只借用频道对象。
 
 use std::collections::BTreeMap;
 
@@ -6,8 +8,10 @@ use meshline_core::{IdentityId, MessageId, NodeId};
 use meshline_crypto::{Channel as PublisherChannel, ChannelGrant, ChannelId};
 use meshline_message::{ChannelOutlet, Conversation};
 
+use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::hex;
+use crate::node::channels::SubscribedChannel;
 use crate::node::{HeldChannel, Node, message_id, now_ms};
 use crate::wire::{MessagePort, NodeFrame};
 
@@ -48,8 +52,17 @@ impl Node {
             HeldChannel {
                 channel,
                 conversation,
+                name: name.to_owned(),
             },
         );
+        // 记下「本端有这个频道」：重启之后钥匙没有了，但频道与它名下的历史还得在列表里。
+        let record = crate::node::channel_store::ChannelRecord {
+            owner: owner.id(),
+            name: Some(name.to_owned()),
+            role: crate::node::channel_store::ChannelRole::Owner,
+        };
+        crate::node::channel_store::save(&self.channels_dir, id, &record)?;
+        self.channel_records.lock().await.insert(id, record);
         Ok(id)
     }
 
@@ -63,11 +76,27 @@ impl Node {
     /// 频道不在本端手里、或发送链上任何一步失败时返回错误。
     pub async fn publish(&self, channel: ChannelId, body: &[u8]) -> Result<MessageId, NodeError> {
         let channels = self.channels.lock().await;
-        let held = channels
-            .get(&channel)
-            .ok_or_else(|| NodeError::UnknownChannel {
-                channel: hex::encode(channel.as_bytes()),
-            })?;
+        let Some(held) = channels.get(&channel) else {
+            // 本端以前建过它、只是这次进程里没有钥匙：说清楚。订阅者（本端从来不是所有者）或者
+            // 完全没见过的频道，仍然是「本端没有这个频道」。
+            let owned_before =
+                self.channel_records
+                    .lock()
+                    .await
+                    .get(&channel)
+                    .is_some_and(|record| {
+                        record.role == crate::node::channel_store::ChannelRole::Owner
+                    });
+            return Err(if owned_before {
+                NodeError::ChannelLocked {
+                    channel: hex::encode(channel.as_bytes()),
+                }
+            } else {
+                NodeError::UnknownChannel {
+                    channel: hex::encode(channel.as_bytes()),
+                }
+            });
+        };
         let owner = self.keystore.identity();
         let publisher = held.conversation.publisher(owner.id())?;
         let subscribers: Vec<IdentityId> = held.conversation.subscribers().copied().collect();
@@ -102,13 +131,15 @@ impl Node {
             .await
             .dispatch(&id, &MessagePort::new(self.channel.as_ref()), &addresses)
             .await?;
+        let conversation = ConversationRef::Channel(channel);
+        self.remember_sent(id, conversation);
+        self.record_outbound(id, conversation, body);
         Ok(id)
     }
-
     /// 本端订阅成功的频道。
     #[must_use]
     pub async fn subscriptions(&self) -> Vec<ChannelId> {
-        self.subscriptions.lock().await.clone()
+        self.subscriptions.lock().await.keys().copied().collect()
     }
 
     /// 收下一份频道分发信封。发件人必须是这个频道的所有者。
@@ -125,14 +156,28 @@ impl Node {
             .ok_or_else(|| NodeError::UnknownContact {
                 identity: from.to_string(),
             })?;
-        // 分发信封可能因为传输层重发而到两次：同一个频道已经装好了就不再装一遍。
-        if self.subscriptions.lock().await.contains(&grant.channel()) {
-            return Ok(());
-        }
+        // 分发信封因为传输层重发会到两次，但同一个频道也会**换钥匙**：所有者重新建一次频道时标识
+        // 不变、纪元前进，订阅者要跟上新的那把。所以这里不跳过，交给消息层按纪元取新的。
         let mut service = self.message.lock().await;
         service.install_channel_grant(&owner, &grant)?;
         drop(service);
-        self.subscriptions.lock().await.push(grant.channel());
+        let record = crate::node::channel_store::ChannelRecord {
+            owner: owner.id(),
+            name: None,
+            role: crate::node::channel_store::ChannelRole::Subscriber,
+        };
+        crate::node::channel_store::save(&self.channels_dir, grant.channel(), &record)?;
+        self.channel_records
+            .lock()
+            .await
+            .insert(grant.channel(), record);
+        self.subscriptions.lock().await.insert(
+            grant.channel(),
+            SubscribedChannel {
+                owner: owner.id(),
+                name: None,
+            },
+        );
         Ok(())
     }
 }

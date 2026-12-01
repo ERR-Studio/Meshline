@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use meshline_app::client::types::MessageView;
 use meshline_node::keystore::Keystore;
 use meshline_node::node::now_ms;
 
@@ -87,10 +86,10 @@ impl Drop for NodeDir {
     }
 }
 
-/// 反复读会话消息，直到条件成立或预算用完。
-pub fn eventually<F>(what: &str, mut check: F) -> Vec<MessageView>
+/// 反复读，直到条件成立或预算用完。多等一会儿不是被测行为，所以这里只给一条预算。
+pub fn eventually<T, F>(what: &str, mut check: F) -> T
 where
-    F: FnMut() -> Option<Vec<MessageView>>,
+    F: FnMut() -> Option<T>,
 {
     let deadline = Instant::now() + BUDGET;
     loop {

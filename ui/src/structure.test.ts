@@ -24,9 +24,16 @@ describe('组件树', () => {
     expect(importers).toEqual(['DirectChatView.vue', 'GroupView.vue']);
   });
 
-  it('Channel 视图里没有任何输入框控件', () => {
+  it('Channel 视图不引入 Composer，输入控件只在所有者分支里', () => {
     const channel = source('ChannelView.vue');
     expect(channel).not.toContain(composerImport);
-    expect(channel).not.toMatch(/<textarea|<input/);
+    // 所有者侧的发布框是另一个组件，而且只在 `owner`（所有者、且本端有钥匙）时挂载；订阅者的组件树里
+    // 没有它，也就没有输入框。
+    expect(channel).toContain("from '../components/ChannelPublish.vue'");
+    expect(channel).toContain('<ChannelPublish v-else-if="owner"');
+    // 钥匙不在本端的时候先出「需要重新拿到钥匙」这一条，而不是让会话看起来能发。
+    expect(channel).toContain('v-if="locked"');
+    const publish = readFileSync(new URL('../components/ChannelPublish.vue', screens), 'utf8');
+    expect(publish).toContain('<textarea');
   });
 });

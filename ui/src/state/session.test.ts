@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { ClientApi } from '../api/client';
 import { ClientApiFailureError } from '../api/errors';
-import type { CoinBalance, Contact, Message, Startup } from '../api/types';
+import type { CoinBalance, Contact, Message, MessagePage, Startup } from '../api/types';
 import {
   applyGap,
   applyIncoming,
   applyState,
   attach,
+  loadMore,
   openConversation,
   sendMessage,
   session,
@@ -30,15 +31,16 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-function message(id: string, conversationId: string): Message {
+function message(id: string, conversationId: string, seq = 1): Message {
   return {
     id,
     conversationId,
     senderLabel: 'x',
-    sentAtMs: 1,
+    sentAtMs: seq,
     state: 'delivered',
     fromSelf: false,
     body: id,
+    seq,
   };
 }
 
@@ -50,6 +52,11 @@ function notWired(operation: string): ClientApiFailureError {
 class TestClient implements ClientApi {
   readonly pendingMessages = new Map<string, ReturnType<typeof deferred<readonly Message[]>>>();
   readonly pendingSends: Array<ReturnType<typeof deferred<Message>>> = [];
+  readonly pendingPages: Array<{
+    id: string;
+    after: number | null;
+    gate: ReturnType<typeof deferred<MessagePage>>;
+  }> = [];
 
   startup(): Promise<Startup> {
     return Promise.reject(notWired('startup'));
@@ -62,6 +69,12 @@ class TestClient implements ClientApi {
   messages(conversationId: string): Promise<readonly Message[]> {
     const gate = deferred<readonly Message[]>();
     this.pendingMessages.set(conversationId, gate);
+    return gate.promise;
+  }
+
+  messagesPage(conversationId: string, after?: number | null): Promise<MessagePage> {
+    const gate = deferred<MessagePage>();
+    this.pendingPages.push({ id: conversationId, after: after ?? null, gate });
     return gate.promise;
   }
 
@@ -98,9 +111,14 @@ beforeEach(() => {
   session.gap = null;
 });
 
-async function openWith(id: string, messages: Message[]): Promise<void> {
+/** 一个会话的第一页请求（`after` 为 `null` 的那一条）。 */
+function firstPage(id: string): ReturnType<typeof deferred<MessagePage>> | undefined {
+  return client.pendingPages.find((page) => page.id === id && page.after === null)?.gate;
+}
+
+async function openWith(id: string, messages: Message[], next: number | null = null): Promise<void> {
   const opening = openConversation(id);
-  client.pendingMessages.get(id)?.resolve(messages);
+  firstPage(id)?.resolve({ messages, next });
   await opening;
 }
 
@@ -108,9 +126,9 @@ describe('会话切换', () => {
   it('A 的响应晚于 B 回来时，不会覆盖 B 的对话', async () => {
     const openingA = openConversation('a');
     const openingB = openConversation('b');
-    client.pendingMessages.get('b')?.resolve([message('b1', 'b')]);
+    firstPage('b')?.resolve({ messages: [message('b1', 'b')], next: null });
     await openingB;
-    client.pendingMessages.get('a')?.resolve([message('a1', 'a')]);
+    firstPage('a')?.resolve({ messages: [message('a1', 'a')], next: null });
     await openingA;
 
     expect(session.selectedId).toBe('b');
@@ -123,11 +141,39 @@ describe('会话切换', () => {
   });
 });
 
+describe('分页', () => {
+  it('取回的一页按历史序号落在推送消息之前，而不是接在末尾', async () => {
+    await openWith('a', [message('a1', 'a', 1), message('a2', 'a', 2)], 2);
+    // 请求发出之前就到的一条新消息：它的序号比要取的那一页都大。
+    applyIncoming(message('a9', 'a', 9));
+    expect(session.messages.map((m) => m.id)).toEqual(['a1', 'a2', 'a9']);
+
+    const loading = loadMore();
+    client.pendingPages
+      .find((page) => page.id === 'a' && page.after === 2)
+      ?.gate.resolve({
+        messages: [message('a3', 'a', 3), message('a4', 'a', 4)],
+        next: null,
+      });
+    await loading;
+
+    expect(session.messages.map((m) => m.id)).toEqual(['a1', 'a2', 'a3', 'a4', 'a9']);
+  });
+});
+
 describe('推送', () => {
   it('节点推来的消息直接出现在开着的会话里，不需要刷新', () => {
     session.selectedId = 'a';
     session.conversations = [
-      { id: 'a', kind: 'direct', title: 'riya', subtitle: 'f', selfRole: 'member', lastMessageAtMs: null },
+      {
+        id: 'a',
+        kind: 'direct',
+        title: 'riya',
+        subtitle: 'f',
+        selfRole: 'member',
+        lastMessageAtMs: null,
+        locked: false,
+      },
     ];
 
     applyIncoming(message('in-1', 'a'));
@@ -169,7 +215,7 @@ describe('推送', () => {
   it('会话快照晚回来时不会覆盖加载期间推来的消息', async () => {
     const opening = openConversation('a');
     applyIncoming(message('pushed', 'a'));
-    client.pendingMessages.get('a')?.resolve([message('snapshot', 'a')]);
+    firstPage('a')?.resolve({ messages: [message('snapshot', 'a')], next: null });
     await opening;
 
     expect(session.messages.map((m) => m.id)).toEqual(['snapshot', 'pushed']);

@@ -134,6 +134,7 @@ fn events_reach_the_sink_and_an_absent_sink_is_harmless() {
         state: MessageState::Delivered,
         from_self: false,
         body: "hi".to_owned(),
+        seq: Some(1),
     }));
     assert_eq!(
         seen.lock().map(|seen| seen.clone()).unwrap_or_default(),

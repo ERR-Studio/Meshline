@@ -1,16 +1,17 @@
-//! 节点推过来的事件 → 本端记录 + 界面推送。
+//! 节点推过来的事件 → 界面推送。
 //!
-//! 这是「收到的消息不用刷新就出现」的那一段：节点一收到就推一条 [`NodeEvent`]，这里把它记进本端，
-//! 再交给外壳 emit 成 Tauri 事件。全程没有轮询。
+//! 这是「收到的消息不用刷新就出现」的那一段：节点一收到就推一条 [`NodeEvent`]，这里把它换成界面
+//! 的形状，再交给外壳 emit 成 Tauri 事件。全程没有轮询，也没有第二份本端记录——历史在节点的盘上。
 
 use std::sync::Arc;
 
 use meshline_message::ReceivedMessage;
+use meshline_node::conversation::ConversationRef;
 use meshline_node::{Node, NodeEvent};
 use tokio::sync::broadcast;
 
 use super::host::NodeHost;
-use super::view;
+use super::view::{self, Labels};
 use crate::client::types::{MessageState, MessageView};
 
 /// 外壳要推给界面的一条事件。
@@ -40,6 +41,9 @@ pub(crate) enum UiEvent {
 pub(super) fn spawn(node: &Arc<Node>, host: &Arc<NodeHost>) {
     let mut events = node.subscribe();
     let host = Arc::downgrade(host);
+    // 节点也只用弱引用：跨越 await 的强引用会让「丢掉客户端」关不掉节点。每个事件升级一次，
+    // 用完就放。
+    let node_ref = Arc::downgrade(node);
     tokio::spawn(async move {
         loop {
             let event = match events.recv().await {
@@ -59,31 +63,27 @@ pub(super) fn spawn(node: &Arc<Node>, host: &Arc<NodeHost>) {
             let Some(host) = host.upgrade() else {
                 return;
             };
+            let Some(node) = node_ref.upgrade() else {
+                return;
+            };
             match event {
                 NodeEvent::Received(message) => {
-                    let view = received(&host, &message);
-                    if let Ok(mut transcript) = host.transcript().lock() {
-                        transcript.record(view.clone(), None);
-                    }
+                    let view = received(&host, &node, &message).await;
                     host.emit(UiEvent::Message(view));
                 }
                 NodeEvent::Advanced { id, state } => {
-                    let conversation_id = host
-                        .transcript()
-                        .lock()
-                        .ok()
-                        .and_then(|transcript| transcript.conversation_of(&id));
-                    let Some(conversation_id) = conversation_id else {
+                    // 状态推进只带消息编号：会话由节点自己记着（它写历史时就知道了）。
+                    let Some(conversation) = node.message_conversation(id).await else {
                         // 确认可以先于本端的记录到达；先收着，记录落地时再算。
                         host.sessions().remember_confirmation(id);
                         continue;
                     };
-                    // 会话标识就是发送方身份：这条确认证明那条会话在对端是活的。
-                    if let Ok(peer) = view::peer(&conversation_id) {
+                    if let ConversationRef::Direct(peer) = conversation {
+                        // 会话标识就是发送方身份：这条确认证明那条会话在对端是活的。
                         host.sessions().note_confirmed(peer);
                     }
                     host.emit(UiEvent::State {
-                        conversation_id,
+                        conversation_id: conversation.to_text(),
                         message_id: id.to_string(),
                         state: view::state(state),
                     });
@@ -93,35 +93,41 @@ pub(super) fn spawn(node: &Arc<Node>, host: &Arc<NodeHost>) {
     });
 }
 
-/// 一条入站消息 → 界面上的气泡。发送者名字取自节点自己的联系人簿。
-fn received(host: &NodeHost, message: &ReceivedMessage) -> MessageView {
-    let sender = message.sender();
-    let sender_label = host
+/// 一条入站消息 → 界面上的气泡。发送者名字取自节点自己的联系人簿，时间与状态取自节点刚写下的
+/// 那条历史记录。
+async fn received(host: &NodeHost, node: &Arc<Node>, message: &ReceivedMessage) -> MessageView {
+    let labels = host
         .contacts("incoming")
+        .map(|contacts| Labels::of(&contacts))
+        .unwrap_or_else(|_| Labels::of(&[]));
+    let conversation = conversation_of(message);
+    let entry = node
+        .history_entry(conversation, message.id())
+        .await
         .ok()
-        .and_then(|contacts| {
-            contacts
-                .iter()
-                .find(|contact| contact.identity() == sender)
-                .map(|contact| contact.name().to_owned())
-        })
-        .unwrap_or_else(|| meshline_crypto::Fingerprint::of(&sender).to_text());
-    MessageView {
-        id: message.id().to_string(),
-        conversation_id: view::conversation_id(sender),
-        sender_label,
-        sent_at_ms: meshline_node::node::now_ms(),
-        // 到达本端就是「已投递」：这是接收方视角的终点，不代表已读（C-MSG-5）。
-        state: MessageState::Delivered,
-        from_self: false,
-        body: body_text(message.body()),
+        .flatten();
+    match entry {
+        Some(entry) => view::entry(&entry, &conversation.to_text(), &labels),
+        None => MessageView {
+            id: message.id().to_string(),
+            conversation_id: conversation.to_text(),
+            sender_label: labels.label(message.sender()),
+            sent_at_ms: meshline_node::node::now_ms(),
+            // 到达本端就是「已投递」：这是接收方视角的终点，不代表已读（C-MSG-5）。
+            state: MessageState::Delivered,
+            from_self: false,
+            body: view::body_text(message.body()),
+            // 没落盘：没有序号可排，界面把它当最新的一条。
+            seq: None,
+        },
     }
 }
 
-/// 正文按 UTF-8 文本显示；不是文本时如实说清楚，不做有损解码假装它是字。
-fn body_text(bytes: &[u8]) -> String {
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => format!("（这条正文不是 UTF-8 文本，{} 字节）", bytes.len()),
+/// 一条入站消息属于哪个会话。
+fn conversation_of(message: &ReceivedMessage) -> ConversationRef {
+    match message.scope() {
+        meshline_message::ReceivedScope::Direct => ConversationRef::Direct(message.sender()),
+        meshline_message::ReceivedScope::Group(group) => ConversationRef::Group(group),
+        meshline_message::ReceivedScope::Channel(channel) => ConversationRef::Channel(channel),
     }
 }

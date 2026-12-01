@@ -14,8 +14,10 @@ import type {
   Contact,
   ContactExchange,
   Conversation,
+  ConversationDetail,
   Message,
   MessageGapEvent,
+  MessagePage,
   MessageStateEvent,
   Startup,
 } from './types';
@@ -36,6 +38,27 @@ export function createTauriClient(): ClientApi {
     messages: (conversationId) => call<Message[]>('messages', 'messages', { conversationId }),
     sendMessage: (conversationId, body) =>
       call<Message>('sendMessage', 'send_message', { conversationId, body }),
+    messagesPage: (conversationId, after) =>
+      call<MessagePage>('messagesPage', 'messages_page', { conversationId, after: after ?? null }),
+    conversation: (conversationId) =>
+      call<ConversationDetail>('conversation', 'conversation', { conversationId }),
+    publish: (conversationId, body) =>
+      call<Message>('publish', 'publish_message', { conversationId, body }),
+    createGroup: (name, members) =>
+      call<ConversationDetail>('createGroup', 'create_group', { name, members }),
+    renameGroup: (conversationId, name) =>
+      call<ConversationDetail>('renameGroup', 'rename_group', { conversationId, name }),
+    addGroupMember: (conversationId, memberId) =>
+      call<ConversationDetail>('addGroupMember', 'add_group_member', { conversationId, member: memberId }),
+    removeGroupMember: (conversationId, memberId) =>
+      call<ConversationDetail>('removeGroupMember', 'remove_group_member', {
+        conversationId,
+        member: memberId,
+      }),
+    createChannel: (name, subscribers) =>
+      call<ConversationDetail>('createChannel', 'create_channel', { name, subscribers }),
+    subscribeChannel: (owner, channel) =>
+      call<void>('subscribeChannel', 'subscribe_channel', { owner, channel }),
     addContact: (exchange: ContactExchange) =>
       call<Contact>('addContact', 'add_contact', {
         mode: exchange.mode,

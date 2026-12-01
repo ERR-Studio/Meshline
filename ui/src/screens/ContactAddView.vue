@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue';
 
 import type { ClientApiFailure, Contact } from '../api/types';
 import FailureBanner from '../components/FailureBanner.vue';
+import NewSessionForm from '../components/NewSessionForm.vue';
 import PaneHeader from '../components/PaneHeader.vue';
 import { addContact, loadContactCard, session } from '../state/session';
 
@@ -94,5 +95,7 @@ async function copyCard(): Promise<void> {
       <FailureBanner :failure="failure" title="加好友没有完成" />
       <p v-if="saved" class="empty__hint">已保存联系人 {{ saved.label }}（{{ saved.fingerprint }}）。</p>
     </div>
+
+    <NewSessionForm />
   </div>
 </template>

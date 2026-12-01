@@ -56,6 +56,28 @@ impl MessageService {
         }
     }
 
+    /// 登记一个群此刻的成员名单。
+    ///
+    /// 收件端用它做**成员门**：不在名单里的人发来的群消息一律拒绝，即使他手上还留着旧钥匙。
+    /// 名单由装配层（`meshline-node`）在每次群记录应用之后刷新。
+    pub fn install_group_members(
+        &mut self,
+        group: GroupId,
+        members: impl IntoIterator<Item = meshline_core::IdentityId>,
+    ) {
+        self.group_members
+            .insert(group, members.into_iter().collect());
+    }
+
+    /// 本端认为这个群此刻有哪些成员。
+    #[must_use]
+    pub fn group_members(
+        &self,
+        group: &GroupId,
+    ) -> Option<&std::collections::BTreeSet<meshline_core::IdentityId>> {
+        self.group_members.get(group)
+    }
+
     /// 登记某个群发送设备的 sender-key 链。
     ///
     /// # Errors

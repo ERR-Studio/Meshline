@@ -15,14 +15,15 @@
 //! 删除请求一律拒绝（`C-MSG-4`：不做服务端撤回与远程擦除）。协议保留这个用途，是为了让对端
 //! 拿到一个明确的「不做」，而不是一个沉默的超时。
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use meshline_core::NodeId;
 
 use super::{
     assembly::Assemblies,
     auth::PeerAuth,
-    frame::{self, ChunkMeta, Refusal, ShardFrame},
+    frame::{self, Refusal, ShardFrame},
     quota::{QuotaConfig, QuotaLedger},
     reply::Reply,
 };
@@ -37,7 +38,12 @@ pub struct ShardService {
     pub(super) store: Arc<dyn ShardStore>,
     pub(super) auth: Arc<dyn PeerAuth>,
     pub(super) assemblies: Assemblies,
-    quota: QuotaLedger,
+    pub(super) quota: QuotaLedger,
+    /// 每个对端一把锁：对齐账本、判准入、落盘这三步对一个对端是原子的。
+    ///
+    /// 不这样的话，两条并发的存放会各自「按盘上事实对齐」——而盘上还没有对方那一片——于是两份
+    /// 都通过准入，最后盘上超了预算。
+    pub(super) peers: Mutex<BTreeMap<NodeId, Arc<tokio::sync::Mutex<()>>>>,
     serving: bool,
 }
 
@@ -58,6 +64,7 @@ impl ShardService {
             auth,
             assemblies: Assemblies::new(),
             quota: QuotaLedger::new(quota),
+            peers: Mutex::new(BTreeMap::new()),
             serving,
         }
     }
@@ -135,49 +142,7 @@ impl ShardService {
         self.sign_reply(&request, &digest, body)
     }
 
-    /// 收下一整片。
-    async fn store_put(
-        &self,
-        from: &NodeId,
-        key: &ShardKey,
-        digest: &ShardDigest,
-        body: &[u8],
-    ) -> Reply {
-        if !digest.matches(body) {
-            // 发送方报的摘要与它自己的字节不符：不是本端的错，也不能把这段字节存进来。
-            return Reply::Corrupt;
-        }
-        // 同一个所有者重发同一片是幂等的；同一位置上的字节不同，则既不覆盖也不接受。
-        match self.store.get(from, key, *digest, body.len()).await {
-            Ok(Some(_)) => return Reply::Stored(self.survives()),
-            Err(StorageError::DigestMismatch { .. }) => return Reply::Refused(Refusal::Conflict),
-            _ => {}
-        }
-        // 账本先按仓库里的事实对齐，再记这一片：重启不会把别人的预算还回去。
-        self.quota.reconcile(from, self.store.held(from));
-        if self.quota.admit(from, key, body.len()).is_err() {
-            return Reply::Refused(Refusal::Quota);
-        }
-        match self.store.put(from, key, body).await {
-            Ok(()) => Reply::Stored(self.survives()),
-            Err(_) => Reply::Refused(Refusal::Unavailable),
-        }
-    }
-
-    /// 拼好的整片：核对摘要，然后按一整片收下。
-    async fn commit(
-        &self,
-        from: &NodeId,
-        key: &ShardKey,
-        digest: ShardDigest,
-        meta: ChunkMeta,
-    ) -> Reply {
-        match self.assemblies.commit(from, key, meta) {
-            Ok(bytes) => self.store_put(from, key, &digest, &bytes).await,
-            Err(refusal) => Reply::Refused(refusal),
-        }
-    }
-
+    /// 取这个对端的锁（没有就建一把），键表的条目在最后一个持有者离开时回收。
     async fn serve_get(&self, owner: &NodeId, key: &ShardKey, digest: ShardDigest) -> Reply {
         match self.store.get(owner, key, digest, 0).await {
             Ok(Some(bytes)) => Reply::Bytes {
@@ -191,7 +156,7 @@ impl ShardService {
     }
 
     /// 本端仓库自己回答的持久性。
-    fn survives(&self) -> bool {
+    pub(super) fn survives(&self) -> bool {
         self.store.survives_restart()
     }
 }

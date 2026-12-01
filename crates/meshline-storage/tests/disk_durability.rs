@@ -5,6 +5,7 @@
 mod common;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::Scratch;
@@ -149,6 +150,49 @@ async fn a_different_shard_at_the_same_key_is_refused_instead_of_overwritten() {
                 bytes: 15,
                 shards: 1
             }
+        );
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn two_conflicting_puts_for_the_same_key_leave_exactly_one_winner() {
+    tokio::time::timeout(BUDGET, async {
+        let scratch = Scratch::new("race");
+        let store = Arc::new(FileShardStore::open(scratch.path()).expect("open"));
+        let bodies = (1..=4_u8).map(|seed| vec![seed; 4096]).collect::<Vec<_>>();
+        let mut tasks = Vec::new();
+        for body in bodies.clone() {
+            let store = Arc::clone(&store);
+            tasks.push(tokio::spawn(async move {
+                store.put(&owner(), &key(7), &body).await
+            }));
+        }
+        let mut winners = Vec::new();
+        for (index, task) in tasks.into_iter().enumerate() {
+            if task.await.expect("join").is_ok() {
+                winners.push(index);
+            }
+        }
+        assert_eq!(
+            winners.len(),
+            1,
+            "exactly one put publishes; the others are refused instead of overwriting it"
+        );
+        let stored = store
+            .get(
+                &owner(),
+                &key(7),
+                ShardDigest::of(&bodies[winners[0]]),
+                bodies[winners[0]].len(),
+            )
+            .await
+            .expect("read back")
+            .expect("present");
+        assert_eq!(
+            stored, bodies[winners[0]],
+            "the bytes on disk are the ones that were acknowledged"
         );
     })
     .await

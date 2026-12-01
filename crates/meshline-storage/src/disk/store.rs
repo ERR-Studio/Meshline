@@ -11,83 +11,29 @@
 //! 这块做的是阻塞 IO。调用方负责把它挪出投递循环：节点把承接别人的分片交给有界服务池，
 //! 自己的写入走存储搬运线程。
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use meshline_core::NodeId;
 
-use super::{accounting::Accounting, layout, scan};
+use super::{
+    core::{Disk, step},
+    layout,
+};
 use crate::{
-    MAX_SHARD_BYTES, StorageError,
+    StorageError,
     shard::ShardDigest,
     store::{Held, ShardKey, ShardStore},
 };
 
-/// 目录与账本；`Arc` 让阻塞操作能挪到阻塞线程池上。
-struct Disk {
-    root: PathBuf,
-    accounting: Mutex<Accounting>,
-}
-
-impl Disk {
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Accounting>, StorageError> {
-        self.accounting.lock().map_err(|_| StorageError::Internal {
-            reason: "the shard accounting lock is poisoned",
-        })
-    }
-
-    fn write(&self, owner: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
-        let path = layout::shard_path(&self.root, owner, key);
-        let existing = layout::read(&path)
-            .map_err(step("a shard file could not be read back before writing"))?;
-        if let Some(existing) = existing {
-            if existing == bytes {
-                // 重发是幂等的：字节已经在盘上，账也已经记过。
-                self.lock()?.record(owner, key, bytes.len() as u64);
-                return Ok(());
-            }
-            return Err(StorageError::Store {
-                reason: "a different shard already occupies that key",
-            });
-        }
-        layout::publish(&path, bytes).map_err(step(
-            "a shard file could not be written and fsynced into place",
-        ))?;
-        self.lock()?.record(owner, key, bytes.len() as u64);
-        Ok(())
-    }
-
-    fn read(&self, owner: &NodeId, key: &ShardKey) -> Result<Option<Vec<u8>>, StorageError> {
-        let path = layout::shard_path(&self.root, owner, key);
-        let Some(len) = layout::size(&path).map_err(step("a shard file could not be inspected"))?
-        else {
-            self.lock()?.forget(owner, key);
-            return Ok(None);
-        };
-        if len > MAX_SHARD_BYTES as u64 {
-            // 超过单片上限的文件不可能是本仓储写下的分片；不把它读进内存再说它是坏的。
-            return Err(StorageError::DigestMismatch { index: key.index });
-        }
-        layout::read(&path).map_err(step("a shard file could not be read"))
-    }
-
-    fn lose(&self, owner: &NodeId, key: &ShardKey) -> Result<bool, StorageError> {
-        let path = layout::shard_path(&self.root, owner, key);
-        let removed = layout::remove(&path).map_err(step("a shard file could not be removed"))?;
-        self.lock()?.forget(owner, key);
-        Ok(removed)
-    }
-}
-
-/// 一次盘上失败：说出是哪一步坏了，而不是把它混进「对端拒绝」。
-fn step(what: &'static str) -> impl Fn(std::io::Error) -> StorageError {
-    move |_| StorageError::Disk { reason: what }
-}
-
 /// 落盘的分片仓库。
 pub struct FileShardStore {
     disk: Arc<Disk>,
+    /// 每个键一把锁：检查「这个键上有没有别的字节」和发布必须在同一段临界区里，否则两个并发
+    /// 的存放会都看到空位、都发布成功，后一个 rename 抹掉前一个已经回过「收下了」的字节。
+    keys: Mutex<BTreeMap<ShardKey, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl FileShardStore {
@@ -99,16 +45,9 @@ impl FileShardStore {
     ///
     /// 目录建不起来或读不出来时返回错误。
     pub fn open(root: impl Into<PathBuf>) -> Result<Self, StorageError> {
-        let root = root.into();
-        std::fs::create_dir_all(&root).map_err(step("the shard directory could not be created"))?;
-        scan::sweep_temps(&root).map_err(step("the shard directory could not be swept"))?;
-        let accounting =
-            Accounting::open(&root).map_err(step("the shard directory could not be read"))?;
         Ok(Self {
-            disk: Arc::new(Disk {
-                root,
-                accounting: Mutex::new(accounting),
-            }),
+            disk: Arc::new(Disk::open(root.into())?),
+            keys: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -145,6 +84,24 @@ impl FileShardStore {
         self.disk.lose(owner, key)
     }
 
+    /// 取这个键的锁（没有就建一把），键表的条目在最后一个持有者离开时回收。
+    fn key_lock(&self, key: &ShardKey) -> Result<Arc<tokio::sync::Mutex<()>>, StorageError> {
+        let mut keys = self.keys.lock().map_err(|_| StorageError::Internal {
+            reason: "the shard key lock table is poisoned",
+        })?;
+        Ok(Arc::clone(keys.entry(*key).or_default()))
+    }
+
+    fn release_key(&self, key: &ShardKey, lock: &Arc<tokio::sync::Mutex<()>>) {
+        // 还握着的人不止本端一个时留着这把锁，别让后来者拿到一把新的、绕过排队。
+        if Arc::strong_count(lock) > 2 {
+            return;
+        }
+        if let Ok(mut keys) = self.keys.lock() {
+            keys.remove(key);
+        }
+    }
+
     /// 翻转一个分片文件里的一个字节，模拟落盘损坏。
     ///
     /// # Errors
@@ -176,13 +133,19 @@ impl FileShardStore {
 #[async_trait]
 impl ShardStore for FileShardStore {
     async fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
-        let disk = Arc::clone(&self.disk);
-        let (node, key, bytes) = (*node, *key, bytes.to_vec());
-        tokio::task::spawn_blocking(move || disk.write(&node, &key, &bytes))
-            .await
-            .map_err(|_| StorageError::Internal {
-                reason: "the shard write task was cancelled before it finished",
-            })?
+        let lock = self.key_lock(key)?;
+        let result = {
+            let _held = lock.lock().await;
+            let disk = Arc::clone(&self.disk);
+            let (node, key, bytes) = (*node, *key, bytes.to_vec());
+            tokio::task::spawn_blocking(move || disk.write(&node, &key, &bytes))
+                .await
+                .map_err(|_| StorageError::Internal {
+                    reason: "the shard write task was cancelled before it finished",
+                })?
+        };
+        self.release_key(key, &lock);
+        result
     }
 
     async fn get(

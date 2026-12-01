@@ -14,6 +14,7 @@
 //! 也不会计入配额。
 
 mod accounting;
+mod core;
 pub(crate) mod layout;
 mod scan;
 mod store;

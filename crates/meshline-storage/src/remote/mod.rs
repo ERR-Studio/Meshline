@@ -24,13 +24,14 @@ pub mod frame;
 mod health;
 mod pending;
 mod policy;
+mod put;
 mod quota;
 mod reply;
 mod round;
 mod server;
 mod serving;
 
-pub use assembly::{MAX_ASSEMBLY_BYTES, MAX_PARTIALS, PARTIAL_TTL};
+pub use assembly::{MAX_ASSEMBLY_BYTES, MAX_PARTIALS, partial_ttl};
 pub use auth::{PeerAuth, PeerStanding};
 pub use client::RemoteShardStore;
 pub use frame::{ChunkMeta, MAX_FRAME, Refusal, ShardFrame, ShardProof, max_body};

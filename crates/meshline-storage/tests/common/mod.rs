@@ -5,11 +5,13 @@
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
+pub mod chunks;
 pub mod cluster;
 pub mod flaky;
 pub mod harness;
 pub mod identity;
 pub mod scratch;
+pub mod serving;
 pub mod wire;
 
 pub use scratch::Scratch;

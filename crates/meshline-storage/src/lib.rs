@@ -79,7 +79,7 @@ pub use remote::{
     RemoteShardStore, ReplySink, RequestPolicy, SHARD_SERVING_WORKERS, ShardFrame, ShardProof,
     ShardServer, ShardService, object_budget,
 };
-pub use remote::{ChunkMeta, MAX_ASSEMBLY_BYTES, MAX_PARTIALS, PARTIAL_TTL};
+pub use remote::{ChunkMeta, MAX_ASSEMBLY_BYTES, MAX_PARTIALS, partial_ttl};
 pub use repair::{RepairPlan, RepairTarget};
 pub use routed::RoutedStore;
 pub use service::StorageService;

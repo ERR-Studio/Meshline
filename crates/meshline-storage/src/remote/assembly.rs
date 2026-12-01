@@ -4,22 +4,25 @@
 //!
 //! - **每份多少字节**：整片长度按 [`MAX_SHARD_BYTES`] 封顶，段字节之和不得超过它。
 //! - **同时几份**：[`MAX_PARTIALS`] 份。
-//! - **一共多少字节**：[`MAX_ASSEMBLY_BYTES`]。
+//! - **一共多少字节**：[`MAX_ASSEMBLY_BYTES`]：对**每一段**都成立，不只是「开一份新的」那一刻。
 //!
-//! 另外每份分段都有一个期限（[`PARTIAL_TTL`]）：一段丢了就永远不会齐，过期即作废，不会有人
-//! 靠「发一半」把表占住。
+//! 每份还有一个**空闲**期限（[`partial_ttl`]）：一段丢了就永远不会齐，停工太久即作废。期限按
+//! 「最慢还成立的链路把一片传完」的预算算，而且每次收到一段就刷新——慢但一直在推进的传输不该
+//! 被当成死掉的传输。
 //!
 //! 段号是**显式**的，所以拼装与到达顺序无关：同一片的两段谁先到都一样。同一个段号重复送来
-//! 只在字节完全相同的时候被当作一次幂等重发（回执丢了、请求重发就是这样），字节不同则是协议
-//! 违规——整份作废，不猜哪一段是真的。
+//! 只在字节完全相同的时候被当作一次幂等重发（回执丢了、请求重发就是这样，也不占预算），字节
+//! 不同则是协议违规——整份作废，不猜哪一段是真的。
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use meshline_core::NodeId;
+use tokio::time::Instant;
 
 use super::frame::{ChunkMeta, Refusal};
+use super::policy::RequestPolicy;
 use crate::{MAX_SHARD_BYTES, store::ShardKey};
 
 /// 同时最多有几份没拼完的分段。
@@ -28,8 +31,17 @@ pub const MAX_PARTIALS: usize = 32;
 /// 所有没拼完的分段加起来最多占多少字节。
 pub const MAX_ASSEMBLY_BYTES: usize = 64 * 1024 * 1024;
 
-/// 一份分段多久之后作废。
-pub const PARTIAL_TTL: Duration = Duration::from_secs(60);
+/// 一份分段在**没有任何进展**多久之后作废。
+///
+/// 取的是「在还成立的最慢链路上把最大的一片传完」的往返预算，再按重试次数放宽：一段最慢可以
+/// 隔这么久才到，再久就不是慢，是停了。
+#[must_use]
+pub fn partial_ttl() -> Duration {
+    let attempts = u32::from(RequestPolicy::BOUNDED.attempts.max(1));
+    RequestPolicy::BOUNDED
+        .budget_for(MAX_SHARD_BYTES + super::frame::OVERHEAD)
+        .saturating_mul(attempts)
+}
 
 type Key = (NodeId, ShardKey);
 
@@ -39,7 +51,7 @@ struct Partial {
     total: u32,
     chunks: BTreeMap<u16, Vec<u8>>,
     bytes: usize,
-    opened: Instant,
+    touched: Instant,
 }
 
 /// 分段拼装表。
@@ -69,13 +81,23 @@ impl Assemblies {
         if !meta.is_consistent() || meta.total as usize > MAX_SHARD_BYTES {
             return Err(Refusal::Malformed);
         }
+        let now = Instant::now();
         let mut partials = self.partials.lock().map_err(|_| Refusal::Unavailable)?;
-        self.sweep(&mut partials, Instant::now());
+        self.sweep(&mut partials, now);
         let slot = (*from, *key);
+        let repeat = partials.get(&slot).is_some_and(|partial| {
+            partial
+                .chunks
+                .get(&meta.index)
+                .is_some_and(|chunk| chunk.as_slice() == body)
+        });
+        // 总预算对「新的一份」和「已有的一份再长一段」同样有效：只拦新的一份，几十份各长到
+        // 单片上限就绕过了它。幂等重发不占预算，它本来也不会再多存一个字节。
+        if !repeat && self.total(&partials) + body.len() > MAX_ASSEMBLY_BYTES {
+            return Err(Refusal::Unavailable);
+        }
         if !partials.contains_key(&slot) {
-            if partials.len() >= MAX_PARTIALS
-                || self.total(&partials) + body.len() > MAX_ASSEMBLY_BYTES
-            {
+            if partials.len() >= MAX_PARTIALS {
                 return Err(Refusal::Unavailable);
             }
             partials.insert(
@@ -85,7 +107,7 @@ impl Assemblies {
                     total: meta.total,
                     chunks: BTreeMap::new(),
                     bytes: 0,
-                    opened: Instant::now(),
+                    touched: now,
                 },
             );
         }
@@ -93,12 +115,13 @@ impl Assemblies {
         let refusal = if partial.count != meta.count || partial.total != meta.total {
             Some(Refusal::Malformed)
         } else if let Some(existing) = partial.chunks.get(&meta.index) {
-            (existing != body).then_some(Refusal::Malformed)
+            (existing.as_slice() != body).then_some(Refusal::Malformed)
         } else if partial.bytes + body.len() > meta.total as usize {
             Some(Refusal::Malformed)
         } else {
             partial.bytes += body.len();
             partial.chunks.insert(meta.index, body.to_vec());
+            partial.touched = now;
             None
         };
         if refusal.is_some() {
@@ -135,12 +158,16 @@ impl Assemblies {
         Ok(partial.chunks.into_values().flatten().collect())
     }
 
-    /// 丢掉过期的那几份。
+    /// 丢掉停工太久的那几份。
     fn sweep(&self, partials: &mut BTreeMap<Key, Partial>, now: Instant) {
-        partials.retain(|_, partial| now.duration_since(partial.opened) < PARTIAL_TTL);
+        let deadline = partial_ttl();
+        partials.retain(|_, partial| now.duration_since(partial.touched) < deadline);
     }
 
     fn total(&self, partials: &BTreeMap<Key, Partial>) -> usize {
         partials.values().map(|partial| partial.bytes).sum()
     }
 }
+
+#[cfg(test)]
+mod tests;

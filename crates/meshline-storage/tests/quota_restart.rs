@@ -136,3 +136,36 @@ async fn a_peer_that_was_over_budget_before_a_restart_is_still_refused() {
     .await
     .expect("bounded");
 }
+
+#[tokio::test]
+async fn two_concurrent_shards_from_one_peer_cannot_both_pass_the_budget() {
+    tokio::time::timeout(BUDGET, async {
+        let scratch = Scratch::new("quota-race");
+        let (auth, _directory) = trusted();
+        let (service, _store) = service(scratch.path(), Arc::clone(&auth));
+
+        // 两片各 60 字节、预算 100：并发的两份里只能有一份进得去。
+        let (first_body, second_body) = (put(&auth, 0, &body(0)), put(&auth, 1, &body(1)));
+        let who = peer();
+        let (first, second) = tokio::join!(
+            service.handle(&who, &first_body),
+            service.handle(&who, &second_body),
+        );
+        let answers = [first, second]
+            .into_iter()
+            .map(|reply| ShardFrame::decode(&reply.expect("answered")).expect("decode"))
+            .map(|frame| match frame {
+                ShardFrame::Stored { .. } => "stored",
+                ShardFrame::Refused { .. } => "refused",
+                other => panic!("unexpected reply {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            answers.contains(&"stored") && answers.contains(&"refused"),
+            "one 60-byte shard fits in 100 bytes, two do not: {answers:?}"
+        );
+        assert!(service.used_bytes(&who) <= 100);
+    })
+    .await
+    .expect("bounded");
+}

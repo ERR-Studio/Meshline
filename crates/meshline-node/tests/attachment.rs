@@ -1,7 +1,10 @@
 //! 附件端到端：先封装，再经存储服务分片存放，收件人取回后解封，逐字节相同。
 //!
-//! 存储面是真的：`StorageService` 选档、分片、纠删编码、按门槛重建。两个节点共享同一个存储面
-//! 扮演「一个集群」，因为在途的跨节点清单取回还没有网络路径（线程报告里记了这条欠账）。
+//! 存储面是真的：`StorageService` 选档、分片、纠删编码、按门槛重建。
+//!
+//! **两个节点共享同一个存储面**，在一个进程里扮演「一个集群」。共享会掩盖一切真实的跨节点搬运
+//! 缺陷——所以测试名字里必须写明 shared plane：跨节点清单取回还没有网络路径（线程报告里记了
+//! 这条欠账），等到它存在，这个测试就要换成两个节点各自存储面、经网络取回清单的版本。
 
 mod support;
 
@@ -12,7 +15,7 @@ use support::{Pair, any_contains, contains, eventually, session};
 const ATTACHMENT: &[u8] = b"quarterly numbers: 42, 43, 44; do not forward";
 
 #[tokio::test]
-async fn an_attachment_round_trips_through_the_storage_service_and_b_reconstructs_it() {
+async fn an_attachment_round_trips_through_the_shared_storage_plane_and_b_reconstructs_it() {
     tokio::time::timeout(Duration::from_secs(90), async {
         let pair = Pair::start().await;
         session(&pair.a, &pair.b).await;

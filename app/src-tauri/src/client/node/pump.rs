@@ -117,6 +117,8 @@ async fn received(host: &NodeHost, node: &Arc<Node>, message: &ReceivedMessage) 
             state: MessageState::Delivered,
             from_self: false,
             body: view::body_text(message.body()),
+            // 没落盘：没有序号可排，界面把它当最新的一条。
+            seq: None,
         },
     }
 }

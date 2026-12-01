@@ -14,7 +14,11 @@ import MessageList from '../components/MessageList.vue';
 import ChannelView from './ChannelView.vue';
 import DirectChatView from './DirectChatView.vue';
 
-function conversation(kind: Conversation['kind'], selfRole: SelfRole): Conversation {
+function conversation(
+  kind: Conversation['kind'],
+  selfRole: SelfRole,
+  locked = false,
+): Conversation {
   return {
     id: `c-${kind}`,
     kind,
@@ -22,6 +26,7 @@ function conversation(kind: Conversation['kind'], selfRole: SelfRole): Conversat
     subtitle: 's',
     selfRole,
     lastMessageAtMs: null,
+    locked,
   };
 }
 
@@ -48,6 +53,19 @@ describe('渲染结果', () => {
     expect(subscriber.findAll('textarea')).toHaveLength(0);
   });
 
+  it('钥匙不在本端时 Channel 说明要重新拿到钥匙，且没有任何发布入口', () => {
+    for (const selfRole of ['owner', 'subscriber'] as const) {
+      const wrapper = mount(ChannelView, {
+        props: { conversation: conversation('channel', selfRole, true) },
+      });
+      // 会话没有消失：标题与历史列表都在，只是收发不了。
+      expect(wrapper.text()).toContain('这个频道的钥匙不在本端');
+      expect(wrapper.text()).toContain('重新订阅');
+      expect(wrapper.findAll('textarea')).toHaveLength(0);
+      expect(wrapper.findComponent(MessageList).exists()).toBe(true);
+    }
+  });
+
   it('私聊视图作为正对照，确实渲染出输入框', () => {
     const wrapper = mount(DirectChatView, {
       props: { conversation: conversation('direct', 'member') },
@@ -65,6 +83,7 @@ describe('渲染结果', () => {
       state,
       fromSelf: index < 2,
       body: state,
+      seq: index + 1,
     }));
     const wrapper = mount(MessageList, { props: { messages, failure: null } });
 

@@ -47,6 +47,8 @@ pub struct ConversationView {
     pub self_role: SelfRole,
     /// 最后一条消息的时间；没有消息时为 `None`。
     pub last_message_at_ms: Option<u64>,
+    /// 本端这次进程里有没有操作它的钥匙。只有 Channel 会是 `true`：历史读得到，收发要重新订阅。
+    pub locked: bool,
 }
 
 /// 一页历史。`next` 非空表示还有更晚的消息，把它当 `after` 传回来就是下一页。
@@ -87,6 +89,8 @@ pub struct ConversationDetail {
     pub owner: Option<String>,
     /// 成员（群）或订阅者（自己建的频道）。
     pub members: Vec<MemberView>,
+    /// 见 [`ConversationView::locked`]。
+    pub locked: bool,
 }
 
 /// 三态消息状态机。没有「已读」（C-SM-2、C-MSG-5）。
@@ -121,6 +125,9 @@ pub struct MessageView {
     pub from_self: bool,
     /// 正文。
     pub body: String,
+    /// 这条消息在本端历史日志里的序号（闭区间内单调递增）。界面的排序键：翻页取回的旧消息与推送
+    /// 到达的新消息必须按同一个键排，否则「取回的一页」会把列表打乱。没有落盘的那一条为 `None`。
+    pub seq: Option<u64>,
 }
 
 /// 一条消息的状态推进。推给界面的事件载荷，字段名与 UI 的 `MessageStateEvent` 一致。

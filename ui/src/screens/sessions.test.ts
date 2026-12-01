@@ -42,6 +42,7 @@ function message(id: string, conversationId: string, body: string): Message {
     state: 'delivered',
     fromSelf: false,
     body,
+    seq: 1,
   };
 }
 
@@ -101,6 +102,7 @@ function conversation(kind: Conversation['kind'], selfRole: Conversation['selfRo
     subtitle: kind === 'channel' ? '2 位订阅者' : '3 位成员',
     selfRole,
     lastMessageAtMs: 1_796_106_945_000,
+    locked: false,
   };
 }
 

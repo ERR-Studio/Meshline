@@ -86,6 +86,7 @@ fn the_views_use_camel_case_field_names() {
         state: MessageState::Delivered,
         from_self: false,
         body: "hi".to_owned(),
+        seq: Some(1),
     };
     let value = json(&view);
     for key in [

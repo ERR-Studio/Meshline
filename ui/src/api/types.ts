@@ -69,6 +69,11 @@ export interface Conversation {
   readonly subtitle: string;
   readonly selfRole: SelfRole;
   readonly lastMessageAtMs: number | null;
+  /**
+   * 本端这次进程里有没有操作它的钥匙。只有 Channel 会是 `true`：历史照常读得到，收发要重新订阅
+   * （订阅者）或用同一个名字重新建一次（所有者）。界面据此显示状态，而不是把会话藏起来。
+   */
+  readonly locked: boolean;
 }
 
 /** 一条消息及其本地状态。 */
@@ -81,6 +86,11 @@ export interface Message {
   /** 是否由本端发出，决定气泡左右与角色。 */
   readonly fromSelf: boolean;
   readonly body: string;
+  /**
+   * 这条消息在本端历史日志里的序号。界面的排序键：翻页取回的旧消息与推送到达的新消息按同一个键
+   * 排，列表才不会因为「先到的排在前面」被打乱。没有落盘的那一条为 `null`。
+   */
+  readonly seq: number | null;
 }
 
 /**

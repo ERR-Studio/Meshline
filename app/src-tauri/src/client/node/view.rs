@@ -53,6 +53,7 @@ pub(super) fn summary(
         subtitle: subtitle_of(summary, me),
         self_role: role_of(summary.is_owner, summary.kind),
         last_message_at_ms: summary.last_message_at_ms,
+        locked: summary.locked,
     }
 }
 
@@ -67,6 +68,7 @@ pub(super) fn detail(
         kind: kind(summary.kind),
         title: title(summary, labels),
         self_role: role_of(summary.is_owner, summary.kind),
+        locked: summary.locked,
         owner: summary.owner.map(|owner| owner.to_string()),
         members: summary
             .members
@@ -95,6 +97,7 @@ pub(super) fn entry(entry: &Entry, conversation: &str, labels: &Labels) -> Messa
         state: state(entry.state),
         from_self,
         body: body_text(&entry.body),
+        seq: Some(entry.seq),
     }
 }
 

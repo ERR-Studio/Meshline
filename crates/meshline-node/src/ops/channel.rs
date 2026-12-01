@@ -11,7 +11,8 @@ use meshline_message::{ChannelOutlet, Conversation};
 use crate::conversation::ConversationRef;
 use crate::error::NodeError;
 use crate::hex;
-use crate::node::{HeldChannel, Node, SubscribedChannel, message_id, now_ms};
+use crate::node::channels::SubscribedChannel;
+use crate::node::{HeldChannel, Node, message_id, now_ms};
 use crate::wire::{MessagePort, NodeFrame};
 
 impl Node {
@@ -54,6 +55,14 @@ impl Node {
                 name: name.to_owned(),
             },
         );
+        // 记下「本端有这个频道」：重启之后钥匙没有了，但频道与它名下的历史还得在列表里。
+        let record = crate::node::channel_store::ChannelRecord {
+            owner: owner.id(),
+            name: Some(name.to_owned()),
+            role: crate::node::channel_store::ChannelRole::Owner,
+        };
+        crate::node::channel_store::save(&self.channels_dir, id, &record)?;
+        self.channel_records.lock().await.insert(id, record);
         Ok(id)
     }
 
@@ -67,11 +76,27 @@ impl Node {
     /// 频道不在本端手里、或发送链上任何一步失败时返回错误。
     pub async fn publish(&self, channel: ChannelId, body: &[u8]) -> Result<MessageId, NodeError> {
         let channels = self.channels.lock().await;
-        let held = channels
-            .get(&channel)
-            .ok_or_else(|| NodeError::UnknownChannel {
-                channel: hex::encode(channel.as_bytes()),
-            })?;
+        let Some(held) = channels.get(&channel) else {
+            // 本端以前建过它、只是这次进程里没有钥匙：说清楚。订阅者（本端从来不是所有者）或者
+            // 完全没见过的频道，仍然是「本端没有这个频道」。
+            let owned_before =
+                self.channel_records
+                    .lock()
+                    .await
+                    .get(&channel)
+                    .is_some_and(|record| {
+                        record.role == crate::node::channel_store::ChannelRole::Owner
+                    });
+            return Err(if owned_before {
+                NodeError::ChannelLocked {
+                    channel: hex::encode(channel.as_bytes()),
+                }
+            } else {
+                NodeError::UnknownChannel {
+                    channel: hex::encode(channel.as_bytes()),
+                }
+            });
+        };
         let owner = self.keystore.identity();
         let publisher = held.conversation.publisher(owner.id())?;
         let subscribers: Vec<IdentityId> = held.conversation.subscribers().copied().collect();
@@ -143,6 +168,16 @@ impl Node {
         let mut service = self.message.lock().await;
         service.install_channel_grant(&owner, &grant)?;
         drop(service);
+        let record = crate::node::channel_store::ChannelRecord {
+            owner: owner.id(),
+            name: None,
+            role: crate::node::channel_store::ChannelRole::Subscriber,
+        };
+        crate::node::channel_store::save(&self.channels_dir, grant.channel(), &record)?;
+        self.channel_records
+            .lock()
+            .await
+            .insert(grant.channel(), record);
         self.subscriptions.lock().await.insert(
             grant.channel(),
             SubscribedChannel {

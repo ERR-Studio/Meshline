@@ -27,6 +27,9 @@ pub struct ConversationSummary {
     pub is_owner: bool,
     /// 最后一条可见消息的时间。
     pub last_message_at_ms: Option<u64>,
+    /// 本端这次进程里有没有操作它的钥匙。只有 Channel 会为 `true`：历史读得到，收发不了，
+    /// 界面据此显示「需要重新订阅」而不是把会话藏起来。
+    pub locked: bool,
 }
 
 impl Node {
@@ -45,6 +48,7 @@ impl Node {
                 owner: None,
                 is_owner: false,
                 last_message_at_ms: self.history_last_at(id),
+                locked: false,
             });
         }
         for group in self.groups().await {
@@ -57,6 +61,7 @@ impl Node {
                 owner: Some(group.owner),
                 is_owner: group.owner == me,
                 last_message_at_ms: self.history_last_at(id),
+                locked: false,
             });
         }
         let mut subscribed: Vec<IdentityId> = Vec::new();
@@ -70,6 +75,7 @@ impl Node {
                 owner: Some(channel.owner),
                 is_owner: true,
                 last_message_at_ms: self.history_last_at(id),
+                locked: channel.locked,
             });
         }
         for channel in self.subscribed_channels().await {
@@ -83,6 +89,7 @@ impl Node {
                 owner: Some(channel.owner),
                 is_owner: false,
                 last_message_at_ms: self.history_last_at(id),
+                locked: channel.locked,
             });
         }
         conversations

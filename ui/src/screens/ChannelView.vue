@@ -16,7 +16,10 @@ const props = defineProps<{ conversation: Conversation }>();
 //
 // 所有者侧的发布框是另一条路径（PublishBar）：它只在 `selfRole === 'owner'` 时出现在组件树里，
 // 走 ClientApi 的 publish，而不是会话的发送路径。订阅者拿到的还是同一条只读视图。
-const owner = computed(() => isOwner(props.conversation));
+const owner = computed(() => isOwner(props.conversation) && !props.conversation.locked);
+// 本端记得这个频道，但这次进程里没有它的钥匙：历史读得到，收发不了。界面要说清楚这一点，
+// 而不是让会话从列表里消失——消失的会话等于不存在。
+const locked = computed(() => props.conversation.locked);
 </script>
 
 <template>
@@ -34,7 +37,15 @@ const owner = computed(() => isOwner(props.conversation));
     @more="loadMore()"
   />
   <FailureBanner :failure="session.sendFailures[conversation.id] ?? null" title="发布没有成功" />
-  <ChannelPublish v-if="owner" :conversation-id="conversation.id" />
+  <div v-if="locked" class="channel-foot">
+    <strong>这个频道的钥匙不在本端</strong>
+    <p class="empty__hint">
+      频道密钥不落盘，所以重启之后要重新拿到它：订阅者重新订阅一次，所有者用同一个频道名重新建一次
+      （标识由「所有者 + 名字」派生，所以还是这一个频道、上面这些历史也还是同一条，只是钥匙换成了新的，
+      订阅者需要再拿一次分发信封）。在那之前本端发布不了，也收不到新的发布。
+    </p>
+  </div>
+  <ChannelPublish v-else-if="owner" :conversation-id="conversation.id" />
   <div v-else class="channel-foot">
     <strong>订阅者只能接收</strong>
     <p class="empty__hint">

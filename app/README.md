@@ -144,7 +144,7 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 | 目标 | 谁在验证 | 验证到哪一步 | 还缺什么 |
 | --- | --- | --- | --- |
 | Linux x86_64 | `ci.yml`（根工作区 fmt / clippy / test / deny / 文件大小）与 `client.yml` 的 `app` job | 全量编译与测试；`pnpm tauri build --bundles deb` 产出 `.deb`，体积写进 job summary | 无 |
-| Windows x86_64（msvc） | `platform.yml` 的 `native (windows-latest)` | 根工作区 clippy `--all-targets`、`cargo test --workspace`；`pnpm tauri build --no-bundle` 的 release 构建，链 WebView2 | 打包没做：`.msi` 要 WiX、`.exe` 要 NSIS，`bundle.targets` 仍是 `["deb"]`；新机器上的 WebView2 运行时引导 |
+| Windows x86_64（msvc） | `platform.yml` 的 `native (windows-latest)` | 根工作区 clippy `--all-targets` 与 `cargo test --workspace`；外壳自己的 `cargo test`；`pnpm tauri build --no-bundle` 的 release 构建，链 WebView2 | 打包没做：`.msi` 要 WiX、`.exe` 要 NSIS，`bundle.targets` 仍是 `["deb"]`；新机器上的 WebView2 运行时引导 |
 | macOS（`macos-latest`，arm64） | `platform.yml` 的 `native (macos-latest)` | 同上，链 WKWebView | 打包没做：`.dmg` 要 Apple Developer 证书与 notarytool 公证；产物未签名，只能在开发机上运行 |
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |

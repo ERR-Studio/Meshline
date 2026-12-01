@@ -121,7 +121,21 @@ fn write_and_sync(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
+    #[cfg(unix)]
+    {
+        File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows 没有等价的「目录 fsync」：打开目录句柄要 FILE_FLAG_BACKUP_SEMANTICS，那要 unsafe
+        // 的 FFI（本仓库 forbid），FlushFileBuffers 对目录句柄也不承诺把目录项刷到盘上。
+        //
+        // 丢的是**断电**这一档：进程崩溃不受影响（rename 早已返回），但掉电之后刚刚发布的文件可能
+        // 不在目录里。这条路径上那些 fsync 的目的正是「回过已落盘就真的落盘」，所以这一点在
+        // Windows 上还欠着——与 `meshline-node` 的 `fs_sync` 是同一处欠账。
+        let _ = dir;
+        Ok(())
+    }
 }
 
 /// 读回一个分片；文件不存在给 `None`。

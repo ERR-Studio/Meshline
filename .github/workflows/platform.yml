@@ -57,8 +57,9 @@ jobs:
       - name: cargo test --workspace
         run: cargo test --workspace
 
-      # 外壳是独立 workspace，根工作区的测试扫不到它。它那边的 `cfg!(windows)` 分支（APPDATA 配置
-      # 路径、平台默认目录）只有在 Windows 上跑才真的被验证到。
+      # 外壳是独立 workspace，根工作区的测试扫不到它，所以在两个平台上各跑一遍。注意这**不**证明
+      # `platform_paths()` 的 APPDATA / PROGRAMDATA 分支：那条路径读环境变量，而本 crate 禁止
+      # `unsafe`，测试没法设置环境变量去断言它。它在这里只是被编译、被走到。
       - name: cargo test (app)
         working-directory: app/src-tauri
         run: cargo test

@@ -26,7 +26,7 @@ pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
         //
         // 丢的是**断电**这一档：进程崩溃不受影响（rename 早已返回），掉电之后刚刚 rename 的文件
         // 可能不在目录里。本模块只管本机的历史与状态文件，不对外签任何持久性声明；存储分片那边更
-        // 严格，答不出就答假（`FileShardStore::survives_restart`）。
+        // 严格，答不出就答假（`FileShardStore::survives_power_loss`）。
         let _ = dir;
         Ok(())
     }

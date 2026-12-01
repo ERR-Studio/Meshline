@@ -87,7 +87,7 @@ async fn an_object_is_readable_after_the_service_is_rebuilt_from_the_same_direct
             manifest.policy.total_shards() as usize,
             "retrieval read the stored shards; it did not write any back"
         );
-        assert!(!InMemoryShardStore::new().survives_restart());
+        assert!(!InMemoryShardStore::new().survives_power_loss());
     })
     .await
     .expect("bounded");

@@ -179,8 +179,9 @@ fn write(root: &Path, id: GroupId, bytes: &[u8]) -> Result<(), NodeError> {
         // 这条空操作在这里有一个具体的后果，写在 `docs/PROJECT-CONSTRAINTS.md` 的 B15：Windows 上断电
         // 可能让群文件退回上一个纪元，重启的节点于是重新发一个成员已经见过的纪元，成员按规则丢弃它，
         // 这个群在成员那边就悄悄不再接受新链。B15 还写了唯一可能的缓解（`MoveFileExW` 的
-        // `MOVEFILE_WRITE_THROUGH`）以及为什么它还没做：本仓库禁止 `unsafe`（B11），所以它是一份
-        // 待定的决定，而不是这一层能顺手补上的东西。
+        // `MOVEFILE_WRITE_THROUGH`）以及为什么它还没做：本仓库禁止 `unsafe`（B11）。群文件没有对外
+        // 的持久性声明可撤回，所以那里只能从根上守住；分片那边则按 B15 在 Windows 上签
+        // `durable: false`（`FileShardStore::survives_power_loss`）。
         Ok(()) => crate::fs_sync::sync_dir(root).map_err(|source| NodeError::Io {
             what: "syncing the groups directory",
             source,

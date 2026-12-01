@@ -47,7 +47,11 @@ async fn an_object_is_still_readable_after_the_writer_restarts() {
             .store_ciphertext(&sealed, policy(2, 2))
             .await
             .expect("the object is stored across the pair");
-        assert!(a.storage().is_durable(), "both sides wrote to disk");
+        assert_eq!(
+            a.storage().is_durable(),
+            cfg!(unix),
+            "both sides wrote to disk; only Unix can promise it past a power cut"
+        );
         assert_eq!(
             a.load_ciphertext(&manifest.blob)
                 .await

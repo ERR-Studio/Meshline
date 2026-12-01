@@ -158,6 +158,6 @@ impl ShardService {
 
     /// 本端仓库自己回答的持久性。
     pub(super) fn survives(&self) -> bool {
-        self.store.survives_restart()
+        self.store.survives_power_loss()
     }
 }

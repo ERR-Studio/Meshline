@@ -112,7 +112,7 @@ impl ShardStore for RemoteShardStore {
 
     /// 远端仓库永远**不**替对端回答自己仓库的重启问题：这个问题只有对端的 `Stored` 回执才答得
     /// 上来，而那是逐片记录的（[`ShardStore::holds_durably`]），不是整条链路的属性。
-    fn survives_restart(&self) -> bool {
+    fn survives_power_loss(&self) -> bool {
         false
     }
 

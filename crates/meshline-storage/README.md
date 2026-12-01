@@ -50,7 +50,9 @@
 完整分片，或者什么都没有；半截的临时文件既不会被读成一片，也不会进入配额账本（账本在打开时
 从盘上的分片文件重建，没有第二份可以直接写错的地方）。
 
-`ShardStore::survives_restart()` 因此对 `FileShardStore` 答真。节点层面的 `durable` 还要逐片问：
+`ShardStore::survives_power_loss()` 因此对 `FileShardStore` 在 Unix 上答真；Windows 上最后那一步
+（`fsync` 目录）没有受支持的等价操作，所以那边答假，节点签出去的 `durable` 也就是假——见
+`docs/PROJECT-CONSTRAINTS.md` B15。节点层面的 `durable` 还要逐片问：
 本端的分片问本端仓库，别处的分片问对端在「收下了」回执里**签下**的持久性声明（线上帧 v2 起
 带这个标志，且它被签名覆盖）。没有声明的地方一律答假——进程内的表永远不为远端分片背书。
 

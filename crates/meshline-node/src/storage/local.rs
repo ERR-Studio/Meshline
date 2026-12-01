@@ -116,10 +116,10 @@ impl ShardStore for LocalShards {
         }
     }
 
-    fn survives_restart(&self) -> bool {
+    fn survives_power_loss(&self) -> bool {
         match self {
-            Self::Memory(store) => store.survives_restart(),
-            Self::Disk(store) => store.survives_restart(),
+            Self::Memory(store) => store.survives_power_loss(),
+            Self::Disk(store) => store.survives_power_loss(),
         }
     }
 

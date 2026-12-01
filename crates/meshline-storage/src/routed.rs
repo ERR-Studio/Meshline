@@ -64,8 +64,8 @@ impl ShardStore for RoutedStore {
     }
 
     /// 本端那一支的答案：别人的分片不在本端仓库里，问它没有意义。
-    fn survives_restart(&self) -> bool {
-        self.here.survives_restart()
+    fn survives_power_loss(&self) -> bool {
+        self.here.survives_power_loss()
     }
 
     fn held(&self, owner: &NodeId) -> Option<Held> {
@@ -116,7 +116,7 @@ mod tests {
             !store.holds_durably(&node(2), &key),
             "nor is a peer's table"
         );
-        assert!(!store.survives_restart());
+        assert!(!store.survives_power_loss());
     }
 
     #[tokio::test]

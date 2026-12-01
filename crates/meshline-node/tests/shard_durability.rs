@@ -53,7 +53,9 @@ async fn the_local_share_is_still_on_disk_at_the_same_keys_after_the_node_stops(
         let root = pair.workspace.path().join("a").join("shards");
         let reopened =
             meshline_storage::FileShardStore::open(&root).expect("reopen A's shard directory");
-        assert!(reopened.survives_restart());
+        // 盘上的字节在两台机器上都读得回来（下面的循环就是证据）；Windows 只是签不出「掉电之后
+        // 还在」这一档，所以它的答案是假。
+        assert_eq!(reopened.survives_power_loss(), cfg!(unix));
         for (key, digest, len) in kept {
             let bytes = reopened
                 .get(&a, &key, digest, len)

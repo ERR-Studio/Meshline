@@ -16,7 +16,7 @@ use crate::error::NodeError;
 use crate::keystore::Keystore;
 use crate::wire::ShardPort;
 
-/// 按一台节点的真实材料装配存储面。
+/// 按一台节点的真实材料装配存储面。`serving` 来自配置：只有启用了存储角色才对外承接别人的分片。
 ///
 /// # Errors
 ///
@@ -28,9 +28,10 @@ pub fn for_node(
     keystore: Arc<Keystore>,
     policy: Option<ErasurePolicy>,
     quota: QuotaConfig,
+    serving: bool,
 ) -> Result<StoragePlane, NodeError> {
     let auth = NodeAuth::new(keystore, Arc::clone(&contacts));
     let peers = ContactPeers::new(local, Arc::clone(&contacts));
     let shard_port: Arc<dyn Channel> = Arc::new(ShardPort::new(channel));
-    StoragePlane::distributed(local, shard_port, peers, auth, policy, quota)
+    StoragePlane::distributed(local, shard_port, peers, auth, policy, quota, serving)
 }

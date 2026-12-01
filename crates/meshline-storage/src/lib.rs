@@ -61,7 +61,7 @@ pub use ciphertext::{Ciphertext, Sealed};
 pub use codec::{EncodedObject, ErasureCoder, Stripe, StripeShape};
 pub use delete::{SoftDelete, Visibility};
 pub use error::StorageError;
-pub use ids::{BlobIdSource, CountingBlobIds};
+pub use ids::{BlobIdSource, ContentBlobIds, CountingBlobIds};
 pub use ledger::ManagedObject;
 pub use manifest::{FIRST_GENERATION, ObjectManifest, ShardSlot, StripeLayout};
 pub use migration::{MigrationPlan, SUPERSEDE_GRACE_MS};

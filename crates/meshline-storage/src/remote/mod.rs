@@ -14,6 +14,7 @@ mod auth;
 mod client;
 mod dispatch;
 pub mod frame;
+mod health;
 mod pending;
 mod policy;
 mod quota;

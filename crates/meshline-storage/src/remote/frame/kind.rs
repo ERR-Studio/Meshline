@@ -30,6 +30,8 @@ pub enum Refusal {
     Malformed,
     /// 删除请求：本端不做远程擦除。
     EraseForbidden,
+    /// 这个位置上已经有一份不同的字节，本端不覆盖别人已经收下的分片。
+    Conflict,
     /// 对端此刻存不进去。
     Unavailable,
 }
@@ -42,6 +44,7 @@ impl Refusal {
             Self::Malformed => 2,
             Self::EraseForbidden => 3,
             Self::Unavailable => 4,
+            Self::Conflict => 5,
         }
     }
 
@@ -52,6 +55,7 @@ impl Refusal {
             2 => Some(Self::Malformed),
             3 => Some(Self::EraseForbidden),
             4 => Some(Self::Unavailable),
+            5 => Some(Self::Conflict),
             _ => None,
         }
     }
@@ -65,6 +69,7 @@ impl Refusal {
             Self::Malformed => "the peer rejected the request as malformed",
             Self::EraseForbidden => "remote erase is forbidden (C-MSG-4)",
             Self::Unavailable => "the peer cannot store shards right now",
+            Self::Conflict => "the peer already holds different bytes at that key",
         }
     }
 }

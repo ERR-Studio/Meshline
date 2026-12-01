@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use meshline_core::NodeId;
 use meshline_transport::Channel;
@@ -27,6 +27,13 @@ use super::{
     policy::{Counters, Counts, RequestPolicy},
 };
 use crate::{StorageError, shard::ShardDigest};
+
+/// 一次往返的三种收场：等到回执、可以重试、不重试的错误。
+enum Round {
+    Waited(Option<ShardFrame>),
+    Retry,
+    Fatal,
+}
 
 /// 经一条 [`Channel`] 把分片放到别的节点、再从那里取回。
 pub struct RemoteShardStore {
@@ -92,28 +99,6 @@ impl RemoteShardStore {
         nonce
     }
 
-    /// 这根对端最近一次被判为不可达之后，多久之内不再逐片重试。
-    ///
-    /// 一份对象有很多片；一个刚连着超时三次的节点，下一片不该再从零等三次。代价的判断是「一次
-    /// 完整预算内不再打扰它」，于是恢复只需再等一个预算。
-    fn cooldown(&self) -> Duration {
-        self.policy.budget()
-    }
-
-    fn is_down(&self, node: &NodeId) -> bool {
-        let Ok(down) = self.down.lock() else {
-            return false;
-        };
-        down.get(node)
-            .is_some_and(|since| since.elapsed() < self.cooldown())
-    }
-
-    fn mark_down(&self, node: &NodeId) {
-        if let Ok(mut down) = self.down.lock() {
-            down.insert(*node, Instant::now());
-        }
-    }
-
     pub(super) async fn exchange(
         &self,
         node: &NodeId,
@@ -136,19 +121,24 @@ impl RemoteShardStore {
         loop {
             attempt = attempt.saturating_add(1);
             let wait = self.pending.open(*request.nonce(), *node)?;
-            match self.channel.send(node, &payload).await {
-                Ok(_) => {
-                    if let Ok(Ok(reply)) = tokio::time::timeout(self.policy.timeout, wait).await {
-                        return Ok(reply);
-                    }
+            // 一次尝试的预算是**整段往返**：拨号、开流、写、等回执都算在里面。只掐回执的话，一个
+            // 卡在拨号或写上的对端会让这次搬运永远等下去，重试与「不可达」都轮不到。
+            let round = async {
+                match self.channel.send(node, &payload).await {
+                    Ok(_) => Round::Waited(wait.await.ok()),
+                    Err(error) if error.is_channel_failure() => Round::Retry,
+                    Err(_) => Round::Fatal,
                 }
-                Err(error) if error.is_channel_failure() => {}
-                Err(_) => {
+            };
+            match tokio::time::timeout(self.policy.timeout, round).await {
+                Ok(Round::Waited(Some(reply))) => return Ok(reply),
+                Ok(Round::Fatal) => {
                     self.pending.close(request.nonce());
                     return Err(StorageError::Store {
                         reason: "the channel refused the shard frame itself",
                     });
                 }
+                Ok(Round::Waited(None) | Round::Retry) | Err(_) => {}
             }
             self.pending.close(request.nonce());
             if attempt >= self.policy.attempts {

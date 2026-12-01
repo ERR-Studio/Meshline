@@ -53,7 +53,7 @@ pub(crate) async fn run(node: Arc<Node>, mut shutdown: tokio::sync::watch::Recei
     node.log(LogLevel::Info, "serve loop stopped");
 }
 
-async fn dispatch(node: &Node, inbound: Inbound) -> Result<(), NodeError> {
+async fn dispatch(node: &Arc<Node>, inbound: Inbound) -> Result<(), NodeError> {
     let from = inbound.from;
     match NodeFrame::decode(&inbound.payload)? {
         NodeFrame::PrekeyRequest => {

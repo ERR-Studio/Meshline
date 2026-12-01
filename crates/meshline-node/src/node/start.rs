@@ -105,6 +105,7 @@ impl Node {
                 Arc::clone(&keystore),
                 policy,
                 crate::storage::quota_for(config.storage.capacity_gib),
+                config.storage.enabled,
             )?),
         };
 

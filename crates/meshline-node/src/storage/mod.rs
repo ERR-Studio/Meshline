@@ -28,8 +28,8 @@ use std::time::Duration;
 
 use meshline_core::NodeId;
 use meshline_storage::{
-    CountingBlobIds, ErasurePolicy, InMemoryShardStore, PeerAuth, PeerSet, QuotaConfig,
-    ReedSolomon, RemoteShardStore, RequestPolicy, RoutedStore, ShardService, StorageService,
+    ContentBlobIds, ErasurePolicy, InMemoryShardStore, PeerAuth, PeerSet, QuotaConfig, ReedSolomon,
+    RemoteShardStore, RequestPolicy, RoutedStore, ShardService, StorageService,
 };
 use meshline_transport::Channel;
 
@@ -94,18 +94,21 @@ impl StoragePlane {
         auth: Arc<dyn PeerAuth>,
         fixed_policy: Option<ErasurePolicy>,
         quota: QuotaConfig,
+        serving: bool,
     ) -> Result<Self, NodeError> {
         let shards = Arc::new(InMemoryShardStore::new());
         let here: Arc<dyn meshline_storage::ShardStore> = shards.clone();
         let remote =
             RemoteShardStore::new(local, channel, Arc::clone(&auth), RequestPolicy::BOUNDED);
-        let endpoint = Arc::new(ShardService::new(local, Arc::clone(&here), auth, quota));
+        // 只有在配置里真的启用了存储角色，才对外承接别人的分片（`C-ROLE-3`、`C-STO-1`）。
+        // 客户端仍然把自己的分片送出去，只是不接受陌生人的。
+        let endpoint = serving.then(|| Arc::new(ShardService::new(Arc::clone(&here), auth, quota)));
         let afar: Arc<dyn meshline_storage::ShardStore> = remote.clone();
         let routed = Arc::new(RoutedStore::new(local, here, afar));
         let service = Arc::new(StorageService::with_peers(
             Arc::new(ReedSolomon::new()),
             routed,
-            Arc::new(CountingBlobIds::new()),
+            Arc::new(ContentBlobIds::new()),
             peers,
             seed_of(local),
         ));
@@ -115,7 +118,7 @@ impl StoragePlane {
             local: Some(local),
             shards,
             remote: Some(remote),
-            endpoint: Some(endpoint),
+            endpoint,
             bridge: AsyncBridge::new("meshline-storage")?,
             durable: AtomicBool::new(false),
             stored: Mutex::new(Vec::new()),
@@ -130,6 +133,12 @@ impl StoragePlane {
     #[must_use]
     pub fn is_durable(&self) -> bool {
         self.durable.load(Ordering::Relaxed)
+    }
+
+    /// 这个存储面是否对外承接别人的分片。
+    #[must_use]
+    pub fn serves_shards(&self) -> bool {
+        self.endpoint.is_some()
     }
 
     /// 本端分片仓库（对端推来的分片也落在这里）。

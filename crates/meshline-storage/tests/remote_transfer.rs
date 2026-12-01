@@ -112,3 +112,79 @@ async fn a_corrupted_body_is_a_digest_mismatch_and_is_never_retried() {
     assert_eq!(counts.corrupt, 1);
     assert_eq!(counts.retries, 0, "a digest mismatch is never retried");
 }
+
+#[tokio::test]
+async fn two_owners_of_the_same_key_do_not_overwrite_each_other() {
+    tokio::time::timeout(BUDGET, async {
+        let cluster = cluster::cluster(generous(), 64 << 10).await;
+        let a = cluster::client(
+            cluster.a.clone(),
+            cluster.a_auth.clone(),
+            cluster::quick_policy(),
+        );
+        let (endpoint, auth) = cluster::second_peer(&cluster);
+        let c = cluster::client(endpoint, auth, cluster::quick_policy());
+        let peer = peer_b(&cluster);
+        let shared_key = key(2);
+
+        let from_a = b"owner a's bytes".to_vec();
+        let from_c = b"owner c's bytes, same key".to_vec();
+        with_timeout("a put", a.put(&peer, &shared_key, &from_a))
+            .await
+            .expect("A stores its shard");
+        with_timeout("c put", c.put(&peer, &shared_key, &from_c))
+            .await
+            .expect("C stores its own shard at the same addressing key");
+
+        assert_eq!(
+            with_timeout("a get", a.get(&peer, &shared_key, ShardDigest::of(&from_a)))
+                .await
+                .expect("A's shard is still readable"),
+            Some(from_a),
+            "an honest second uploader must not break the first"
+        );
+        assert_eq!(
+            with_timeout("c get", c.get(&peer, &shared_key, ShardDigest::of(&from_c)))
+                .await
+                .expect("C's shard is readable"),
+            Some(from_c)
+        );
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn the_same_owner_cannot_replace_stored_bytes_with_different_ones() {
+    tokio::time::timeout(BUDGET, async {
+        let cluster = cluster::cluster(generous(), 64 << 10).await;
+        let a = cluster::client(cluster.a.clone(), cluster.a_auth.clone(), cluster::quick_policy());
+        let peer = peer_b(&cluster);
+        let original = b"the bytes that were accepted".to_vec();
+        with_timeout("first put", a.put(&peer, &key(4), &original))
+            .await
+            .expect("stored");
+
+        let error = with_timeout("conflicting put", a.put(&peer, &key(4), b"different bytes"))
+            .await
+            .expect_err("a conflicting replacement is refused, not silently applied");
+        assert!(
+            matches!(error, StorageError::Refused { reason, .. } if reason.contains("different bytes")),
+            "got {error:?}"
+        );
+        let digest = ShardDigest::of(&original);
+        assert_eq!(
+            with_timeout("get", a.get(&peer, &key(4), digest))
+                .await
+                .expect("the original is intact"),
+            Some(original.clone())
+        );
+
+        // 同一个所有者重发同一片是幂等的：不报错，也不改动。
+        with_timeout("idempotent put", a.put(&peer, &key(4), &original))
+            .await
+            .expect("a retry of the same shard is idempotent");
+    })
+    .await
+    .expect("bounded");
+}

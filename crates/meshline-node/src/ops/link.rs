@@ -1,5 +1,7 @@
 //! 通道上的收发：帧的发送与把一段消息报文交给消息服务。
 
+use std::sync::Arc;
+
 use meshline_core::NodeId;
 use meshline_transport::{Channel, Inbound};
 
@@ -48,8 +50,32 @@ impl Node {
     }
 
     /// 把分拣出来的一段消息报文交给消息服务，并按结果回确认。
-    pub(crate) async fn deliver_message(&self, inbound: Inbound) -> Result<(), NodeError> {
+    ///
+    /// 消息锁被占着时（例如某个发送正夹着一次分片搬运在等对端的回执），这一段不在分拣循环里
+    /// 排队等锁，而是交给一个独立任务：分拣循环必须继续跑，否则排队在它后面的分片回执永远送不到，
+    /// 那次发送也就永远放不开锁。队列本身是先进先出的，谁先拿到锁不影响处理顺序。
+    pub(crate) async fn deliver_message(
+        self: &Arc<Self>,
+        inbound: Inbound,
+    ) -> Result<(), NodeError> {
         self.inbox.push(inbound)?;
+        if self.message.try_lock().is_err() {
+            let node = Arc::clone(self);
+            tokio::spawn(async move {
+                if let Err(error) = node.drain_inbox().await {
+                    node.log(
+                        crate::config::LogLevel::Warn,
+                        &format!("dropped a queued message: {error}"),
+                    );
+                }
+            });
+            return Ok(());
+        }
+        self.drain_inbox().await
+    }
+
+    /// 把队列里的下一条交给消息服务，并按结果回确认。
+    async fn drain_inbox(&self) -> Result<(), NodeError> {
         let outcome = {
             let mut service = self.message.lock().await;
             service.receive(self.inbox.as_ref(), now_ms()).await?

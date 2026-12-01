@@ -94,7 +94,7 @@ pub async fn cluster(quota: QuotaConfig, mtu: usize) -> Cluster {
     let a = wire.attach(a_node);
     let b = wire.attach(b_node);
     let store = Arc::new(meshline_storage::InMemoryShardStore::new());
-    let service = Arc::new(ShardService::new(b_node, store, b_auth.clone(), quota));
+    let service = Arc::new(ShardService::new(store, b_auth.clone(), quota));
     let serving = serve(Arc::clone(&b), Arc::clone(&service));
     Cluster {
         wire,
@@ -120,6 +120,15 @@ pub fn client(
         }
     });
     store
+}
+
+/// 另一台对端（用同一张信任表再登记一次），用来验证名字空间按所有者分开。
+pub fn second_peer(cluster: &Cluster) -> (Arc<Endpoint>, Arc<Auth>) {
+    let node = NodeId::from_bytes([0xc3; NodeId::LEN]);
+    let device = DeviceId::from_bytes([0x3c; DeviceId::LEN]);
+    cluster.a_auth.directory().add(node, device, 0x33);
+    let auth = Auth::new(node, device, 0x33, Arc::clone(cluster.a_auth.directory()));
+    (cluster.wire.attach(node), auth)
 }
 
 /// 一个短超时的策略：测试要能在预算内跑完。

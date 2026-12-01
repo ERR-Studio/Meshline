@@ -108,9 +108,14 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # 缓存按分支分开：`target/release` 里那份 `meshline-node` 是 main 的产物时，发布构建会
+      # 认为它新鲜、只重编外壳，然后在导入 `conversation` / `history` 这些本分支才有的东西时失败
+      # （clippy 与 cargo test 走的是 debug，不受影响，所以这种失败看着很怪）。同一个分支内的多次
+      # 推送仍然共享这份缓存——省下来的时间正是花在这儿。
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          workspaces: app/src-tauri -> target
+          shared-key: app-${{ github.ref_name }}
 
       - name: pnpm install (ui)
         run: pnpm --dir ui install --frozen-lockfile

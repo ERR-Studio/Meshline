@@ -94,11 +94,15 @@ pub trait ShardStore: Send + Sync {
         shard_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StorageError>;
 
-    /// 这个仓库里的分片能不能活过一次重启。
+    /// 这个仓库里的分片能不能活过一次**非正常掉电**。
+    ///
+    /// `durable` 这个字段的含义就是它：进程重启不算数（写完之后一次 `sync_all` 谁都能做到），
+    /// 算数的是掉电之后分片还在、而且目录里还认得它。答真的一方在回执里对每个推来分片的人签
+    /// 「已持久」；签不出的平台要答假——见 `FileShardStore` 与 B15。
     ///
     /// 默认是假的，而且**只有实现方自己知道**：远端仓库要替对端回答，靠的是对端在回执里签下的
     /// 持久性声明，而不是本端的猜测。
-    fn survives_restart(&self) -> bool {
+    fn survives_power_loss(&self) -> bool {
         false
     }
 
@@ -110,7 +114,7 @@ pub trait ShardStore: Send + Sync {
         None
     }
 
-    /// `node` 上的这一片是否**已知**落在活得过重启的仓库里。
+    /// `node` 上的这一片是否**已知**落在活得过掉电的仓库里。
     ///
     /// 这是 `durable` 的唯一依据：本端仓库看自己的持久性，远端仓库看对端在回执里签下的声明。
     /// 答不出来就是 `false`——宁可保守，也不拿一句「已持久」去换一次丢数据。

@@ -36,7 +36,11 @@ async fn write(root: &Path, index: u16, bytes: &[u8]) {
         .put(&owner(), &key(index), bytes)
         .await
         .expect("the shard lands on disk");
-    assert!(store.survives_restart(), "a file store survives a restart");
+    assert_eq!(
+        store.survives_power_loss(),
+        cfg!(unix),
+        "Unix flushes the directory entry; Windows has no supported equivalent and signs false"
+    );
     assert!(store.len().expect("len") >= 1);
 }
 
@@ -62,9 +66,10 @@ async fn a_shard_on_disk_reads_back_byte_identically_after_the_store_is_dropped(
             .await
             .expect("the shard reads back");
         assert_eq!(back.as_deref(), Some(&bytes[..]), "byte for byte");
-        assert!(
+        assert_eq!(
             reopened.holds_durably(&owner(), &key(3)),
-            "a file on disk is the whole meaning of durable here"
+            cfg!(unix),
+            "the shard is held either way; only Unix can also call it power-loss durable"
         );
         assert_eq!(
             reopened.held(&owner()).expect("held"),

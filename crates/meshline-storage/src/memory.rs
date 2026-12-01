@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 进程内分片仓库：测试双，也是「本端自己那一份分片」在没有盘时的落点。
 //!
-//! 它**不**活过重启，所以 [`ShardStore::survives_restart`] 回答假，`durable` 也就永远为假。
+//! 它**不**活过重启，所以 [`ShardStore::survives_power_loss`] 回答假，`durable` 也就永远为假。
 //! 真实节点用 [`crate::disk::FileShardStore`]，这里的两个故障注入入口（`lose` / `flip_byte`）
 //! 在那边有对应的盘上版本。
 
@@ -145,7 +145,7 @@ mod tests {
     fn an_in_memory_store_does_not_survive_a_restart() {
         let store = InMemoryShardStore::new();
         assert!(
-            !store.survives_restart(),
+            !store.survives_power_loss(),
             "a table in memory is gone with the process; nothing may claim otherwise"
         );
     }

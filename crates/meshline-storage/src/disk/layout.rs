@@ -134,8 +134,8 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
         // 对应保证，实测也不写那条新目录项。
         //
         // 所以这里不假装做到了：分支留着是为了让写入在 Windows 上能走完，不是因为它做到了那一步。
-        // 这条缺口（以及 Windows 节点是否应当签 `durable`）记在 storage README 与本 PR 的报告里，
-        // 是一个要定的问题。
+        // 这条缺口与它的后果记在 `docs/PROJECT-CONSTRAINTS.md` B15；分片仓库因此在 Windows 上答
+        // 「不持久」（`FileShardStore::survives_power_loss`），节点随之签 `durable: false`。
         let _ = dir;
         Ok(())
     }

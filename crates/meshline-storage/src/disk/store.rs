@@ -175,14 +175,15 @@ impl ShardStore for FileShardStore {
         }
     }
 
-    fn survives_restart(&self) -> bool {
-        // 进程重启这一档是真的：分片文件写完之后 `sync_all`，重开目录就能读回来。
+    fn survives_power_loss(&self) -> bool {
+        // 分片文件本身写完之后 `sync_all`，进程重启这一档两台都做得到；签不出去的那一档是**断电**。
+        // Unix 的发布路径以 `fsync 目录` 收尾，目录项确实落了盘，所以答真。
         //
-        // 欠着的一档是**断电**：Unix 的发布路径以 `fsync 目录` 收尾，目录项确实落了盘；Windows 上
-        // 没有受支持的等价操作（`disk/layout.rs` 的 `sync_dir` 说明了原因），那边的目录项可能还在
-        // 缓存里。这条是否要改成按平台答假、以及那意味着 Windows 节点会签出 `durable: false`，
-        // 是一个要定的问题，不在本 PR 里替谁拍。
-        true
+        // Windows 上没有受支持的等价操作（`disk/layout.rs` 的 `sync_dir` 说明了原因），那边的目录
+        // 项可能还在缓存里。既然 `durable` 的含义是「掉电之后还在」，那边就答假：Windows 节点因此在
+        // 回执里签 `durable: false`，读这份声明的人（配额、修复、将来的放置）看到的都是它真实的
+        // 能力，而不是它其实给不出的那个保证。来由见 `docs/PROJECT-CONSTRAINTS.md` B15。
+        cfg!(unix)
     }
 
     fn held(&self, owner: &NodeId) -> Option<Held> {
@@ -193,9 +194,12 @@ impl ShardStore for FileShardStore {
     }
 
     fn holds_durably(&self, owner: &NodeId, key: &ShardKey) -> bool {
-        self.disk
-            .lock()
-            .map(|accounting| accounting.holds(owner, key))
-            .unwrap_or(false)
+        // 「还在」不够：这一片要算持久，仓库自己得先答得出「掉电之后还在」。
+        self.survives_power_loss()
+            && self
+                .disk
+                .lock()
+                .map(|accounting| accounting.holds(owner, key))
+                .unwrap_or(false)
     }
 }

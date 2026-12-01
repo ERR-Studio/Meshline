@@ -41,6 +41,11 @@ pub fn dir_for(history_root: &Path) -> PathBuf {
 /// # Errors
 ///
 /// 目录建不起来、写不进去、fsync 或 rename 失败时返回错误。
+///
+/// 落盘走 `Vault::publish`，收尾是 `fs_sync::sync_dir`：Unix 上真的 fsync 目录，非 Unix 上是写明
+/// 代价的空操作。这条空操作在群文件上有一个具体的后果——断电可能让群文件退回上一个纪元，重启的
+/// 节点于是重新发一个成员已经见过的纪元：见 `docs/PROJECT-CONSTRAINTS.md` B15。群文件没有对外的
+/// 持久性声明可撤回，所以那里只能从根上守住；分片那边则按 B15 在 Windows 上签 `durable: false`。
 pub fn save(vault: &Vault, root: &Path, held: &HeldGroup) -> Result<(), NodeError> {
     let mut out = Vec::with_capacity(128 + held.records.len() * 160);
     out.push(VERSION);

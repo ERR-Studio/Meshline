@@ -1,32 +1,34 @@
-//! 分片与其完整性摘要。
+//! 分片完整性摘要（ADR-0006：BLAKE3-256 截断到 128 位）。
+//!
+//! 摘要只防**损坏**，不承担**认证**：它让读取路径发现传输、落盘或核对过程中的字节变化，
+//! 而内容与元数据是否被伪造，由端侧 AEAD 在解封时判定。详见 crate 的 README。
 
-use twox_hash::xxhash64::Hasher;
-
-/// 摘要的种子。固定常量，保证同一段字节在任何节点算出的摘要一致。
-const DIGEST_SEED: u64 = 0x6d65_7368_6c69_6e65;
+/// 摘要在清单与线上传输里的宽度。
+///
+/// BLAKE3 输出 256 位；存到 128 位足够发现任何实际发生的损坏（随机碰撞概率 2^-128），
+/// 也让每片元数据保持廉价。
+pub const DIGEST_LEN: usize = 16;
 
 /// 分片完整性摘要。
 ///
-/// 非密码学摘要（xxh3-64）：它只负责发现传输、落盘或核对过程中的损坏，不承担认证责任——
-/// 密文的真实性由端侧 AEAD 在解封时判定。
-///
-/// TODO(§9#5 / ADR-0006)：分片摘要的最终算法跟着密码算法 ADR 走，该 ADR 仍在审（当前提案
-/// 0006，尚未合入 `docs/decisions/`），因此这里保持 xxh3-64，不提前断言结论。换的时候只需改
-/// [`ShardDigest::of`] 与 `ShardDigest` 的内部表示，清单格式与调用方不动。
+/// 类型是不透明的：调用方只能拿字节、比较与校验，不能假设它内部是什么。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct ShardDigest(u64);
+pub struct ShardDigest([u8; DIGEST_LEN]);
 
 impl ShardDigest {
     /// 计算一段分片字节的摘要。
     #[must_use]
     pub fn of(bytes: &[u8]) -> Self {
-        Self(Hasher::oneshot(DIGEST_SEED, bytes))
+        let full = blake3::hash(bytes);
+        let mut truncated = [0_u8; DIGEST_LEN];
+        truncated.copy_from_slice(&full.as_bytes()[..DIGEST_LEN]);
+        Self(truncated)
     }
 
-    /// 原始值，用于清单存储与比较。
+    /// 摘要字节，用于清单存储与比较。
     #[must_use]
-    pub const fn as_u64(self) -> u64 {
-        self.0
+    pub const fn as_bytes(&self) -> &[u8; DIGEST_LEN] {
+        &self.0
     }
 
     /// 字节是否与摘要相符。
@@ -69,6 +71,22 @@ impl Shard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[test]
+    fn digest_is_the_truncated_blake3_of_the_bytes() {
+        assert_eq!(
+            hex(ShardDigest::of(b"").as_bytes()),
+            "af1349b9f5f9a1a6a0404dea36dcc949"
+        );
+        assert_eq!(
+            hex(ShardDigest::of(b"meshline shard").as_bytes()),
+            "447a462150166b1b1ad6cc556710cd81"
+        );
+    }
 
     #[test]
     fn digest_detects_every_single_bit_flip() {

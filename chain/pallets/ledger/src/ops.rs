@@ -4,7 +4,7 @@
 //! charging rules can be unit-tested through `Pallet::` methods without a signed origin.
 
 use frame_support::{ensure, pallet_prelude::DispatchResult, traits::Get};
-use meshline_chain_primitives::{receipt, Hash};
+use meshline_chain_primitives::Hash;
 
 use crate::{
     types::EnvelopeId, Economy, Error, Escrow, Event, Messages, Pallet, Rents, StorageRent,
@@ -16,7 +16,7 @@ impl<T: crate::Config> Pallet<T> {
     pub(crate) fn charge_message(
         payer: &T::AccountId,
         envelope: EnvelopeId,
-        recipient_key: [u8; 32],
+        recipient: Hash,
         ciphertext_len: u32,
         hops_max: u8,
         custody_days_max: u32,
@@ -34,17 +34,19 @@ impl<T: crate::Config> Pallet<T> {
         // The floor keeps the escrow account above the existential deposit, so a message too small
         // to create the account still settles; it is refundable like the rest of the budget.
         let escrowed = (relay_budget + custody_budget).max(economy.min_escrow);
+        let floor = escrowed - (relay_budget + custody_budget);
         Self::transfer_between(payer, &Self::escrow_account(), escrowed)?;
         Messages::<T>::insert(
             envelope,
             Escrow {
                 payer: payer.clone(),
-                recipient: receipt::recipient_commitment(&recipient_key),
+                recipient,
                 bytes,
                 hops_max,
                 opened_at: Self::now_secs(),
                 relay_budget,
                 custody_budget,
+                floor,
                 closed: escrowed == 0u128,
             },
         );
@@ -120,9 +122,10 @@ impl<T: crate::Config> Pallet<T> {
             Self::now_secs() >= escrow.opened_at.saturating_add(economy.escrow_ttl_secs),
             Error::<T>::NotExpired
         );
-        let amount = escrow.relay_budget + escrow.custody_budget;
+        let amount = escrow.relay_budget + escrow.custody_budget + escrow.floor;
         escrow.relay_budget = 0;
         escrow.custody_budget = 0;
+        escrow.floor = 0;
         escrow.closed = true;
         Messages::<T>::insert(envelope, &escrow);
         Self::transfer_between(&Self::escrow_account(), &escrow.payer, amount)?;

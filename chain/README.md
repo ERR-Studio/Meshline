@@ -42,3 +42,21 @@ builds its wasm blob, the runtime APIs are implemented, genesis is wired), but w
 this PR stays reviewable. The remaining work is: a chain spec builder, `new_partial` with
 `WasmExecutor`, Aura import queue and authorship, and `--dev` defaults. Until then the runtime is run
 and tested through the pallet mocks and the runtime genesis tests.
+
+## Deviations to ratify
+
+Two points where the code cannot follow ADR-0002 §4 rule 2 as written, both recorded here because
+the ADRs live in the open `docs/adr-open-decisions` PR and not on `main` yet:
+
+1. **The cap is applied per claim, not at epoch close.** Closing an epoch would need an unbounded
+   iteration over payers inside one block, so `cap_single_source` checks each payout against the
+   relay's running epoch total. The withheld part stays on the receipt's claim record and in the
+   escrow, so it is claimable later rather than lost.
+2. **`EconomyConfig::relay_cap_floor` exempts small relays.** Read strictly, "one payer may fund at
+   most 20% of a relay's income" means a relay with a single customer must earn exactly nothing, and
+   its carry can never clear, because the relay's income only grows when someone is paid. Below
+   `relay_cap_floor` (1,000 Coin per epoch) the rule is therefore not applied; above it the bound is
+   the one the ADR states, on the post-payment total: `payer_so_far + p <= share * (relay_total + p)`.
+
+Both need raiot's ratification, or an ADR-0002 amendment that says what a single-customer relay is
+supposed to earn.

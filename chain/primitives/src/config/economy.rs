@@ -70,8 +70,15 @@ pub struct EconomyConfig {
     /// tiny message can still create it; the floor is refundable like any other unclaimed budget.
     pub min_escrow: u128,
     /// Share of one relay's epoch income a single payer may fund, in basis points
-    /// (ADR-0002 §4 rule 2: 20%). The excess is carried to the next epoch.
+    /// (ADR-0002 §4 rule 2: 20%). Above the floor below, the excess is carried to a later claim.
     pub single_source_share_bp: u32,
+    /// Epoch income below which the single-source rule is not applied.
+    ///
+    /// ADR-0002 §4 rule 2 read strictly says one payer may fund at most `single_source_share_bp` of
+    /// a relay's income, which makes a relay with a single customer earn nothing at all and locks
+    /// the carry forward. The floor keeps small and new relays alive: the anti-concentration rule
+    /// binds once a relay is earning real money, not while it has one customer.
+    pub relay_cap_floor: u128,
 }
 
 impl Default for EconomyConfig {
@@ -102,6 +109,7 @@ impl EconomyConfig {
             escrow_ttl_secs: 7 * SECONDS_PER_DAY,
             min_escrow: 1_000,
             single_source_share_bp: 2_000,
+            relay_cap_floor: 1_000 * NANO_PER_COIN,
         }
     }
 

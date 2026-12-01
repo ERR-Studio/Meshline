@@ -12,7 +12,8 @@ use pallet_meshline_ledger::settlement::EscrowSettlement;
 
 use crate::{
     types::{Path, ReceiptBatchRecord, RelayReceipt},
-    verifier, BatchCount, Error, Event, Pallet, ReceiptBatches, ReceiptClaims, UsedReceipts,
+    verifier, BatchCount, CustodyClaims, Error, Event, Pallet, ReceiptBatches, ReceiptClaims,
+    UsedReceipts,
 };
 
 impl<T: crate::Config> Pallet<T> {
@@ -57,11 +58,14 @@ impl<T: crate::Config> Pallet<T> {
             let due = economy.relay_fee(item.bytes);
             let already = ReceiptClaims::<T>::get(leaf);
             ensure!(already < due, Error::<T>::ReceiptAlreadyUsed);
+            // Only what this receipt is still owed: the cap may have withheld part of it before,
+            // and paying the full fee again would take it out of another relay's budget.
             let settled = <T::Ledger as EscrowSettlement<T::AccountId>>::settle_relay(
                 &item.envelope,
                 relay,
                 &item.recipient_key,
                 item.bytes,
+                due - already,
                 epoch,
             )?;
             let claimed = already.saturating_add(settled.paid).min(due);
@@ -132,26 +136,33 @@ impl<T: crate::Config> Pallet<T> {
     /// Verify a custody retrieval receipt and release the sender's custody budget against it.
     pub(crate) fn verify_custody_claim(
         provider: &T::AccountId,
-        receipt: &crate::types::RetrievalReceipt,
-        days: u32,
+        receipt: &crate::types::RetrievalReceipt<T::AccountId>,
     ) -> DispatchResult {
         ensure!(
             verifier::verify_retrieval_receipt(receipt),
             Error::<T>::ReceiptSignatureInvalid
         );
+        ensure!(receipt.custodian == *provider, Error::<T>::NotTheCustodian);
         let now = Self::epoch_now();
         ensure!(receipt.epoch <= now, Error::<T>::ReceiptFromTheFuture);
         ensure!(
             receipt_math::within_window(&Self::economy(), receipt.epoch, now),
             Error::<T>::ReceiptWindowClosed
         );
-        let settled = <T::Ledger as EscrowSettlement<T::AccountId>>::settle_custody(
+        // One payout per receipt, however often it is submitted. The digest covers the envelope,
+        // the attested days and the custodian, so a copy cannot be replayed or redirected.
+        let digest = verifier::retrieval_digest(receipt);
+        ensure!(
+            !CustodyClaims::<T>::contains_key(digest),
+            Error::<T>::ReceiptAlreadyUsed
+        );
+        CustodyClaims::<T>::insert(digest, ());
+        let _ = <T::Ledger as EscrowSettlement<T::AccountId>>::settle_custody(
             &receipt.envelope,
             provider,
             &receipt.recipient_key,
-            days,
+            receipt.days,
         )?;
-        let _ = settled;
         Ok(())
     }
 }

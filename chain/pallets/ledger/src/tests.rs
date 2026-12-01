@@ -20,7 +20,12 @@ fn envelope(seed: u8) -> [u8; 32] {
 }
 
 /// The recipient key every escrow in these tests authorises.
-const RECIPIENT: [u8; 32] = [4u8; 32];
+const RECIPIENT_KEY: [u8; 32] = [4u8; 32];
+
+/// What the sender commits to on chain: the key's commitment, never the key itself.
+fn commitment() -> meshline_chain_primitives::Hash {
+    meshline_chain_primitives::receipt::recipient_commitment(&RECIPIENT_KEY)
+}
 
 fn fee_sink_gained(before: u128) -> u128 {
     Pallet::<Test>::balance_of(&9_999) - before
@@ -35,7 +40,7 @@ fn charging_a_message_moves_the_fee_and_escrows_the_provider_budget() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(7),
-            RECIPIENT,
+            commitment(),
             1024,
             2,
             1
@@ -61,7 +66,8 @@ fn charging_a_message_moves_the_fee_and_escrows_the_provider_budget() {
 fn a_sender_without_funds_is_rejected() {
     new_test_ext(&[1], 1_000).execute_with(|| {
         assert!(
-            crate::Pallet::<Test>::charge_message(&1, envelope(1), RECIPIENT, 1024, 2, 1).is_err()
+            crate::Pallet::<Test>::charge_message(&1, envelope(1), commitment(), 1024, 2, 1)
+                .is_err()
         );
         assert!(Messages::<Test>::get(envelope(1)).is_none());
     });
@@ -73,13 +79,13 @@ fn the_same_envelope_cannot_be_charged_twice() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(2),
-            RECIPIENT,
+            commitment(),
             512,
             1,
             0
         ));
         assert_noop!(
-            crate::Pallet::<Test>::charge_message(&1, envelope(2), RECIPIENT, 512, 1, 0),
+            crate::Pallet::<Test>::charge_message(&1, envelope(2), commitment(), 512, 1, 0),
             Error::<Test>::EnvelopeExists
         );
     });
@@ -92,7 +98,7 @@ fn a_relay_is_paid_inside_the_window_and_refused_after_it() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(3),
-            RECIPIENT,
+            commitment(),
             2_048,
             2,
             0
@@ -101,8 +107,9 @@ fn a_relay_is_paid_inside_the_window_and_refused_after_it() {
         let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(3),
             &2,
-            &RECIPIENT,
+            &RECIPIENT_KEY,
             2_048,
+            u128::MAX,
             epoch,
         )
         .expect("inside the window");
@@ -114,8 +121,9 @@ fn a_relay_is_paid_inside_the_window_and_refused_after_it() {
             <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
                 &envelope(3),
                 &2,
-                &RECIPIENT,
+                &RECIPIENT_KEY,
                 2_048,
+                u128::MAX,
                 epoch
             ),
             Error::<Test>::ReceiptOutOfWindow
@@ -129,7 +137,7 @@ fn a_payer_cannot_earn_from_its_own_envelope() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(4),
-            RECIPIENT,
+            commitment(),
             4_096,
             2,
             1
@@ -139,8 +147,9 @@ fn a_payer_cannot_earn_from_its_own_envelope() {
             <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
                 &envelope(4),
                 &1,
-                &RECIPIENT,
+                &RECIPIENT_KEY,
                 4_096,
+                u128::MAX,
                 epoch
             ),
             Error::<Test>::SelfPayment
@@ -149,7 +158,7 @@ fn a_payer_cannot_earn_from_its_own_envelope() {
             <Pallet<Test> as EscrowSettlement<AccountId>>::settle_custody(
                 &envelope(4),
                 &1,
-                &RECIPIENT,
+                &RECIPIENT_KEY,
                 1
             ),
             Error::<Test>::SelfPayment
@@ -162,11 +171,12 @@ fn the_single_source_cap_withholds_the_excess() {
     new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
         let mut economy = EconomyConfig::ratified();
         economy.single_source_share_bp = 100; // 1% for a visible effect
+        economy.relay_cap_floor = 1; // apply the bound from the relay's first nano of income
         Economy::<Test>::put(economy);
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(5),
-            RECIPIENT,
+            commitment(),
             1_048_576,
             8,
             0
@@ -175,8 +185,9 @@ fn the_single_source_cap_withholds_the_excess() {
         let open = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(5),
             &2,
-            &RECIPIENT,
+            &RECIPIENT_KEY,
             1_048_576,
+            u128::MAX,
             epoch,
         )
         .expect("first claim");
@@ -184,8 +195,9 @@ fn the_single_source_cap_withholds_the_excess() {
         let second = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(5),
             &2,
-            &RECIPIENT,
+            &RECIPIENT_KEY,
             1_048_576,
+            u128::MAX,
             epoch,
         )
         .expect("second claim");
@@ -243,7 +255,7 @@ fn an_unclaimed_escrow_returns_to_its_payer_after_the_ttl() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(9),
-            RECIPIENT,
+            commitment(),
             1_024,
             2,
             2
@@ -287,7 +299,7 @@ fn a_foreign_recipient_key_cannot_drain_the_escrow() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(11),
-            RECIPIENT,
+            commitment(),
             1_024,
             1,
             0
@@ -299,6 +311,7 @@ fn a_foreign_recipient_key_cannot_drain_the_escrow() {
                 &2,
                 &[99u8; 32],
                 1_024,
+                u128::MAX,
                 epoch
             ),
             Error::<Test>::RecipientMismatch
@@ -331,7 +344,7 @@ fn a_message_too_small_to_create_an_account_still_settles() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(13),
-            RECIPIENT,
+            commitment(),
             1,
             1,
             0
@@ -340,8 +353,9 @@ fn a_message_too_small_to_create_an_account_still_settles() {
         let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
             &envelope(13),
             &2,
-            &RECIPIENT,
+            &RECIPIENT_KEY,
             1,
+            u128::MAX,
             epoch,
         )
         .expect("the escrow floor keeps the account alive");
@@ -350,54 +364,143 @@ fn a_message_too_small_to_create_an_account_still_settles() {
 }
 
 #[test]
-fn the_cap_carries_what_it_withholds_to_the_next_claim() {
-    new_test_ext(&[1, 2, 3], 10 * NANO_PER_COIN).execute_with(|| {
+fn the_cap_bounds_one_payer_against_the_relays_actual_income() {
+    new_test_ext(&[1, 3, 4], 10 * NANO_PER_COIN).execute_with(|| {
         let mut economy = EconomyConfig::ratified();
         economy.single_source_share_bp = 5_000; // 50%: visible and easy to reason about
+        economy.relay_cap_floor = 1; // bind as soon as the relay has any income at all
         Economy::<Test>::put(economy);
+        for (seed, payer) in [(14u8, 1u64), (15, 3), (16, 4), (17, 1)] {
+            assert_ok!(crate::Pallet::<Test>::charge_message(
+                &payer,
+                envelope(seed),
+                commitment(),
+                1_048_576,
+                1,
+                0
+            ));
+        }
+        let epoch = Pallet::<Test>::epoch();
+        let claim = |seed: u8| {
+            <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+                &envelope(seed),
+                &2,
+                &RECIPIENT_KEY,
+                1_048_576,
+                u128::MAX,
+                epoch,
+            )
+            .expect("claim settles")
+        };
+        // With no income yet the first claim sets the baseline, so it is paid in full.
+        let opening = claim(14);
+        assert_eq!(opening.withheld, 0);
+        let fee = opening.paid;
+        // Another payer brings the relay to 2 fees, where one payer may hold at most half.
+        assert_eq!(claim(15).paid, fee);
+        let blocked = claim(17);
+        assert_eq!(blocked.paid, 0, "one payer may not fund the whole income");
+        assert_eq!(blocked.withheld, fee);
+        // A third payer raises the total to 3 fees, which leaves room for the carried remainder.
+        assert_eq!(claim(16).paid, fee);
+        let carried = claim(17);
+        assert_eq!(carried.paid, fee, "the withheld share is not forfeited");
+        assert_eq!(carried.withheld, 0);
+    });
+}
+
+#[test]
+fn the_escrow_floor_comes_back_with_the_refund() {
+    new_test_ext(&[1], 10 * NANO_PER_COIN).execute_with(|| {
+        let economy = EconomyConfig::ratified();
+        let before = Pallet::<Test>::balance_of(&1);
+        // Zero hops and zero custody days stay below the floor, which is escrowed anyway.
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
-            envelope(14),
-            RECIPIENT,
+            envelope(20),
+            commitment(),
+            0,
+            0,
+            0
+        ));
+        let escrow = Messages::<Test>::get(envelope(20)).expect("escrow exists");
+        assert_eq!(escrow.floor, economy.min_escrow);
+        advance(economy.escrow_ttl_secs);
+        assert_ok!(crate::Pallet::<Test>::settle_refund(&envelope(20)));
+        // Only the fee is kept: the floor is the sender's money and is never paid to a provider.
+        assert_eq!(
+            before - Pallet::<Test>::balance_of(&1),
+            economy.message_fee(0)
+        );
+        assert_eq!(
+            Pallet::<Test>::balance_of(&Pallet::<Test>::escrow_account()),
+            0
+        );
+    });
+}
+
+#[test]
+fn a_settlement_never_pays_more_than_the_remaining_entitlement() {
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        uncapped();
+        let fee = Economy::<Test>::get().relay_fee(1_048_576);
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &1,
+            envelope(21),
+            commitment(),
             1_048_576,
             1,
             0
         ));
         let epoch = Pallet::<Test>::epoch();
-        let first = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
-            &envelope(14),
+        let half = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(21),
             &2,
-            &RECIPIENT,
+            &RECIPIENT_KEY,
             1_048_576,
+            fee / 2,
             epoch,
         )
-        .expect("first claim");
-        assert!(first.withheld > 0);
-        // A second payer grows the relay's income, making room for the carried remainder.
-        assert_ok!(crate::Pallet::<Test>::charge_message(
-            &3,
-            envelope(15),
-            RECIPIENT,
+        .expect("first half");
+        assert_eq!(half.paid, fee / 2);
+        let rest = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(21),
+            &2,
+            &RECIPIENT_KEY,
             1_048_576,
+            fee - half.paid,
+            epoch,
+        )
+        .expect("the rest");
+        assert_eq!(rest.paid, fee - half.paid);
+    });
+}
+
+#[test]
+fn the_escrow_records_the_commitment_and_refuses_another_key() {
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        uncapped();
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &1,
+            envelope(22),
+            commitment(),
+            1_024,
             1,
             0
         ));
-        let _ = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
-            &envelope(15),
-            &2,
-            &RECIPIENT,
-            1_048_576,
-            epoch,
-        )
-        .expect("second payer");
-        let carried = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
-            &envelope(14),
-            &2,
-            &RECIPIENT,
-            1_048_576,
-            epoch,
-        )
-        .expect("carried claim");
-        assert!(carried.paid > 0, "the withheld share is not forfeited");
+        let escrow = Messages::<Test>::get(envelope(22)).expect("escrow exists");
+        assert_eq!(escrow.recipient, commitment());
+        assert_ne!(escrow.recipient, RECIPIENT_KEY);
+        assert_noop!(
+            <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+                &envelope(22),
+                &2,
+                &[5u8; 32],
+                1_024,
+                u128::MAX,
+                Pallet::<Test>::epoch(),
+            ),
+            Error::<Test>::RecipientMismatch
+        );
     });
 }

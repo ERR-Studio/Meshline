@@ -14,6 +14,11 @@ fn envelope(seed: u8) -> [u8; 32] {
 
 const RECIPIENT: [u8; 32] = [4u8; 32];
 
+/// What the sender commits to on chain: the recipient key's commitment, never the key itself.
+fn commitment() -> meshline_chain_primitives::Hash {
+    meshline_chain_primitives::receipt::recipient_commitment(&RECIPIENT)
+}
+
 #[test]
 fn the_fee_is_flat_plus_per_byte() {
     let cfg = EconomyConfig::ratified();
@@ -46,7 +51,7 @@ fn the_first_identity_earns_nothing_from_itself() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(1),
-            RECIPIENT,
+            commitment(),
             4_096,
             2,
             1
@@ -58,6 +63,7 @@ fn the_first_identity_earns_nothing_from_itself() {
             &1,
             &RECIPIENT,
             4_096,
+            u128::MAX,
             epoch
         )
         .is_err());
@@ -71,6 +77,7 @@ fn the_first_identity_earns_nothing_from_itself() {
             &2,
             &RECIPIENT,
             4_096,
+            u128::MAX,
             epoch,
         )
         .expect("second identity can claim");
@@ -89,7 +96,7 @@ fn the_two_hop_budget_covers_exactly_two_hops() {
         assert_ok!(crate::Pallet::<Test>::charge_message(
             &1,
             envelope(2),
-            RECIPIENT,
+            commitment(),
             8_192,
             2,
             0
@@ -101,6 +108,7 @@ fn the_two_hop_budget_covers_exactly_two_hops() {
                 &provider,
                 &RECIPIENT,
                 8_192,
+                u128::MAX,
                 epoch,
             )
             .expect("hop paid");
@@ -113,6 +121,7 @@ fn the_two_hop_budget_covers_exactly_two_hops() {
             &4,
             &RECIPIENT,
             8_192,
+            u128::MAX,
             epoch
         )
         .is_err());

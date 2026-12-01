@@ -9,6 +9,7 @@ use crate::{mock::*, types::RelayReceipt, verifier, Error, Pallet, ReceiptBatche
 
 const RELAY: u64 = 2;
 const PAYER: u64 = 1;
+const PROVIDER: u64 = 3;
 
 fn envelope(seed: u8) -> Hash {
     [seed; 32]
@@ -38,6 +39,11 @@ fn uncapped() {
     pallet_meshline_ledger::Economy::<Test>::put(economy);
 }
 
+/// What a sender commits to on chain: the recipient key's commitment, never the key itself.
+fn commitment() -> meshline_chain_primitives::Hash {
+    meshline_chain_primitives::receipt::recipient_commitment(&recipient_pair().public().0)
+}
+
 fn recipient_pair() -> ed25519::Pair {
     ed25519::Pair::from_seed(&[7u8; 32])
 }
@@ -46,7 +52,7 @@ fn escrow_for(seed: u8, bytes: u32) {
     assert_ok!(crate::mock::Ledger::send_message(
         RuntimeOrigin::signed(PAYER),
         envelope(seed),
-        recipient_pair().public().0,
+        commitment(),
         bytes,
         1,
         0,
@@ -253,7 +259,7 @@ fn custody_is_paid_only_against_the_recipients_fetch_receipt() {
         assert_ok!(crate::mock::Ledger::send_message(
             RuntimeOrigin::signed(PAYER),
             envelope(3),
-            recipient_pair().public().0,
+            commitment(),
             1_024,
             0,
             1,
@@ -264,14 +270,14 @@ fn custody_is_paid_only_against_the_recipients_fetch_receipt() {
             envelope: envelope(3),
             bytes: 1_024,
             epoch,
+            days: 1,
+            custodian: RELAY,
             recipient_key: recipient.public().0,
             signature: [0u8; 64],
         };
         claim.signature = *recipient.sign(&verifier::retrieval_digest(&claim)).as_ref();
         let before = crate::mock::Balances::free_balance(RELAY);
-        assert_ok!(crate::Pallet::<Test>::verify_custody_claim(
-            &RELAY, &claim, 1
-        ));
+        assert_ok!(crate::Pallet::<Test>::verify_custody_claim(&RELAY, &claim));
         assert!(crate::mock::Balances::free_balance(RELAY) > before);
     });
 }
@@ -282,7 +288,7 @@ fn a_forged_custody_receipt_pays_nothing() {
         assert_ok!(crate::mock::Ledger::send_message(
             RuntimeOrigin::signed(PAYER),
             envelope(4),
-            recipient_pair().public().0,
+            commitment(),
             1_024,
             0,
             1,
@@ -292,6 +298,8 @@ fn a_forged_custody_receipt_pays_nothing() {
             envelope: envelope(4),
             bytes: 1_024,
             epoch,
+            days: 1,
+            custodian: RELAY,
             recipient_key: recipient_pair().public().0,
             signature: [0u8; 64],
         };
@@ -299,8 +307,70 @@ fn a_forged_custody_receipt_pays_nothing() {
             .sign(&verifier::retrieval_digest(&claim))
             .as_ref();
         assert_noop!(
-            crate::Pallet::<Test>::verify_custody_claim(&RELAY, &claim, 1),
+            crate::Pallet::<Test>::verify_custody_claim(&RELAY, &claim),
             Error::<Test>::ReceiptSignatureInvalid
+        );
+    });
+}
+
+#[test]
+fn a_custody_receipt_is_paid_once_however_often_it_is_submitted() {
+    new_test_ext(&[PAYER, RELAY]).execute_with(|| {
+        assert_ok!(crate::mock::Ledger::send_message(
+            RuntimeOrigin::signed(PAYER),
+            envelope(5),
+            commitment(),
+            1_024,
+            0,
+            1,
+        ));
+        let epoch = Pallet::<Test>::epoch_now();
+        let recipient = recipient_pair();
+        let mut claim = crate::RetrievalReceipt {
+            envelope: envelope(5),
+            bytes: 1_024,
+            epoch,
+            days: 1,
+            custodian: RELAY,
+            recipient_key: recipient.public().0,
+            signature: [0u8; 64],
+        };
+        claim.signature = *recipient.sign(&verifier::retrieval_digest(&claim)).as_ref();
+        assert_ok!(crate::Pallet::<Test>::verify_custody_claim(&RELAY, &claim));
+        // The receipt is public once it is in a transaction, so a copy must not drain the budget.
+        assert_noop!(
+            crate::Pallet::<Test>::verify_custody_claim(&RELAY, &claim),
+            Error::<Test>::ReceiptAlreadyUsed
+        );
+    });
+}
+
+#[test]
+fn only_the_named_custodian_can_claim_a_retrieval_receipt() {
+    new_test_ext(&[PAYER, RELAY, PROVIDER]).execute_with(|| {
+        assert_ok!(crate::mock::Ledger::send_message(
+            RuntimeOrigin::signed(PAYER),
+            envelope(6),
+            commitment(),
+            1_024,
+            0,
+            1,
+        ));
+        let epoch = Pallet::<Test>::epoch_now();
+        let recipient = recipient_pair();
+        let mut claim = crate::RetrievalReceipt {
+            envelope: envelope(6),
+            bytes: 1_024,
+            epoch,
+            days: 1,
+            custodian: RELAY,
+            recipient_key: recipient.public().0,
+            signature: [0u8; 64],
+        };
+        claim.signature = *recipient.sign(&verifier::retrieval_digest(&claim)).as_ref();
+        assert_noop!(
+            crate::Pallet::<Test>::verify_custody_claim(&PROVIDER, &claim),
+            Error::<Test>::NotTheCustodian
         );
     });
 }

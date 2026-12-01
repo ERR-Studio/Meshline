@@ -23,7 +23,10 @@ impl<T: crate::Config> EconomyProvider for Pallet<T> {
 
 /// How a verified contribution turns into money.
 pub trait EscrowSettlement<AccountId> {
-    /// Pay `provider` for forwarding `bytes` of `envelope` during `epoch`.
+    /// Pay `provider` for forwarding `bytes` of `envelope` during `epoch`, up to `max_pay` nano.
+    ///
+    /// `max_pay` is what the receipt is still owed: a receipt whose earlier claim the cap partly
+    /// withheld may only be topped up to its own fee, never paid that fee a second time.
     ///
     /// Returns what was paid and what the single-source cap withheld.
     ///
@@ -36,6 +39,7 @@ pub trait EscrowSettlement<AccountId> {
         provider: &AccountId,
         recipient_key: &[u8; 32],
         bytes: u64,
+        max_pay: u128,
         epoch: u32,
     ) -> Result<Settlement, DispatchError>;
 
@@ -65,6 +69,7 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
         provider: &T::AccountId,
         recipient_key: &[u8; 32],
         bytes: u64,
+        max_pay: u128,
         epoch: u32,
     ) -> Result<Settlement, DispatchError> {
         let economy = Economy::<T>::get();
@@ -83,7 +88,10 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
             receipt::recipient_commitment(recipient_key) == escrow.recipient,
             Error::<T>::RecipientMismatch
         );
-        let due = economy.relay_fee(bytes).min(escrow.relay_budget);
+        let due = economy
+            .relay_fee(bytes)
+            .min(escrow.relay_budget)
+            .min(max_pay);
         ensure!(due > 0, Error::<T>::NothingToPay);
         let (paid, withheld) = Self::cap_single_source(epoch, provider, &escrow.payer, due);
         if paid > 0 {
@@ -154,22 +162,30 @@ impl<T: crate::Config> Pallet<T> {
     /// Enforce ADR-0002 §4 rule 2: one payer may fund at most `single_source_share_bp` of a relay's
     /// epoch income.
     ///
-    /// The rule is applied incrementally against the relay's running epoch total rather than at
-    /// epoch close, because closing an epoch would need an unbounded iteration over payers inside
-    /// one block. What the cap refuses stays in the escrow, so it can be claimed in a later epoch or
-    /// refunded to the sender; nobody's funds are lost.
+    /// The bound is on the *post-payment* total, `payer_so_far + p <= share * (relay_total + p)`, so
+    /// the invariant holds for the income that actually accrues. Solved for `p`:
+    /// `p <= (share * relay_total - payer_so_far) / (1 - share)`.
+    ///
+    /// Below `relay_cap_floor` the rule is not applied, because a relay with one customer could
+    /// otherwise never earn and its carry could never clear. What the cap withholds stays on the
+    /// receipt's claim record and in the escrow, so it can be claimed later or refunded to the
+    /// sender; nobody's funds are lost.
     fn cap_single_source(
         epoch: u32,
         provider: &T::AccountId,
         payer: &T::AccountId,
         due: u128,
     ) -> (u128, u128) {
-        let share_bp = u128::from(Economy::<T>::get().single_source_share_bp);
+        let economy = Economy::<T>::get();
+        let share_bp = u128::from(economy.single_source_share_bp);
         let relay_total = RelayAccrual::<T>::get((epoch, provider.clone()));
         let payer_so_far = PayerAccrual::<T>::get((epoch, provider.clone(), payer.clone()));
-        let allowance = (relay_total + due) * share_bp / 10_000;
-        let room = allowance.saturating_sub(payer_so_far);
-        let paid = due.min(room);
+        let paid = if share_bp >= 10_000 || relay_total < economy.relay_cap_floor {
+            due
+        } else {
+            let headroom = (relay_total * share_bp / 10_000).saturating_sub(payer_so_far);
+            due.min(headroom * 10_000 / (10_000 - share_bp))
+        };
         if paid > 0 {
             RelayAccrual::<T>::insert((epoch, provider.clone()), relay_total + paid);
             PayerAccrual::<T>::insert(

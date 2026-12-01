@@ -112,6 +112,9 @@ impl<T: crate::Config> Pallet<T> {
         Bonds::<T>::remove(who);
         UnbondAt::<T>::remove(who);
         if was_storage {
+            // The storage obligation ends with the bond, so the dataset commitment goes too:
+            // otherwise an unbonded provider could keep proving and earning rent.
+            crate::Datasets::<T>::remove(who);
             Self::remove_provider(who);
         }
         Self::deposit_event(Event::Unbonded {

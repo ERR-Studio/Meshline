@@ -4,6 +4,7 @@
 //! proof rather than resolving an account: ADR-0002 §5 asks for exactly that, so a settlement
 //! record cannot be tied back to a long-lived identity.
 
+use codec::Encode;
 use meshline_chain_primitives::receipt;
 use sp_runtime::traits::Verify;
 
@@ -32,13 +33,19 @@ pub fn verify_relay_receipt(receipt: &RelayReceipt) -> bool {
 
 /// The digest a recipient signs to claim it retrieved a held envelope.
 #[must_use]
-pub fn retrieval_digest(receipt: &RetrievalReceipt) -> [u8; 32] {
-    receipt::retrieval_receipt_leaf(&receipt.envelope, receipt.bytes, receipt.epoch)
+pub fn retrieval_digest<AccountId: Encode>(receipt: &RetrievalReceipt<AccountId>) -> [u8; 32] {
+    receipt::retrieval_receipt_leaf(
+        &receipt.envelope,
+        receipt.bytes,
+        receipt.epoch,
+        receipt.days,
+        &receipt.custodian.encode(),
+    )
 }
 
 /// Check the recipient's signature on a custody retrieval receipt.
 #[must_use]
-pub fn verify_retrieval_receipt(receipt: &RetrievalReceipt) -> bool {
+pub fn verify_retrieval_receipt<AccountId: Encode>(receipt: &RetrievalReceipt<AccountId>) -> bool {
     verify(
         &receipt.recipient_key,
         &retrieval_digest(receipt),

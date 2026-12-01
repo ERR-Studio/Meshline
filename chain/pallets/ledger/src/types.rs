@@ -38,6 +38,10 @@ pub struct Escrow<AccountId> {
     pub relay_budget: u128,
     /// What is left for custody payouts, in nano.
     pub custody_budget: u128,
+    /// Escrowed above the two budgets to keep the escrow account above the existential deposit.
+    ///
+    /// It is the sender's money and nothing ever pays it out, so the refund returns it too.
+    pub floor: u128,
     /// Closed once both budgets are spent or the escrow was refunded.
     pub closed: bool,
 }
@@ -163,6 +167,7 @@ mod tests {
             opened_at: 0,
             relay_budget: 5,
             custody_budget: 0,
+            floor: 0,
             closed: false,
         };
         assert!(!escrow.is_spent());

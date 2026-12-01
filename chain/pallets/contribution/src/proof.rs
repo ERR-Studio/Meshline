@@ -138,6 +138,15 @@ impl<T: crate::Config> Pallet<T> {
             epoch == Self::epoch_now(),
             Error::<T>::ChallengeEpochMismatch
         );
+        // One answer per epoch: rent is per committed day, so a resubmitted answer must not unlock
+        // another day's payment.
+        ensure!(
+            LastProof::<T>::get(provider) != Some(epoch),
+            Error::<T>::AlreadyProved
+        );
+        // Only a bonded, unrevoked provider may earn rent, exactly as `anchor` requires; a withdrawn
+        // or revoked account has nothing at stake.
+        Self::ensure_storage_capacity(provider, Self::dataset_gib(&dataset))?;
         let block_seed = ChallengeSeed::<T>::get().ok_or(Error::<T>::ChallengeEpochMismatch)?;
         let seed = pdp::challenge_seed(&seed_bytes::<T>(&block_seed), &provider.encode());
         let expected = pdp::samples(
@@ -159,13 +168,32 @@ impl<T: crate::Config> Pallet<T> {
         }
         LastProof::<T>::insert(provider, epoch);
         Self::prune_absences(provider, epoch);
-        // Answering the challenge is what unlocks a day of rent; there is no other payout path.
-        <T::Ledger as EscrowSettlement<T::AccountId>>::settle_storage(&dataset.set_root, provider)?;
+        // Answering the challenge is what unlocks a day of rent. A payment that cannot be made (no
+        // rental, exhausted days, the provider is its own writer) is reported but never penalised:
+        // the proof still counts, so the provider is not marked absent for the chain's own failure.
+        if <T::Ledger as EscrowSettlement<T::AccountId>>::settle_storage(
+            &dataset.set_root,
+            provider,
+        )
+        .is_err()
+        {
+            Self::deposit_event(Event::RentUnpaid {
+                provider: provider.clone(),
+                shard_root: dataset.set_root,
+            });
+        }
         Self::deposit_event(Event::ProofAccepted {
             provider: provider.clone(),
             epoch,
         });
         Ok(())
+    }
+
+    fn dataset_gib(dataset: &crate::types::DatasetCommitment) -> u32 {
+        let bytes = u64::from(dataset.shards)
+            .saturating_mul(u64::from(dataset.chunks))
+            .saturating_mul(4_096);
+        u32::try_from(bytes.div_ceil(1 << 30)).unwrap_or(u32::MAX)
     }
 
     fn check_sample(

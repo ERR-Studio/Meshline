@@ -2,7 +2,7 @@
 
 use codec::Encode;
 use frame_support::{assert_noop, assert_ok, BoundedVec};
-use meshline_chain_primitives::{leaf_hash, merkle_root, pdp, sibling_path, Hash};
+use meshline_chain_primitives::{leaf_hash, merkle_root, pdp, sibling_path, EconomyConfig, Hash};
 use sp_core::{ed25519, Pair};
 
 use crate::{
@@ -267,5 +267,57 @@ fn a_proof_for_the_wrong_epoch_is_refused() {
             crate::Pallet::<Test>::verify_challenge(&1, epoch + 1, &proofs),
             Error::<Test>::ChallengeEpochMismatch
         );
+    });
+}
+
+#[test]
+fn a_second_answer_in_the_same_epoch_is_refused() {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
+        let dataset = provider_with_dataset(1);
+        let epoch = Pallet::<Test>::epoch_now();
+        let proofs = proofs_for(1, &chain_seed(), &dataset);
+        assert_ok!(crate::Pallet::<Test>::verify_challenge(&1, epoch, &proofs));
+        // Rent is per committed day, so the same valid answer must not unlock a second day.
+        assert_noop!(
+            crate::Pallet::<Test>::verify_challenge(&1, epoch, &proofs),
+            Error::<Test>::AlreadyProved
+        );
+    });
+}
+
+#[test]
+fn a_proof_the_ledger_cannot_pay_still_counts() {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
+        // The provider is its own writer, so the escrow refuses to pay it; that must not turn an
+        // honest answer into an absence.
+        let dataset = provider_with_dataset(WRITER);
+        let epoch = Pallet::<Test>::epoch_now();
+        let proofs = proofs_for(WRITER, &chain_seed(), &dataset);
+        assert_ok!(crate::Pallet::<Test>::verify_challenge(
+            &WRITER, epoch, &proofs
+        ));
+        assert_eq!(LastProof::<Test>::get(WRITER), Some(epoch));
+        close_epoch();
+        assert!(crate::Absences::<Test>::get(WRITER).is_empty());
+    });
+}
+
+#[test]
+fn withdrawing_a_storage_bond_ends_the_storage_obligation() {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
+        let dataset = provider_with_dataset(1);
+        assert_ok!(crate::Pallet::<Test>::begin_unbond(&1));
+        advance(EconomyConfig::ratified().unbond_cooldown_secs);
+        assert_ok!(crate::Pallet::<Test>::withdraw(&1));
+        // No bond, no dataset: nothing to prove, so the answer is refused and no rent is released.
+        assert!(Datasets::<Test>::get(1).is_none());
+        let epoch = Pallet::<Test>::epoch_now();
+        let proofs = proofs_for(1, &chain_seed(), &dataset);
+        assert_noop!(
+            crate::Pallet::<Test>::verify_challenge(&1, epoch, &proofs),
+            Error::<Test>::NoDataset
+        );
+        close_epoch();
+        assert!(crate::Absences::<Test>::get(1).is_empty());
     });
 }

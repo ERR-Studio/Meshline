@@ -154,13 +154,21 @@ pub struct RelayReceipt {
     codec::MaxEncodedLen,
     scale_info::TypeInfo,
 )]
-pub struct RetrievalReceipt {
+pub struct RetrievalReceipt<AccountId> {
     /// The envelope that was fetched.
     pub envelope: Hash,
     /// Its ciphertext size.
     pub bytes: u64,
     /// The epoch of the fetch.
     pub epoch: u32,
+    /// Days of custody the recipient is vouching for.
+    ///
+    /// Signed, so a submitter cannot inflate the amount; the chain pays at most what the recipient
+    /// attested and what the escrow still holds.
+    pub days: u32,
+    /// The custodian the recipient fetched from. Bound into the digest, so only that account is paid
+    /// and a public copy of the receipt cannot be front-run by anyone else.
+    pub custodian: AccountId,
     /// The recipient's one-time signing key.
     pub recipient_key: AnchorSigner,
     /// Ed25519 signature over the retrieval digest.

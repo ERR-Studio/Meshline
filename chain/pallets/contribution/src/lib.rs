@@ -191,6 +191,11 @@ pub mod pallet {
     pub type ReceiptBatches<T: Config> =
         StorageMap<_, Twox64Concat, (u32, T::AccountId, u32), ReceiptBatchRecord, OptionQuery>;
 
+    /// Custody receipts already paid. A retrieval receipt is public once it is in a transaction, so
+    /// without this any account could replay one and drain the sender's custody budget.
+    #[pallet::storage]
+    pub type CustodyClaims<T> = StorageMap<_, Blake2_128Concat, Hash, (), OptionQuery>;
+
     /// Receipt leaves already settled, which makes replay a no-op instead of a double payment.
     #[pallet::storage]
     pub type UsedReceipts<T> = StorageMap<_, Blake2_128Concat, Hash, (), OptionQuery>;
@@ -312,6 +317,16 @@ pub mod pallet {
             /// The epoch the work belongs to.
             epoch: u32,
         },
+        /// A verified proof could not be paid for, which is not the provider's fault.
+        ///
+        /// Proof acceptance and rent payment are separate: an exhausted or missing rental must not
+        /// turn an honest answer into an absence.
+        RentUnpaid {
+            /// The provider.
+            provider: T::AccountId,
+            /// The shard set whose rent could not be paid.
+            shard_root: Hash,
+        },
         /// A receipt was shown to be part of a settled batch.
         ReceiptProven {
             /// The relay whose batch it belongs to.
@@ -376,6 +391,10 @@ pub mod pallet {
         ReceiptNotInBatch,
         /// Too many providers to sweep at epoch close.
         TooManyProviders,
+        /// The challenge for this epoch was already answered; rent is paid once per epoch.
+        AlreadyProved,
+        /// The receipt names a custodian other than the submitting account.
+        NotTheCustodian,
     }
 
     /// Receipt batches accepted in this pallet, keyed above; the type alias keeps the declaration
@@ -506,11 +525,10 @@ pub mod pallet {
         #[pallet::weight(crate::weights::receipts())]
         pub fn claim_custody(
             origin: OriginFor<T>,
-            receipt: crate::types::RetrievalReceipt,
-            days: u32,
+            receipt: crate::types::RetrievalReceipt<T::AccountId>,
         ) -> DispatchResult {
             let provider = ensure_signed(origin)?;
-            Self::verify_custody_claim(&provider, &receipt, days)
+            Self::verify_custody_claim(&provider, &receipt)
         }
 
         /// Settle a batch of recipient-signed relay receipts.

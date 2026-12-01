@@ -47,13 +47,21 @@ pub fn relay_receipt_leaf(
 
 /// Leaf of a custody retrieval receipt, signed by the recipient that fetched its envelope.
 #[must_use]
-pub fn retrieval_receipt_leaf(envelope_id: &Hash, bytes: u64, epoch: u32) -> Hash {
+pub fn retrieval_receipt_leaf(
+    envelope_id: &Hash,
+    bytes: u64,
+    epoch: u32,
+    days: u32,
+    custodian: &[u8],
+) -> Hash {
     hash_parts(&[
         &[RECEIPT_DOMAIN],
         b"custody",
         envelope_id,
         &bytes.to_le_bytes(),
         &epoch.to_le_bytes(),
+        &days.to_le_bytes(),
+        custodian,
     ])
 }
 
@@ -160,7 +168,11 @@ mod tests {
         assert_ne!(base, relay_receipt_leaf(&envelope, &key, 1025, 7));
         assert_ne!(base, relay_receipt_leaf(&envelope, &key, 1024, 8));
         assert_ne!(base, relay_receipt_leaf(&key, &envelope, 1024, 7));
-        assert_ne!(base, retrieval_receipt_leaf(&envelope, 1024, 7));
+        assert_ne!(base, retrieval_receipt_leaf(&envelope, 1024, 7, 1, b"a"));
+        assert_ne!(
+            retrieval_receipt_leaf(&envelope, 1024, 7, 1, b"a"),
+            retrieval_receipt_leaf(&envelope, 1024, 7, 2, b"a")
+        );
     }
 
     #[test]

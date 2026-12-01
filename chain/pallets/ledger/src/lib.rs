@@ -239,7 +239,7 @@ pub mod pallet {
         pub fn send_message(
             origin: OriginFor<T>,
             envelope: EnvelopeId,
-            recipient_key: [u8; 32],
+            recipient: Hash,
             ciphertext_len: u32,
             hops_max: u8,
             custody_days_max: u32,
@@ -248,7 +248,7 @@ pub mod pallet {
             Self::charge_message(
                 &payer,
                 envelope,
-                recipient_key,
+                recipient,
                 ciphertext_len,
                 hops_max,
                 custody_days_max,

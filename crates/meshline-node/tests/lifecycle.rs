@@ -76,7 +76,10 @@ async fn a_node_whose_genesis_artifact_is_broken_fails_loudly_at_startup() {
         let text = std::fs::read_to_string(&path).expect("the config exists");
         let text = text.replace(
             "[network.nat]",
-            &format!("genesis = \"{}\"\n[network.nat]", broken.display()),
+            &format!(
+                "genesis = \"{}\"\n[network.nat]",
+                support::toml_path(&broken)
+            ),
         );
         std::fs::write(&path, text).expect("rewrite the config");
 
@@ -129,7 +132,7 @@ async fn a_minimal_config_without_a_transport_section_starts() {
         std::fs::create_dir_all(&dir).expect("create the node directory");
         let text = format!(
             "schema_version = 1\n[node]\nroles = [\"client\"]\ndata_dir = \"{}\"\n",
-            dir.display()
+            support::toml_path(&dir)
         );
         let config = dir.join("config.toml");
         std::fs::write(&config, text).expect("write the config file");

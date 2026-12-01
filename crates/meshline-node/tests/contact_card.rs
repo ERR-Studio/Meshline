@@ -36,7 +36,7 @@ async fn a_quic_only_node_still_produces_a_dialable_contact_card() {
                  [transport.internet]\n\
                  tcp = {{ enabled = false, port = 0 }}\n\
                  quic = {{ enabled = true, port = 0 }}\n",
-                dir = dir.display(),
+                dir = support::toml_path(&dir),
             ),
         )
         .expect("write the config");

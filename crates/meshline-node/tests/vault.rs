@@ -19,7 +19,6 @@ const BUDGET: Duration = Duration::from_secs(90);
 
 /// 旧版本 `identity.key` 的明文形状：只写种子，没有任何可直接使用的签名密钥。
 fn write_plaintext_keystore(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     let text = format!(
         "schema_version = 1\n\
          identity_seed = \"{}\"\n\
@@ -34,7 +33,12 @@ fn write_plaintext_keystore(path: &Path) {
         "44".repeat(16),
     );
     std::fs::write(path, text).expect("write a plaintext keystore");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).expect("chmod 600");
+    // 0600 只在 Unix 上成立；Windows 上那份明文文件就用默认 ACL（与本 crate 的 0600 欠账同一处）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).expect("chmod 600");
+    }
 }
 
 #[tokio::test]

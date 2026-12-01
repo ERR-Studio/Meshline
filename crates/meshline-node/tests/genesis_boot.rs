@@ -26,7 +26,10 @@ async fn a_node_boots_from_the_public_artifact_alone() {
         let text = std::fs::read_to_string(&config).expect("the config exists");
         let text = text.replace(
             "[network.nat]",
-            &format!("genesis = \"{}\"\n[network.nat]", created.public.display()),
+            &format!(
+                "genesis = \"{}\"\n[network.nat]",
+                support::toml_path(&created.public)
+            ),
         );
         std::fs::write(&config, text).expect("rewrite the config");
 

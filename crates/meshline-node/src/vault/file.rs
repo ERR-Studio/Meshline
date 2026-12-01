@@ -143,17 +143,10 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// 与本 crate 其它落盘路径的欠账一致：Windows 的「目录项耐久」还没有实现。
 #[cfg(unix)]
 fn sync_dir(dir: &Path) -> Result<(), VaultError> {
-    std::fs::File::open(dir)
-        .and_then(|handle| handle.sync_all())
-        .map_err(|source| VaultError::Io {
-            what: "syncing a state directory",
-            source,
-        })
-}
-
-#[cfg(not(unix))]
-fn sync_dir(_dir: &Path) -> Result<(), VaultError> {
-    Ok(())
+    crate::fs_sync::sync_dir(dir).map_err(|source| VaultError::Io {
+        what: "syncing a state directory",
+        source,
+    })
 }
 
 fn parent_of(path: &Path) -> PathBuf {

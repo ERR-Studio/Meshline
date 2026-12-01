@@ -15,7 +15,45 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# runner 一律用 GitHub 的 hosted 镜像。仓库是公开的，公共仓库的 Actions 分钟数无限且免费，所以
+# **永远不要**把机器接回自家：自托管的 runner 会执行 fork PR 里的任意代码，那是别人机器上的一次
+# 任意代码执行。这条不是口号——`gates` 里有一个机械检查，工作流里出现那个标签就红。
+#
+# 顺序是为了墙钟而不是为了钱：`gates` 是最便宜的一道门禁（fmt / clippy / 测试 / 文件大小 / deny），
+# 它先跑完，贵的 job 才不会为一次格式失败赔上十五分钟。
+
 jobs:
+  # 一个 PR 到底碰没碰链，在这里判一次，而不是在每个 job 里各判一遍。
+  # 推 main 时一律为真：那是合并后的验收，不能因为路径判断漏掉一次。
+  scope:
+    name: scope (which jobs this change needs)
+    runs-on: ubuntu-latest
+    outputs:
+      chain: ${{ steps.changed.outputs.chain }}
+      client: ${{ steps.changed.outputs.client }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: changed
+        name: which paths did this change touch
+        run: |
+          # 推 main 一律全跑：那是合并后的验收，不能因为路径判断漏掉一次。
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "chain=true" >> "$GITHUB_OUTPUT"
+            echo "client=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(git merge-base HEAD "origin/${{ github.base_ref }}")
+          flag() {
+            if git diff --quiet "$base" HEAD -- "$@"; then echo "false"; else echo "true"; fi
+          }
+          # 只有真的动了 chain/ 才跑链的 job。两处的第三个路径是「这个 job 自己的定义」：改了被调用
+          # 的工作流或 preflight 脚本，等于改了 job 本身，必须再跑一次。
+          echo "chain=$(flag chain/ .github/workflows/chain-node.yml scripts/ci-preflight.sh)" >> "$GITHUB_OUTPUT"
+          echo "client=$(flag app/ ui/ .github/workflows/client.yml scripts/ci-preflight.sh)" >> "$GITHUB_OUTPUT"
+
   gates:
     name: gates (fmt, clippy, test, file size, deny)
     runs-on: ubuntu-latest
@@ -28,6 +66,15 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: runners are GitHub-hosted images only
+        # 公开仓库 + 自家机器上的 runner = fork PR 的代码在别人机器上执行。这条规则在
+        # scripts/check-runners.py 里：它按 YAML 解析每个 job 的 runs-on 与矩阵，不是文本匹配，
+        # 本机也能直接跑。
+        run: |
+          python3 -c "import yaml" 2>/dev/null ||
+            python3 -m pip install --quiet --user --break-system-packages pyyaml
+          python3 scripts/check-runners.py
 
       - name: cargo fmt --all --check
         run: cargo fmt --all --check
@@ -54,6 +101,9 @@ jobs:
     # so the root job above stays fast: FRAME compiles ~400 crates and building the runtime's wasm
     # blob is the most expensive thing in this repository.
     name: chain (fmt, clippy, test, benchmarks)
+    # 排在 gates 之后：最便宜的那道门禁先说话，它红了就不必赔上一个完整的链编译。
+    needs: [scope, gates]
+    if: needs.scope.outputs.chain == 'true'
     runs-on: ubuntu-latest
     # Carries fmt, clippy, the plain suites and the two runtime-benchmarks suites. A cold run of the
     # four compile steps took ~19 minutes before these two moved here; 60 minutes leaves headroom for
@@ -117,113 +167,16 @@ jobs:
       - name: cargo deny check
         run: cargo deny check
 
+  # 链节点的 job 单独放在 chain-node.yml（太长），这里只负责排它的位置：先 gates（最便宜），再
+  # chain（pallets 与 runtime），最后才是起一条真链跑冒烟的那一个。
   chain-node:
-    # The node is the one thing here that has to *run* to be verified: it starts a real dev chain,
-    # authors and finalizes blocks, and executes a signed escrow charge. It is gated on `chain/**`
-    # so an ordinary PR never pays for it, and it has hard timeouts (job and smoke script) so a
-    # hung node fails the job instead of holding the queue.
-    name: chain node (build, weights compile, smoke)
-    runs-on: ubuntu-latest
-    # One cold feature graph is left in this job — clippy, then the node build that the smoke needs —
-    # because the benchmark suites moved to the `chain` job, which runs beside this one. 45 minutes
-    # covers a cold runner with room to spare; the smoke run itself is bounded separately.
-    timeout-minutes: 45
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_BUILD_JOBS: 2
-      # Full debuginfo for this graph does not fit on a runner: the same debug target is 53 GB on a
-      # development machine (16 GB of it incremental), and this job died with "No space left on
-      # device" during the node build. Nothing here is stepped through a debugger, a smoke run
-      # prints its own evidence, and no crate is compiled twice, so both knobs are off.
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_INCREMENTAL: 0
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+    needs: [scope, gates, chain]
+    if: needs.scope.outputs.chain == 'true'
+    uses: ./.github/workflows/chain-node.yml
 
-      # ~25 GB of preinstalled toolchains this job never uses. Without this the graph still runs out
-      # of disk on a fresh runner; the step prints the result so a future failure has the number.
-      - name: free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          sudo docker image prune --all --force || true
-          df -h /
-
-      - id: changed
-        name: did this change touch chain/**
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base=$(git merge-base HEAD "origin/${{ github.base_ref }}")
-          if git diff --quiet "$base" HEAD -- chain/ .github/workflows/ci.yml; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # rocksdb (through sc-client-db) builds with bindgen, which needs libclang; litep2p needs
-      # protoc at build time.
-      - name: install native build deps
-        if: steps.changed.outputs.run == 'true'
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev protobuf-compiler
-
-      - name: install pinned toolchain
-        if: steps.changed.outputs.run == 'true'
-        uses: dtolnay/rust-toolchain@1.99.0
-        with:
-          components: rustfmt, clippy
-          targets: wasm32v1-none
-
-      - uses: Swatinem/rust-cache@v2
-        if: steps.changed.outputs.run == 'true'
-        with:
-          workspaces: chain -> target
-          key: chain-node-${{ hashFiles('chain/Cargo.lock') }}
-          cache-on-failure: true
-
-      - name: cargo fmt --check
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        run: cargo fmt --all --check
-
-      - name: cargo clippy -p meshline-chain-node
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        run: cargo clippy -p meshline-chain-node --all-targets -- -D warnings
-
-      # Builds the runtime wasm blob too: the dev chain spec embeds it, so the node cannot run
-      # without it.
-      - name: build the node
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        run: cargo build -p meshline-chain-node
-
-      - name: cargo test -p meshline-chain-node
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        run: cargo test -p meshline-chain-node
-
-      - name: smoke run (bounded)
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain
-        env:
-          MESHLINE_SMOKE_LOG: target/smoke-node.log
-        run: timeout 600 bash scripts/smoke.sh
-
-      # The measurement tool is its own workspace (chain/bench/Cargo.toml explains why), so it needs
-      # its own format check.
-      - name: cargo fmt --check (bench)
-        if: steps.changed.outputs.run == 'true'
-        working-directory: chain/bench
-        run: cargo fmt --all --check
-
-      - name: publish the node log of a red smoke run
-        if: failure() && steps.changed.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-node-log
-          path: chain/target/smoke-node.log
-          if-no-files-found: ignore
+  # 外壳与界面同理：gates 先过，再让 client.yml 里的 ui（约一分钟）与 app（约十八分钟）按序跑。
+  # `client.yml` 自己带着 `app: needs: ui`，所以最贵的 Tauri 打包永远排在类型检查与单元测试之后。
+  client:
+    needs: [scope, gates]
+    if: needs.scope.outputs.client == 'true'
+    uses: ./.github/workflows/client.yml

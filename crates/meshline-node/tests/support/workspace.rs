@@ -14,6 +14,17 @@ pub const PASSPHRASE: &str = "meshline-test-only-passphrase-1";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// 把路径渲染成 TOML 基本字符串能装下的内容。
+///
+/// Windows 的路径分隔符是反斜杠，而 TOML 的 `"…"` 里反斜杠是转义符：`C:\Users\runner` 里的
+/// `\U` 不是合法转义，整份配置会读不出来。所以插入之前要转义，而不是直接 `display()`。
+pub fn toml_path(path: &Path) -> String {
+    path.display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
 /// 一个用完即删的临时目录，里面放两个节点的配置与密钥文件。
 pub struct Workspace {
     dir: PathBuf,
@@ -70,7 +81,7 @@ impl Workspace {
              tcp = {{ enabled = true, port = {port} }}\n\
              quic = {{ enabled = false, port = 0 }}\n\
              {relay_section}{storage_section}",
-            dir = dir.display(),
+            dir = toml_path(&dir),
         );
         let path = dir.join("config.toml");
         std::fs::write(&path, text).expect("write the config file");

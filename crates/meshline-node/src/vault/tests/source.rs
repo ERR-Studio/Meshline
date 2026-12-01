@@ -4,11 +4,14 @@
 //! 两条都绕开终端提示，也都只负责「把口令交到同一条 Argon2id 路径上」——派生、检查值与错误类型
 //! 不因为是 fd 而变。
 
+use super::super::source::Source;
+#[cfg(unix)]
+use super::super::source::read_fd;
+use super::{TEST_PASSPHRASE, temp};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 
-use super::super::source::{Source, read_fd};
-use super::{TEST_PASSPHRASE, temp};
-
+#[cfg(unix)]
 #[test]
 fn a_descriptor_loses_its_trailing_newline() {
     let dir = temp("fd-trim");
@@ -21,6 +24,7 @@ fn a_descriptor_loses_its_trailing_newline() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_descriptor_that_is_not_open_is_refused() {
     assert!(read_fd(-1).is_err(), "a negative descriptor is not one");
@@ -30,6 +34,7 @@ fn a_descriptor_that_is_not_open_is_refused() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn an_oversized_descriptor_is_refused() {
     let dir = temp("fd-long");

@@ -61,13 +61,18 @@ data_dir/
 3. 两条都没有（非交互环境、密钥库条目被删），节点**拒绝启动**并说明原因。不存在「悄悄用一份固定的
    钥匙」「悄悄明文落盘」这两条路。
 4. 配置 `keystore = "os"` 时只认密钥库：密钥库不可用就失败，不退回口令。
-5. 无人值守的节点用 `--passphrase-fd <n>`：口令从那个文件描述符读一行，不经过终端。生产上就是
-   systemd 的 `LoadCredentialEncrypted=`（它给的正是一个只读 fd）：
+5. 无人值守的节点用 `--passphrase-fd <n>`：口令从那个文件描述符读一行，不经过终端。生产上配
+   systemd 的 `LoadCredentialEncrypted=`——但**要自己把文件接到 fd 3 上**：systemd 不把凭据当 fd 递给
+   `ExecStart`，它给的是一份只读文件 `$CREDENTIALS_DIRECTORY/vault.pass`。
 
    ```ini
+   [Service]
    LoadCredentialEncrypted=vault.pass:/etc/meshline/vault.pass.enc
-   ExecStart=/usr/bin/meshline-node --config /etc/meshline/config.toml --passphrase-fd 3
+   ExecStart=/bin/sh -c 'exec /usr/bin/meshline-node --config /etc/meshline/config.toml --passphrase-fd 3 3<"${CREDENTIALS_DIRECTORY}/vault.pass"'
    ```
+
+   这里的 fd 3 是 shell 用重定向打开的；argv 里只有 fd 号与路径，口令本身既不进 `cmdline` 也不进
+   环境。凭据目录本身就是只读的，`PrivateMounts=` 之类的沙箱选项不影响这条路径。
 
    **没有 `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`。** 前者落在 `/proc/<pid>/cmdline`，
    后者被每个子进程继承、可从 `/proc/<pid>/environ` 读到。fd 与终端两条路走同一段派生与同一个检查

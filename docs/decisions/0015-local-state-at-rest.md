@@ -32,12 +32,14 @@
    起来的检查值。检查值让「口令错了」（`WrongPassphrase`）与「文件坏了」（`Tampered`）在解锁时就分
    得开——AEAD 层自己分不出这两件事。
 5. **无人值守的服务端有一条非终端入口，且只走文件描述符。** `--passphrase-fd <n>` 从给定的 fd 读一
-   行；生产上就是 systemd 的 `LoadCredential=` / `LoadCredentialEncrypted=`（它给的正是一个只读 fd）：
+   行。生产上用 systemd 的 `LoadCredential=` / `LoadCredentialEncrypted=`，但**要自己把凭据接到 fd
+   上**：systemd 不把凭据当 fd 递给 `ExecStart`，它给的是一份只读文件（`$CREDENTIALS_DIRECTORY/…`），
+   fd 由 `/bin/sh` 的重定向打开。
 
    ```ini
    [Service]
    LoadCredentialEncrypted=vault.pass:/etc/meshline/vault.pass.enc
-   ExecStart=/usr/bin/meshline-node --config /etc/meshline/config.toml --passphrase-fd 3
+   ExecStart=/bin/sh -c 'exec /usr/bin/meshline-node --config /etc/meshline/config.toml --passphrase-fd 3 3<"${CREDENTIALS_DIRECTORY}/vault.pass"'
    ```
 
    **没有 `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`。** 前者落在 `/proc/<pid>/cmdline`，
@@ -123,8 +125,8 @@
   碰不到 nonce 与 AAD，也就无法「忘了加密」。
 - 新依赖：`chacha20poly1305`、`argon2`、`keyring`、`rpassword`。前三个属于 `B10` 的密码学依赖，
   评审记录在 `docs/dependencies.md`。
-- **无人值守的服务端走 `--passphrase-fd`**（§1.5）：systemd 的 `LoadCredential=` 把它交给一个只读
-  fd。没有密钥库、没有 fd、也没有终端时节点仍然失败并说明是「锁着」。
+- **无人值守的服务端走 `--passphrase-fd`**（§1.5），由 unit 里的 shell 重定向把 systemd 的凭据文件
+  接到 fd 上。没有密钥库、没有 fd、也没有终端时节点仍然失败并说明是「锁着」。
 - 桌面端（`app/`）需要一条口令输入路径：外壳已经有 `unlock` 命令与 `vault-locked` 失败类别，界面
   一侧另行处理。
 - 平台的 0600 语义仍然只在 Unix 上成立；Windows 上封盘文件是默认 ACL，与本仓库原有的那条欠账同一处。

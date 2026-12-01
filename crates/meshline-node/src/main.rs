@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 所有角色运行的唯一二进制（规格「统一二进制与角色配置」）。
 //!
+//! ```text
+//! meshline --config <file> [--passphrase-fd <n>]   # 启动；角色全部来自配置文件
+//! meshline check-config --config <file>            # 离线校验
+//! meshline init-keystore --config <file>           # 首次生成身份（0600）
+//! meshline genesis --public <p> --secret <p> --entry <node-id>@<multiaddr> ...
 //! ```
-//! meshline --config <file>             # 按配置文件启动，角色全部来自文件
-//! meshline check-config --config <file>
-//! meshline init-keystore --config <file>
-//! meshline genesis --public <path> --secret <path> --entry <node-id>@<multiaddr> ...
-//! ```
-//!
 //! 没有 `--role`：角色是配置，不是命令行开关（`C-ROLE-1`、ADR-0013 §1）。启动后打印角色，然后服务，
 //! 收到 SIGINT 时把手上的工作做完再退出。
 
@@ -83,7 +82,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
 }
 
 /// `--passphrase-fd <n>` 给的口令，读一次就够。没有 `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`：
-/// 前者进 `/proc/<pid>/cmdline`，后者被每个子进程继承。systemd 的 `LoadCredential=` 给的正好是只读 fd。
+/// 前者进 `/proc/<pid>/cmdline`，后者被每个子进程继承。systemd 给的凭据是文件，unit 里重定向到 fd。
 fn passphrase(fd: Option<i32>) -> Result<Option<String>, String> {
     fd.map(|fd| meshline_node::vault::source::read_fd(fd).map_err(|error| error.to_string()))
         .transpose()
@@ -111,8 +110,8 @@ fn genesis(args: &[String]) -> Result<(), String> {
 
 fn check_config(path: &std::path::Path) -> Result<(), String> {
     let config = NodeConfig::load(path).map_err(|error| error.to_string())?;
-    // 创世材料也在这里验：`NodeConfig::load` 不打开 `[network].genesis`，一份缺签名或写错的构件在
-    // 只验配置的流程里是「通过」的——那正是运营者最容易被骗过的一步。
+    // 创世材料也在这里验：`NodeConfig::load` 不打开 `[network].genesis`，缺签名或写错的构件在只验配置
+    // 的流程里是「通过」的——那正是运营者最容易被骗过的一步。
     let chain = meshline_node::node::genesis::checked(
         config.network.genesis.as_deref(),
         meshline_node::node::now_ms() / 1000,

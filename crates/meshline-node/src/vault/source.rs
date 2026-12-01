@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 口令从哪来：终端提示，还是调用方从文件描述符读来的一行。
 //!
-//! `meshline --passphrase-fd <n>` 与 systemd 的 `LoadCredential=` 走后者：凭据在一个 fd 上，既不进
-//! argv（`/proc/<pid>/cmdline`），也不进环境变量（会被每个子进程继承，可从 `/proc/<pid>/environ`
-//! 读到）。**没有** `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`：它们方便到一定会有人用。
+//! `meshline --passphrase-fd <n>` 走后者：凭据在一个 fd 上，既不进 argv（`/proc/<pid>/cmdline`），也
+//! 不进环境变量（会被每个子进程继承，可从 `/proc/<pid>/environ` 读到）。systemd 的
+//! `LoadCredentialEncrypted=` 给的是只读文件，unit 里用重定向把它接到 fd 上。
+//! **没有** `--passphrase <value>`，也没有 `MESHLINE_PASSPHRASE`：它们方便到一定会有人用。
 //!
 //! 两条路走同一段 Argon2id 派生与同一个检查值核对，所以口令错了永远是同一个
 //! [`VaultError::WrongPassphrase`]——界面不必按「口令是从哪来的」分情况。

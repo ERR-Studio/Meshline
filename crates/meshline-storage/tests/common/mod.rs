@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use meshline_core::NodeId;
 use meshline_storage::{
     Ciphertext, ContentSealer, EncodedObject, ErasureCoder, ErasurePolicy, NodeCapacity,
-    ObjectShape, ReedSolomon, Sealed, Shard, StorageError,
+    ReedSolomon, Sealed, Shard, StorageError, Stripe, StripeShape,
 };
 
 /// 逐字节异或的密封器：可逆、确定性，且输出与输入不共享任何连续片段。
@@ -116,16 +116,25 @@ impl ErasureCoder for RecordingCoder {
         self.inner.encode(ciphertext, policy)
     }
 
+    fn encode_stripe(
+        &self,
+        shape: StripeShape,
+        bytes: &Ciphertext,
+        policy: ErasurePolicy,
+    ) -> Result<Stripe, StorageError> {
+        self.recorder.push(Call::Encode(bytes.as_bytes().to_vec()));
+        self.inner.encode_stripe(shape, bytes, policy)
+    }
+
     fn reconstruct(
         &self,
         policy: ErasurePolicy,
-        shape: ObjectShape,
+        shape: StripeShape,
         shards: &[Shard],
-    ) -> Result<Ciphertext, StorageError> {
-        let ciphertext = self.inner.reconstruct(policy, shape, shards)?;
-        self.recorder
-            .push(Call::Reconstruct(ciphertext.as_bytes().to_vec()));
-        Ok(ciphertext)
+    ) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.inner.reconstruct(policy, shape, shards)?;
+        self.recorder.push(Call::Reconstruct(bytes.clone()));
+        Ok(bytes)
     }
 }
 

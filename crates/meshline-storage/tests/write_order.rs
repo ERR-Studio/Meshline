@@ -23,7 +23,7 @@ fn the_coder_sees_ciphertext_only_and_only_after_sealing() {
     };
     let coder = RecordingCoder {
         recorder: recorder.clone(),
-        inner: ReedSolomon,
+        inner: ReedSolomon::new(),
     };
     let plaintext = payload(4096);
 
@@ -37,18 +37,28 @@ fn the_coder_sees_ciphertext_only_and_only_after_sealing() {
         ],
         "the sealer must run first and the coder must receive its output"
     );
-    assert_eq!(encoded.shards.len(), 14);
+    assert_eq!(
+        encoded.stripes.len(),
+        1,
+        "a 4 KiB object is a single stripe"
+    );
+    assert_eq!(encoded.stripes[0].shards.len(), 14);
     assert_eq!(encoded.ciphertext_len, plaintext.len());
 }
 
 #[test]
 fn no_plaintext_leaves_the_sealer_boundary() {
     let plaintext = payload(8192);
-    let encoded =
-        seal_and_encode(&XorSealer(KEY), &ReedSolomon, policy(10, 4), &plaintext).expect("write");
+    let encoded = seal_and_encode(
+        &XorSealer(KEY),
+        &ReedSolomon::new(),
+        policy(10, 4),
+        &plaintext,
+    )
+    .expect("write");
 
     let window = &plaintext[..32];
-    for shard in &encoded.shards {
+    for shard in encoded.stripes.iter().flat_map(|stripe| &stripe.shards) {
         assert!(
             !shard
                 .bytes
@@ -69,7 +79,7 @@ fn the_service_also_seals_before_it_shards() {
     };
     let coder = RecordingCoder {
         recorder: recorder.clone(),
-        inner: ReedSolomon,
+        inner: ReedSolomon::new(),
     };
     let service = StorageService::new(
         Arc::new(coder),
@@ -91,7 +101,7 @@ fn the_service_also_seals_before_it_shards() {
         plaintext.iter().map(|b| b ^ KEY).collect::<Vec<_>>()
     );
     assert_eq!(manifest.policy, policy(4, 4));
-    assert!(manifest.shards.len() >= 8);
+    assert_eq!(manifest.stripes[0].slots.len(), 8);
 }
 
 #[test]
@@ -122,7 +132,7 @@ fn a_failed_seal_never_reaches_the_coder() {
     let recorder = Recorder::default();
     let coder = RecordingCoder {
         recorder: recorder.clone(),
-        inner: ReedSolomon,
+        inner: ReedSolomon::new(),
     };
     let error = seal_and_encode(&Refusing(recorder.clone()), &coder, policy(2, 1), b"plain").err();
 

@@ -2172,6 +2172,7 @@ dependencies = [
 name = "meshline-storage"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "meshline-core",
  "meshline-incentive",
  "proptest",

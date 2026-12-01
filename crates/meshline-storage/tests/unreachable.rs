@@ -7,7 +7,7 @@ use std::sync::Arc;
 use common::flaky::UnreachableNodes;
 use common::{XorSealer, nodes, payload, policy};
 use meshline_core::BlobId;
-use meshline_storage::{CountingBlobIds, ReedSolomon, StorageError, StorageService};
+use meshline_storage::{CountingBlobIds, ReedSolomon, ShardKey, StorageError, StorageService};
 
 const KEY: u8 = 0xff;
 
@@ -21,7 +21,7 @@ struct Case {
 fn case(data_shards: u16, parity_shards: u16, len: usize) -> Case {
     let store = Arc::new(UnreachableNodes::new());
     let service = StorageService::new(
-        Arc::new(ReedSolomon),
+        Arc::new(ReedSolomon::new()),
         store.clone(),
         Arc::new(CountingBlobIds::new()),
         nodes(10),
@@ -43,11 +43,39 @@ fn case(data_shards: u16, parity_shards: u16, len: usize) -> Case {
     }
 }
 
+impl Case {
+    fn slots(&self) -> Vec<(meshline_core::NodeId, ShardKey)> {
+        let manifest = self
+            .service
+            .manifest(&self.blob)
+            .expect("manifest")
+            .expect("visible");
+        let mut slots = Vec::new();
+        for layout in &manifest.stripes {
+            for slot in &layout.slots {
+                slots.push((slot.node, manifest.key(layout.index, slot.index)));
+            }
+        }
+        slots
+    }
+
+    fn node_of(&self, stripe: u16, index: u16) -> meshline_core::NodeId {
+        self.service
+            .manifest(&self.blob)
+            .expect("manifest")
+            .expect("visible")
+            .stripe(stripe)
+            .expect("stripe")
+            .slot(index)
+            .expect("slot")
+            .node
+    }
+}
+
 #[test]
 fn an_unreachable_node_does_not_break_a_read_that_has_enough_shards() {
     let case = case(10, 4, 4096);
-    let manifest = case.service.manifest(&case.blob).expect("m").expect("v");
-    case.store.take_down(manifest.shards[0].node);
+    case.store.take_down(case.node_of(0, 0));
 
     let recovered = case
         .service
@@ -60,20 +88,19 @@ fn an_unreachable_node_does_not_break_a_read_that_has_enough_shards() {
 #[test]
 fn losing_more_nodes_than_parity_fails_closed() {
     let case = case(10, 4, 4096);
-    let manifest = case.service.manifest(&case.blob).expect("m").expect("v");
-    let down = manifest
-        .shards
-        .iter()
+    let down: Vec<_> = case
+        .slots()
+        .into_iter()
         .take(5)
-        .map(|slot| slot.node)
-        .collect::<Vec<_>>();
+        .map(|(node, _)| node)
+        .collect();
     for node in &down {
         case.store.take_down(*node);
     }
-    let reachable = manifest
-        .shards
-        .iter()
-        .filter(|slot| !down.contains(&slot.node))
+    let reachable = case
+        .slots()
+        .into_iter()
+        .filter(|(node, _)| !down.contains(node))
         .count() as u16;
 
     let error = case
@@ -93,10 +120,10 @@ fn losing_more_nodes_than_parity_fails_closed() {
 fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
     let case = case(10, 4, 2000);
     let manifest = case.service.manifest(&case.blob).expect("m").expect("v");
-    let lost = manifest.shards[2];
+    let lost = manifest.stripes[0].slots[2];
     case.store
         .inner()
-        .lose(&lost.node, &manifest.key(lost.index))
+        .lose(&lost.node, &manifest.key(0, lost.index))
         .expect("lose");
     case.store.take_down(lost.node);
 
@@ -106,28 +133,23 @@ fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
         .expect("plan")
         .expect("degraded");
     assert!(!plan.is_empty(), "the lost shard must be rebuilt");
-    for (placement, shard) in &plan.replacements {
+    for (target, shard) in &plan.replacements {
         assert_ne!(
-            placement.node, lost.node,
+            target.node, lost.node,
             "a node that is unreachable is not a repair target"
         );
-        assert_eq!(shard.index, placement.index);
+        assert_eq!((target.stripe, target.index), (0, shard.index));
     }
 
     let updated = case.service.apply_repair(&plan).expect("apply repair");
     let target = plan.replacements[0].0;
-    assert_eq!(updated.slot(target.index).expect("slot").node, target.node);
-
-    assert_ne!(
-        case.service
-            .manifest(&case.blob)
-            .expect("m")
-            .expect("v")
-            .slot(target.index)
-            .expect("slot")
-            .node,
-        lost.node
-    );
+    let relocated = updated
+        .stripe(target.stripe)
+        .expect("stripe")
+        .slot(target.index)
+        .expect("slot")
+        .node;
+    assert_ne!(relocated, lost.node);
     assert!(
         case.service
             .plan_repair(&case.blob)
@@ -148,10 +170,10 @@ fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
 fn a_repair_plan_for_a_superseded_generation_is_refused() {
     let case = case(10, 4, 2000);
     let manifest = case.service.manifest(&case.blob).expect("m").expect("v");
-    let lost = manifest.shards[4];
+    let lost = manifest.stripes[0].slots[4];
     case.store
         .inner()
-        .lose(&lost.node, &manifest.key(lost.index))
+        .lose(&lost.node, &manifest.key(0, lost.index))
         .expect("lose");
     let stale = case
         .service

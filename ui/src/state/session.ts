@@ -19,7 +19,7 @@ import type {
   MessageState,
   Startup,
 } from '../api/types';
-import { lockOf, unlockWith, vault } from './vault';
+import { noteStartup, unlockWith, vault } from './vault';
 
 /** 侧栏可切换的区块。`chat` 的具体视图由选中会话的类型决定。 */
 export type Screen = 'conversations' | 'chat' | 'contacts' | 'settings';
@@ -150,9 +150,8 @@ export async function boot(): Promise<void> {
     return;
   }
   // 状态库锁着时节点起不来，但这不是一条「节点坏了」：界面要问一次口令，然后把该看的接着看完。
-  const lock = lockOf(session.startup);
-  vault.lock = lock;
-  if (lock !== null) {
+  noteStartup(session.startup);
+  if (vault.lock !== null) {
     return;
   }
   await refreshConversations();

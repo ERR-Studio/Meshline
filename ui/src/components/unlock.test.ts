@@ -87,6 +87,7 @@ beforeEach(() => {
   client = new TestClient();
   attach(client);
   vault.lock = null;
+  vault.setup = false;
   session.startup = null;
   session.startupFailure = null;
   session.conversations = [];
@@ -158,6 +159,31 @@ describe('解锁屏', () => {
     expect(session.startup?.node.running).toBe(true);
     expect((wrapper.find('input[type="password"]').element as HTMLInputElement).value).toBe('');
     expect(wrapper.html()).not.toContain('the-right-passphrase');
+  });
+
+  it('第一次设口令：两次不一致就不交给节点，一致时只交一次', async () => {
+    vault.setup = true;
+    const wrapper = mount(UnlockScreen, {
+      props: { failure: locked('vault-locked', 'this directory has no passphrase yet') },
+    });
+    const inputs = wrapper.findAll('input[type="password"]');
+
+    await inputs[0]?.setValue('a-passphrase-to-remember');
+    await inputs[1]?.setValue('a-passphrase-to-remembr');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(client.unlocks).toEqual([]);
+    expect(wrapper.text()).toContain('两次输入不一样');
+
+    await inputs[0]?.setValue('a-passphrase-to-remember');
+    await inputs[1]?.setValue('a-passphrase-to-remember');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(client.unlocks).toEqual(['a-passphrase-to-remember']);
+    expect(vault.setup).toBe(false);
+    expect(wrapper.html()).not.toContain('a-passphrase-to-remember');
   });
 
   it('空白口令不会被送出去', async () => {

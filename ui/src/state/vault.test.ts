@@ -108,6 +108,7 @@ describe('什么时候进解锁屏', () => {
     expect(vault.lock?.kind).toBe('vault-locked');
     expect(vault.lock?.operation).toBe('startup');
     expect(vault.lock?.detail).toBe('the vault needs a passphrase');
+    expect(vault.setup).toBe(false);
     expect(client.conversationCalls).toBe(0);
   });
 
@@ -115,7 +116,26 @@ describe('什么时候进解锁屏', () => {
     await boot();
 
     expect(vault.lock).toBeNull();
+    expect(vault.setup).toBe(false);
     expect(client.conversationCalls).toBe(1);
+  });
+
+  it('目录里还没有 vault.toml 时是「设口令」，界面要输两遍；有了之后只是「输口令」', async () => {
+    client.reply = () =>
+      snapshot({
+        running: false,
+        failure: 'no passphrase can be asked for',
+        failureKind: 'vault-locked',
+        vaultSetup: true,
+      });
+
+    await boot();
+    expect(vault.setup).toBe(true);
+
+    client.reply = () =>
+      snapshot({ running: false, failure: 'locked', failureKind: 'vault-locked' });
+    await boot();
+    expect(vault.setup).toBe(false);
   });
 
   it('节点因为别的原因没起来，也只是普通失败，不问口令', async () => {

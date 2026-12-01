@@ -84,3 +84,41 @@ fn a_tampered_state_file_is_not_reported_as_a_wrong_passphrase() {
     assert!(failure.contains("identity.key"), "{failure}");
     assert!(!failure.contains("init-keystore"), "{failure}");
 }
+
+#[test]
+fn a_directory_without_metadata_is_reported_as_a_first_passphrase() {
+    let _slot = support::slot();
+    let dir = NodeDir::new("vault-legacy");
+    let config = dir.prepare();
+    let data_dir = config
+        .parent()
+        .expect("the config sits in the node's data directory")
+        .to_path_buf();
+    // 加密之前那一版留下的目录：身份文件是明文，`vault.toml` 还没有。解锁这一步只看这两件事。
+    std::fs::remove_file(data_dir.join("vault.toml")).expect("drop the metadata");
+    std::fs::write(
+        data_dir.join("identity.key"),
+        b"a plaintext identity written before the vault existed\n",
+    )
+    .expect("write a legacy identity");
+
+    let client = NodeClientApi::with_config(config);
+    let startup = client
+        .startup()
+        .expect("the role snapshot is still readable");
+    assert_eq!(
+        startup.node.failure_kind,
+        Some(ClientApiErrorKind::VaultLocked)
+    );
+    // 这一条是界面问两遍口令的依据：这里给的口令会**成为**状态库的口令。
+    assert!(startup.node.vault_setup);
+
+    client
+        .unlock(support::PASSPHRASE)
+        .expect("the first passphrase creates the vault");
+    let after = client.startup().expect("snapshot after provisioning");
+    assert!(
+        !after.node.vault_setup,
+        "the vault exists now; this is no longer setup"
+    );
+}

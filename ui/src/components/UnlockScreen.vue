@@ -4,10 +4,13 @@ import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
 
 import type { ClientApiFailure } from '../api/types';
 import { unlockVault } from '../state/session';
+import { vault } from '../state/vault';
 
 const props = defineProps<{ failure: ClientApiFailure }>();
 
 const passphrase = ref('');
+const confirmation = ref('');
+const mismatch = ref(false);
 const busy = ref(false);
 const attempts = ref(0);
 const field = useTemplateRef<HTMLInputElement>('field');
@@ -19,9 +22,15 @@ const shown = computed(() => lastFailure.value ?? props.failure);
 /** 文件变了和口令错了是两件事：前者重输一百次也没用，所以那一支连输入框都不给。 */
 const tampered = computed(() => shown.value.kind === 'vault-tampered');
 
+/** 这一屏建库还是验库：建库时口令是设出来的，要输两遍；验库时只输一遍。 */
+const setup = computed(() => vault.setup);
+
 const title = computed(() => {
   if (tampered.value) {
     return '本端状态文件变了';
+  }
+  if (setup.value) {
+    return '先给这份状态库设一句口令';
   }
   return shown.value.kind === 'vault-locked' ? '本端状态库锁着' : '解锁没有完成';
 });
@@ -33,6 +42,12 @@ async function submit(): Promise<void> {
   if (busy.value || passphrase.value.length === 0) {
     return;
   }
+  // 建库时口令会被直接采用：两次不一样就什么都不做，绝不拿第一次的输入去建库。
+  if (setup.value && confirmation.value !== passphrase.value) {
+    mismatch.value = true;
+    return;
+  }
+  mismatch.value = false;
   busy.value = true;
   try {
     const failure = await unlockVault(passphrase.value);
@@ -43,6 +58,7 @@ async function submit(): Promise<void> {
   } finally {
     // 口令只活到这一次调用：无论成败，字段立刻清空，界面里不留任何副本。
     passphrase.value = '';
+    confirmation.value = '';
     busy.value = false;
     await nextTick();
     field.value?.focus();
@@ -68,10 +84,16 @@ async function submit(): Promise<void> {
       </template>
 
       <template v-else>
-        <p class="empty__hint">
+        <p v-if="setup" class="empty__hint">
+          这份目录还是加密之前的状态，还没有口令。这次输入的口令会直接成为它的口令：之后每次启动都用它，
+          节点不会保存第二份。请分开记好——口令丢了，本机的消息历史、群、频道与联系人就不再打得开，
+          没有找回的路。
+        </p>
+        <p v-else class="empty__hint">
           这台机器上没有可用的系统密钥库，本端状态（消息历史、群、频道、联系人与身份密钥）由一句口令封盘。
           口令只交给本地节点这一次：界面不保存它，也不写进任何文件或日志。
         </p>
+
         <form class="field" @submit.prevent="submit">
           <label for="vault-passphrase">口令</label>
           <input
@@ -83,12 +105,26 @@ async function submit(): Promise<void> {
             spellcheck="false"
             :disabled="busy"
           />
+          <template v-if="setup">
+            <label for="vault-confirmation">再输一次</label>
+            <input
+              id="vault-confirmation"
+              v-model="confirmation"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              :disabled="busy"
+            />
+          </template>
           <button class="primary" type="submit" :disabled="busy || passphrase.length === 0">
-            {{ busy ? '正在解锁…' : '解锁' }}
+            {{ busy ? '正在解锁…' : setup ? '设口令并解锁' : '解锁' }}
           </button>
         </form>
 
-        <p v-if="attempts === 0" class="mono empty__hint">{{ shown.detail }}</p>
+        <p v-if="mismatch" class="empty__hint" role="alert">
+          两次输入不一样，先改到一致再继续。这一次没有交给节点，也就没有建库。
+        </p>
+        <p v-else-if="attempts === 0" class="mono empty__hint">{{ shown.detail }}</p>
         <p v-else class="empty__hint" role="alert">
           <strong>没能打开。</strong>
           <span>{{ shown.detail }}</span>

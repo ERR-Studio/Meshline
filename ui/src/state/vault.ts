@@ -16,10 +16,16 @@ import type { ClientApiFailure, Startup } from '../api/types';
 export interface VaultState {
   /** 让界面停在解锁屏的那条失败；`null` 表示这件事不存在。 */
   lock: ClientApiFailure | null;
+  /**
+   * 这次口令会**建**一份状态库（升级上来的目录还没有 `vault.toml`）。
+   *
+   * 这种目录里，口令是设出来的而不是验出来的：界面要让人输两遍，打错一个字母就把历史锁死了。
+   */
+  setup: boolean;
 }
 
-/** 解锁屏唯一的输入：节点最后给出的那条失败。 */
-export const vault = reactive<VaultState>({ lock: null });
+/** 解锁屏唯一的输入：节点最后给出的那条失败，以及它是不是第一次设口令。 */
+export const vault = reactive<VaultState>({ lock: null, setup: false });
 
 /** 这两类失败都是「本端状态库要人开门」，但开门只对其中一类有用。 */
 export function isVaultKind(kind: string): boolean {
@@ -27,20 +33,23 @@ export function isVaultKind(kind: string): boolean {
 }
 
 /**
- * 启动快照里记下的失败是不是锁。
+ * 把启动快照里记下的那条失败接过来：是不是锁、以及这次是不是第一次设口令。
  *
  * 节点起不来时快照仍然带着失败的类别（`failureKind`），所以界面按类别分支就够了，不去解析那段文案。
  */
-export function lockOf(startup: Startup): ClientApiFailure | null {
+export function noteStartup(startup: Startup): void {
   const kind = startup.node.failureKind;
   if (kind === undefined || !isVaultKind(kind)) {
-    return null;
+    vault.lock = null;
+    vault.setup = false;
+    return;
   }
-  return {
+  vault.lock = {
     kind,
     operation: 'startup',
     detail: startup.node.failure ?? '节点没有说明这条失败的原因',
   };
+  vault.setup = kind === 'vault-locked' && startup.node.vaultSetup === true;
 }
 
 /**

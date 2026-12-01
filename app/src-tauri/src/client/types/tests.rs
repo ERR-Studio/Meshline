@@ -34,6 +34,7 @@ fn a_startup_snapshot_carries_the_node_status_and_the_named_stand_ins() {
             running: true,
             failure: None,
             failure_kind: None,
+            vault_setup: false,
             identity: Some("MHL1-AAAA".to_owned()),
             node_id: Some("ab".to_owned()),
         },

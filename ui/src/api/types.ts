@@ -47,6 +47,11 @@ export interface NodeStatus {
    * `vault-tampered` 不是重输能解决的。
    */
   readonly failureKind?: ClientApiErrorKind;
+  /**
+   * 锁着，而且这份目录里还没有 `vault.toml`：这次输入的口令会**成为**它的口令，界面要让人确认一遍，
+   * 而不是只输一次。
+   */
+  readonly vaultSetup?: boolean;
   /** 本端身份指纹（`MHL1-…`），供线下核对。 */
   readonly identity?: string;
   /** 本端的通道标识。 */

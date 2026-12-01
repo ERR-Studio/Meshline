@@ -9,6 +9,10 @@ use serde::Serialize;
 
 use crate::client::errors::ClientApiErrorKind;
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// 角色配置的来源：文件，或普通用户设备的默认值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,6 +64,12 @@ pub struct NodeStatus {
     /// 解决的），而不是去解析上面那段文案。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_kind: Option<ClientApiErrorKind>,
+    /// 锁着，而且这份目录里还没有 `vault.toml`：解锁时给的那句口令会**成为**它的口令。
+    ///
+    /// 界面据此让人确认一遍，而不是只输一次——升级上来的目录里，一个打错的字母就会把整份历史封在
+    /// 一句没人知道的口令上。
+    #[serde(skip_serializing_if = "is_false")]
+    pub vault_setup: bool,
     /// 本端身份指纹（`MHL1-…`），便于线下核对。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,

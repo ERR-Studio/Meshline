@@ -30,6 +30,30 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# 桌面外壳（app/）依赖的 Tauri webview 栈带来 5 个 MPL-2.0 crate：HTML/CSS 解析与 Intel 的
+# 目录助手。MPL-2.0 是**文件级**弱 copyleft：只有修改这些文件本身才需要公开修改，
+# 与本项目的静态链接无关。逐 crate 放行，不把 MPL-2.0 整体加进 allow，以免日后任何 MPL
+# 依赖都自动通过。
+[[licenses.exceptions]]
+name = "cssparser"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "cssparser-macros"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "dtoa-short"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "option-ext"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "selectors"
+allow = ["MPL-2.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

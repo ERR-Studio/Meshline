@@ -109,3 +109,5 @@ TypeScript + Vite），不用 React。
 
 其余两项是 Captain 默认，不另开问题：`meshline-node` 仍是唯一可执行产物；Tauri 客户端 crate 在 P7
 引入，P1–P6 期间各能力都可装配但尚无 UI。
+
+遗留问题：无。

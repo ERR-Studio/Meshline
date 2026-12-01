@@ -161,3 +161,5 @@ RevocationList = { identity, version, revoked: [ {dev_pub, revoked_at, reason} ]
 
 其余三项是 Captain 默认，不另开问题：算法套件、v1 即启用混合 X25519 + ML-KEM-768 协商、设备证书
 90 天有效期。
+
+遗留问题：无。

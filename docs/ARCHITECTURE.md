@@ -88,7 +88,7 @@ flowchart BT
     local --> transport
     message["meshline-message"] --> core
     message --> transport
-    message --> incentive
+    message --> crypto
     storage["meshline-storage"] --> core
     storage --> incentive
     node["meshline-node"]
@@ -109,7 +109,11 @@ flowchart BT
 - `meshline-crypto`、`meshline-transport`、`meshline-discovery`、`meshline-incentive` 只依赖 core。
 - `meshline-internet` 与 `meshline-local-link` 依赖 core + transport：互联网打洞与本地链路是
   `Channel` 抽象下的两种实现，不是唯二实现。
-- `meshline-message` 依赖 core + transport + incentive，`meshline-storage` 依赖 core + incentive；两者互为平级。
+- `meshline-message` 依赖 core + transport + crypto，`meshline-storage` 依赖 core + incentive；两者互为平级。
+  message 依赖 crypto 是因为它必须**先封装再上路**：正文与信封字段都由 `meshline_crypto` 的
+  `Sealer` 封好之后才交给账本与通道，封装不能挪到别的 crate 里做。
+- 消息服务与激励链之间没有编译期依赖：上链与墓碑走 `meshline-message` 公开的 `LedgerPort` 接缝，
+  由 `meshline-node` 在装配时注入链客户端的实现。少了这条边，替换链客户端不会牵动消息层。
 - `meshline-node` 依赖其余全部 crate，且没有任何 crate 依赖 `meshline-node`。
 
 两条不可回退的规则：

@@ -1,0 +1,86 @@
+//! 对端材料的登记：联系人、会话、群钥链与频道密钥。
+//!
+//! 这些都是装配时一次性喂进来的东西（`meshline-node` 负责收发它们），消息服务只记下来，
+//! 不自己去发现、不查询任何中心目录（C-ID-1）。
+
+use meshline_core::DeviceId;
+use meshline_crypto::{
+    ChannelGrant, ChannelId, ChannelKey, DeviceDescriptor, DevicePublicKeys, GroupId,
+    IdentityPublic, SenderKeyDistribution, Session, SharedSecret,
+};
+
+use crate::error::MessageError;
+
+use super::MessageService;
+
+impl MessageService {
+    /// 把一台已知设备登记进本地联系人簿，连同它所属身份的设备登记簿。
+    ///
+    /// 设备登记簿决定「这台设备此刻是否仍被授权」：未登记、已吊销或授权过期的设备既收不到
+    /// 新密文，也发不出能被受理的报文（C-DEV-1）。它必须跟着设备一起交进来。
+    pub fn trust_device(
+        &mut self,
+        identity: IdentityPublic,
+        keys: DevicePublicKeys,
+        registry: meshline_crypto::device::DeviceRegistry,
+    ) {
+        self.book.insert(identity, keys, registry);
+    }
+
+    /// 登记一对设备之间已建立的会话。
+    ///
+    /// 一条会话给两件事用：直聊正文的加解密，以及这一对设备的封装共享密钥（ADR-0009：
+    /// 外层不放封装，所以信封的封装密钥来自会话本身）。
+    pub fn install_session(&mut self, device: &DevicePublicKeys, session: Session) {
+        self.seals.insert(device.id(), session.sealing_secret());
+        self.inbox.install_session(device.id(), session);
+    }
+
+    /// 只登记某台对端设备的封装密钥。
+    ///
+    /// 发送侧用：会话本身交给了发送句柄，本端封环仍需同一份密钥来开封回来的报文。
+    pub fn install_seal_secret(&mut self, device: DeviceId, secret: SharedSecret) {
+        self.seals.insert(device, secret);
+    }
+
+    /// 登记某个群发送设备的 sender-key 链。
+    ///
+    /// # Errors
+    ///
+    /// 分发记录签名不符、属于别的群或比本地缓存的纪元更旧时返回错误。
+    pub fn install_group_chain(
+        &mut self,
+        sender: &DeviceDescriptor,
+        distribution: &SenderKeyDistribution,
+        group: GroupId,
+    ) -> Result<(), MessageError> {
+        Ok(self.inbox.install_chain(sender, distribution, group)?)
+    }
+
+    /// 登记订阅者从分发信封里取回的频道密钥。
+    ///
+    /// # Errors
+    ///
+    /// 信封不是发给本设备的、签名不符或解封失败时返回错误。
+    pub fn install_channel_grant(
+        &mut self,
+        owner: &IdentityPublic,
+        grant: &ChannelGrant,
+    ) -> Result<(), MessageError> {
+        let key = grant.open(&self.device, owner)?;
+        self.install_channel_key(*owner, grant.channel(), key, grant.epoch());
+        Ok(())
+    }
+
+    /// 直接在端侧登记一把频道密钥（所有者侧或已确认的订阅者侧）。
+    pub fn install_channel_key(
+        &mut self,
+        owner: IdentityPublic,
+        channel: ChannelId,
+        key: ChannelKey,
+        epoch: u32,
+    ) {
+        self.channel_owners.insert(channel, owner);
+        self.inbox.install_channel_key(channel, key, epoch);
+    }
+}

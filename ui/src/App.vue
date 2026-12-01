@@ -28,6 +28,17 @@ const selected = computed(
   <div v-else class="shell">
     <AppSidebar />
     <main class="pane">
+      <!-- 推送被丢掉时如实说：本端记录可能缺消息，不能看起来完整。 -->
+      <div v-if="session.gap !== null" class="banner banner--failure banner--inline" role="alert">
+        <div>
+          <strong>有 {{ session.gap }} 条推送被丢掉</strong>
+          <span class="mono">本端记录可能不完整</span>
+          <p class="empty__hint">
+            链路拥塞时节点推给界面的消息被丢了，节点自己也去重了重发，所以这些消息不会自动补回来。
+            这里显示的是本端确实收到的那一部分。
+          </p>
+        </div>
+      </div>
       <SettingsView v-if="session.screen === 'settings'" />
       <ContactAddView v-else-if="session.screen === 'contacts'" />
       <ChannelView

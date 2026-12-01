@@ -30,6 +30,22 @@ use crate::{
 pub use delivery::Delivery;
 pub use receive::Received;
 
+/// 一台对端设备的封装密钥：当前的一条，以及被它替换掉的那一条。
+///
+/// 留一代退路是刻意的：**一次握手不该让已经在路上的字节变得解不开。** 外层信封不带发送方，
+/// 收件端靠「哪一对设备的封装密钥能解」认人；只留一条的话，重新握手会让还在路上的确认永远
+/// 解不开，发送方那边就一直停在「已上链待投递」。这一代退路不参与发送：新报文一律用当前的密钥。
+struct SealSlots {
+    current: SharedSecret,
+    previous: Option<SharedSecret>,
+}
+
+impl SealSlots {
+    fn shift(&mut self, secret: SharedSecret) {
+        self.previous = Some(std::mem::replace(&mut self.current, secret));
+    }
+}
+
 /// 消息微服务。私聊、群组与 Channel 共用这一份实现。
 pub struct MessageService {
     identity: IdentityPublic,
@@ -40,7 +56,7 @@ pub struct MessageService {
     outbox: BTreeMap<MessageId, Outgoing>,
     inbox: Inbox,
     channel_owners: BTreeMap<ChannelId, IdentityPublic>,
-    seals: BTreeMap<DeviceId, SharedSecret>,
+    seals: BTreeMap<DeviceId, SealSlots>,
 }
 
 impl MessageService {
@@ -102,6 +118,11 @@ impl MessageService {
             return Ok(!received.is_hidden());
         }
         Err(MessageError::UnknownMessage { id: *id })
+    }
+
+    /// 这台对端设备当前的封装密钥。发送方向只用它；上一代的只用于解开已经在路上的字节。
+    pub(super) fn current_seal(&self, device: &DeviceId) -> Option<&SharedSecret> {
+        self.seals.get(device).map(|slots| &slots.current)
     }
 
     /// 已经收到的消息。

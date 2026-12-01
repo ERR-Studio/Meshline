@@ -100,11 +100,27 @@
   margin-top: 12px;
 }
 
-.field input {
+.field input,
+.field textarea {
   padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface-2);
+}
+
+/* 联系人卡片：一段由节点签发的多行文本，换行与缩进都要原样保留。 */
+.card__text {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  white-space: pre;
+  overflow-x: auto;
 }
 
 .qr-slot {

@@ -1,20 +1,21 @@
-//! 唯一的 [`ClientApi`] 实现：内存替身。
+//! 替身实现：内存里的只读样本，**只在测试里编译进来**（`#[cfg(test)]`）。
 //!
-//! 它的名字就说明了自己是什么。职责划分是硬边界：
+//! 它曾经是产品里唯一的后端。现在不是了：`lib.rs` 只装配 `NodeClientApi`，这个类型在发布产物里
+//! 根本不存在。留着它是为了在不启动节点的单元测试里摆出界面结构，并且把「替身不许假装成功」这条
+//! 规矩钉在测试里。
+//!
+//! 职责划分仍然是硬边界：
 //! - 读路径（会话、消息）返回 [`catalogue`] 里的固定样本，界面会标注来源；
-//! - 写路径（发消息、加好友、读余额）一律返回「节点未接线」，不模拟加密、不模拟投递、不返回假余额；
-//! - 角色来自配置文件，不是常量，也不是命令行参数（C-ROLE-3）。
+//! - 写路径（发消息、加好友、读余额）一律返回「节点未接线」，不模拟加密、不模拟投递、不返回假余额。
 
 use meshline_node::Capability;
 
 use crate::client::api::{ClientApi, ClientApiError};
 use crate::client::catalogue;
-use crate::client::types::{
-    CoinBalance, ContactView, ConversationView, ExchangeMode, MessageView, Provenance, Startup,
-};
-use crate::role_config;
+use crate::client::startup::{NodeStatus, Provenance, RoleOrigin, RoleSnapshot, Startup};
+use crate::client::types::{CoinBalance, ContactView, ConversationView, ExchangeMode, MessageView};
 
-/// 内存替身：真实节点接线之前的唯一实现。
+/// 内存替身。名字就说明了它是什么。
 pub struct StandInClientApi;
 
 impl StandInClientApi {
@@ -33,14 +34,33 @@ impl Default for StandInClientApi {
 
 impl ClientApi for StandInClientApi {
     fn startup(&self) -> Result<Startup, ClientApiError> {
+        // 替身不读配置文件、也不启动节点：它展示的角色只是样本的一部分，普通用户设备的默认角色。
+        let roles = meshline_node::RoleConfig::client()
+            .roles()
+            .iter()
+            .map(|role| format!("{role:?}").to_lowercase())
+            .collect();
         Ok(Startup {
-            role: role_config::load()?,
+            role: RoleSnapshot {
+                roles,
+                public_address: None,
+                profile_name: None,
+                source: "<stand-in>".to_owned(),
+                origin: RoleOrigin::Default,
+            },
             capabilities: Capability::COMPILED_IN
                 .iter()
                 .map(|capability| capability_key(*capability).to_owned())
                 .collect(),
             node_version: env!("CARGO_PKG_VERSION").to_owned(),
             provenance: Provenance::StandIn,
+            node: NodeStatus {
+                running: false,
+                failure: Some("替身实现不启动节点：这里的数据是样本，不是网络数据".to_owned()),
+                identity: None,
+                node_id: None,
+            },
+            stand_ins: vec!["StandInClientApi".to_owned()],
         })
     }
 
@@ -76,6 +96,13 @@ impl ClientApi for StandInClientApi {
         ))
     }
 
+    fn contact_card(&self) -> Result<String, ClientApiError> {
+        Err(ClientApiError::not_wired(
+            "contactCard",
+            "本端联系人卡片由节点签发",
+        ))
+    }
+
     fn coin_balance(&self) -> Result<CoinBalance, ClientApiError> {
         Err(ClientApiError::not_wired(
             "coinBalance",
@@ -97,72 +124,4 @@ const fn capability_key(capability: Capability) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn stand_in() -> StandInClientApi {
-        StandInClientApi::new()
-    }
-
-    #[test]
-    fn sends_are_refused_and_never_faked() {
-        let error = stand_in()
-            .send_message(catalogue::DIRECT, "你好")
-            .expect_err("send must not succeed");
-        assert_eq!(
-            error.kind,
-            crate::client::api::ClientApiErrorKind::NodeNotWired
-        );
-        assert_eq!(error.operation, "sendMessage");
-    }
-
-    #[test]
-    fn a_channel_send_is_refused_too() {
-        let error = stand_in()
-            .send_message(catalogue::CHANNEL, "订阅者不该有回复入口")
-            .expect_err("channel send must not succeed");
-        assert_eq!(
-            error.kind,
-            crate::client::api::ClientApiErrorKind::NodeNotWired
-        );
-    }
-
-    #[test]
-    fn contacting_and_balance_are_refused() {
-        for mode in [ExchangeMode::Qr, ExchangeMode::ShortCode] {
-            let error = stand_in()
-                .add_contact(mode, "abc")
-                .expect_err("contact must fail");
-            assert_eq!(
-                error.kind,
-                crate::client::api::ClientApiErrorKind::NodeNotWired
-            );
-        }
-        let error = stand_in().coin_balance().expect_err("balance must fail");
-        assert_eq!(
-            error.kind,
-            crate::client::api::ClientApiErrorKind::NodeNotWired
-        );
-    }
-
-    #[test]
-    fn reads_answer_with_the_stand_in_catalogue() {
-        let conversations = stand_in().conversations().expect("conversations");
-        assert_eq!(conversations.len(), 4);
-        let messages = stand_in().messages(catalogue::DIRECT).expect("messages");
-        assert_eq!(messages.len(), 3);
-        let missing = stand_in().messages("conv-nope").expect_err("missing");
-        assert_eq!(
-            missing.kind,
-            crate::client::api::ClientApiErrorKind::NotFound
-        );
-    }
-
-    #[test]
-    fn startup_reports_the_stand_in_provenance_and_every_compiled_capability() {
-        let startup = stand_in().startup().expect("startup");
-        assert_eq!(startup.provenance, Provenance::StandIn);
-        assert_eq!(startup.capabilities.len(), Capability::COMPILED_IN.len());
-        assert!(startup.role.roles.contains(&"client".to_owned()));
-    }
-}
+mod tests;

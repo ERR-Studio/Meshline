@@ -13,11 +13,21 @@ mod received;
 
 pub use received::ReceivedMessage;
 
+/// 一台对端设备的直聊会话：当前的一条，以及被它替换掉的那一条。
+///
+/// **一次握手不该让已经在路上的字节变得解不开。** 传输层一帧一条流，到达顺序不受保证：新的
+/// 会话装好时，上一条会话封好的正文可能才刚到。留一代退路是对这件事的承担，不是缓存优化——不要
+/// 把它「简化」回一条。被替换的那一条只在当前这条解不开时试，并且只有解开它才会推进它的计数。
+struct SessionSlots {
+    current: Session,
+    previous: Option<Session>,
+}
+
 /// 接收端状态。
 #[derive(Default)]
 pub(crate) struct Inbox {
     received: BTreeMap<MessageId, ReceivedMessage>,
-    sessions: BTreeMap<DeviceId, Session>,
+    sessions: BTreeMap<DeviceId, SessionSlots>,
     chains: BTreeMap<(GroupId, DeviceId), ReceivingChain>,
     channels: BTreeMap<ChannelId, ChannelKey>,
     channel_epochs: BTreeMap<ChannelId, u32>,
@@ -26,7 +36,18 @@ pub(crate) struct Inbox {
 impl Inbox {
     /// 登记与某台对端设备的直聊会话。
     pub(crate) fn install_session(&mut self, peer_device: DeviceId, session: Session) {
-        self.sessions.insert(peer_device, session);
+        match self.sessions.get_mut(&peer_device) {
+            Some(slots) => slots.previous = Some(std::mem::replace(&mut slots.current, session)),
+            None => {
+                self.sessions.insert(
+                    peer_device,
+                    SessionSlots {
+                        current: session,
+                        previous: None,
+                    },
+                );
+            }
+        }
     }
 
     /// 登记或推进某台发送设备在某个群里的发送链。
@@ -67,8 +88,22 @@ impl Inbox {
         self.channel_epochs.insert(channel, epoch);
     }
 
-    pub(crate) fn session_mut(&mut self, peer_device: &DeviceId) -> Option<&mut Session> {
-        self.sessions.get_mut(peer_device)
+    /// 用这台设备的会话解开一条直聊正文：先当前的一条，再被它替换掉的那一条。
+    ///
+    /// 失败不会推进计数（解密先校验代次与计数，再解 AEAD），所以退回上一代是安全的一次重试。
+    pub(crate) fn open_direct(
+        &mut self,
+        peer_device: &DeviceId,
+        message: &meshline_crypto::SessionMessage,
+    ) -> Option<Result<Vec<u8>, meshline_crypto::CryptoError>> {
+        let slots = self.sessions.get_mut(peer_device)?;
+        match slots.current.decrypt(message) {
+            Ok(plaintext) => Some(Ok(plaintext)),
+            Err(first) => match slots.previous.as_mut() {
+                Some(previous) => Some(previous.decrypt(message)),
+                None => Some(Err(first)),
+            },
+        }
     }
 
     pub(crate) fn chain_mut(

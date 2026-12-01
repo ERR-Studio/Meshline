@@ -9,6 +9,7 @@
 //! - [`storage`]：内容存放面，把消息服务的附件密文交给真正的存储服务。
 //! - [`ledger`]：账本接缝的内存实现，等自建链客户端替换（见该文件顶部的替换点说明）。
 //! - [`node`]：装配顺序与生命周期；[`ops`] 是节点对外做的事；[`serve`] 是服务循环。
+//!   [`NodeEvent`] 是节点推给驱动它的客户端的事件流（外壳显示收到的消息靠它，不轮询）。
 //!
 //! 装配顺序固定为：身份、联系人、存储服务、账本接缝、消息服务、传输通道、发现。任何一步不可用
 //! 就启动失败——节点不在「少了一半服务但看起来正常」的状态下运行。
@@ -31,4 +32,5 @@ mod serve;
 pub use config::NodeConfig;
 pub use error::NodeError;
 pub use node::Node;
+pub use node::events::NodeEvent;
 pub use roles::{Capability, Role, RoleConfig};

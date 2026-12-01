@@ -3,6 +3,7 @@
 use meshline_core::NodeId;
 use meshline_transport::{Channel, Inbound};
 
+use crate::NodeEvent;
 use crate::error::NodeError;
 use crate::node::{Node, now_ms};
 use crate::wire::NodeFrame;
@@ -63,12 +64,22 @@ impl Node {
                 if let Some(blob) = message.attachment() {
                     self.pin_seal(message.sender(), blob).await;
                 }
+                // 收件端拿到了一条新消息：推给订阅者（外壳据此显示，不轮询）。没有订阅者时这条
+                // send 失败并被丢掉，消息流程与没有这条接缝时完全一样。
+                self.announce(NodeEvent::Received(message.clone()));
                 acknowledgement.as_ref()
             }
             meshline_message::Received::Duplicate {
                 acknowledgement, ..
             } => acknowledgement.as_ref(),
-            _ => None,
+            // 收到别端对一条本端消息的确认：状态推进了，推给订阅者。
+            meshline_message::Received::Delivery { id, state } => {
+                self.announce(NodeEvent::Advanced {
+                    id: *id,
+                    state: *state,
+                });
+                None
+            }
         };
         if let Some(delivery) = acknowledgement {
             self.send_frame(

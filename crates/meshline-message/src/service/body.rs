@@ -26,10 +26,10 @@ pub(super) fn decrypt_body(
     match kind {
         ConversationKind::Direct => {
             let message = SessionMessage::from_bytes(ciphertext)?;
-            let session = inbox
-                .session_mut(&sender_device)
-                .ok_or(MessageError::NoSessionKey { kind })?;
-            Ok((session.decrypt(&message)?, ReceivedScope::Direct))
+            let plaintext = inbox
+                .open_direct(&sender_device, &message)
+                .ok_or(MessageError::NoSessionKey { kind })??;
+            Ok((plaintext, ReceivedScope::Direct))
         }
         ConversationKind::Group => {
             let message = meshline_crypto::SenderKeyMessage::from_bytes(ciphertext)?;
@@ -66,17 +66,20 @@ impl MessageService {
         sealed: &SealedBytes,
         now_ms: u64,
     ) -> Result<(meshline_crypto::SealedEnvelope, DeviceId), MessageError> {
-        for (device, secret) in &self.seals {
-            if let Ok(envelope) = seal::open(&self.identity, &self.device, secret, sealed) {
-                if envelope.sender_device() != *device {
-                    return Err(MessageError::Crypto(
-                        meshline_crypto::CryptoError::IdentityMismatch {
-                            what: "envelope signer is not the device this secret belongs to",
-                        },
-                    ));
+        // 当前的一条先试，然后是它替换掉的那一条：重新握手之后，还在路上的确认是用旧密钥封的。
+        for (device, slots) in &self.seals {
+            for secret in std::iter::once(&slots.current).chain(slots.previous.iter()) {
+                if let Ok(envelope) = seal::open(&self.identity, &self.device, secret, sealed) {
+                    if envelope.sender_device() != *device {
+                        return Err(MessageError::Crypto(
+                            meshline_crypto::CryptoError::IdentityMismatch {
+                                what: "envelope signer is not the device this secret belongs to",
+                            },
+                        ));
+                    }
+                    self.book.require_active(device, now_ms)?;
+                    return Ok((envelope, *device));
                 }
-                self.book.require_active(device, now_ms)?;
-                return Ok((envelope, *device));
             }
         }
         Err(MessageError::Crypto(
@@ -93,8 +96,7 @@ impl MessageService {
         received_at_ms: u64,
     ) -> Result<SealedBytes, MessageError> {
         let secret = self
-            .seals
-            .get(&sender_device)
+            .current_seal(&sender_device)
             .ok_or(MessageError::NoSealSecret {
                 device: sender_device,
             })?;

@@ -141,12 +141,11 @@ impl MessageService {
                 ciphertext: ciphertext.clone(),
             }
             .encode();
-            let secret = self
-                .seals
-                .get(&target.device.id())
-                .ok_or(MessageError::NoSealSecret {
-                    device: target.device.id(),
-                })?;
+            let secret =
+                self.current_seal(&target.device.id())
+                    .ok_or(MessageError::NoSealSecret {
+                        device: target.device.id(),
+                    })?;
             let sealed = seal::seal(
                 &self.identity,
                 &self.device,
@@ -170,8 +169,7 @@ impl MessageService {
         sent_at_ms: u64,
     ) -> Result<BlobId, MessageError> {
         let secret = self
-            .seals
-            .get(&device.id())
+            .current_seal(&device.id())
             .ok_or(MessageError::NoSealSecret {
                 device: device.id(),
             })?;

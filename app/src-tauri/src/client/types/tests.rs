@@ -7,9 +7,48 @@ fn json<T: Serialize>(value: &T) -> serde_json::Value {
 }
 
 #[test]
-fn provenance_uses_the_two_names_the_ui_knows() {
+fn provenance_uses_the_three_names_the_ui_knows() {
     assert_eq!(json(&Provenance::Node), serde_json::json!("node"));
     assert_eq!(json(&Provenance::StandIn), serde_json::json!("stand-in"));
+    assert_eq!(
+        json(&Provenance::Unavailable),
+        serde_json::json!("unavailable")
+    );
+}
+
+#[test]
+fn a_startup_snapshot_carries_the_node_status_and_the_named_stand_ins() {
+    let startup = Startup {
+        role: RoleSnapshot {
+            roles: vec!["client".to_owned()],
+            public_address: None,
+            profile_name: None,
+            source: "/tmp/config.toml".to_owned(),
+            origin: RoleOrigin::File,
+        },
+        capabilities: vec!["messaging".to_owned()],
+        node_version: "0.0.0".to_owned(),
+        provenance: Provenance::Node,
+        node: NodeStatus {
+            running: true,
+            failure: None,
+            identity: Some("MHL1-AAAA".to_owned()),
+            node_id: Some("ab".to_owned()),
+        },
+        stand_ins: vec!["IncentiveClientStandIn".to_owned()],
+    };
+    let value = json(&startup);
+    assert_eq!(value["provenance"], serde_json::json!("node"));
+    assert_eq!(value["node"]["running"], serde_json::json!(true));
+    assert_eq!(value["node"]["identity"], serde_json::json!("MHL1-AAAA"));
+    assert_eq!(
+        value["standIns"],
+        serde_json::json!(["IncentiveClientStandIn"])
+    );
+    assert!(
+        value["node"].get("failure").is_none(),
+        "no empty failure key"
+    );
 }
 
 #[test]

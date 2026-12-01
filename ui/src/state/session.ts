@@ -11,6 +11,9 @@ import type {
   ContactExchange,
   Conversation,
   Message,
+  MessageGapEvent,
+  MessageStateEvent,
+  MessageState,
   Startup,
 } from '../api/types';
 
@@ -33,6 +36,12 @@ export interface SessionState {
   sending: Record<string, boolean | undefined>;
   balance: CoinBalance | null;
   balanceFailure: ClientApiFailure | null;
+  /** 读不到联系人卡片时的原因；卡片为空与读失败是两件事。 */
+  contactCardFailure: ClientApiFailure | null;
+  /** 推送被丢掉的条数；非 null 表示本端记录可能不完整。 */
+  gap: number | null;
+  /** 本端的联系人卡片（线下交换的那段文本）。 */
+  contactCard: string | null;
   screen: Screen;
 }
 
@@ -50,6 +59,9 @@ export const session = reactive<SessionState>({
   sending: {},
   balance: null,
   balanceFailure: null,
+  contactCardFailure: null,
+  gap: null,
+  contactCard: null,
   screen: 'conversations',
 });
 
@@ -57,6 +69,28 @@ let client: ClientApi | null = null;
 
 /** 每次打开会话自增。晚到的响应只有在代次仍然是最新时才允许写进当前会话。 */
 let transcriptGeneration = 0;
+
+/**
+ * 推送来的状态推进按消息编号留着。
+ *
+ * 状态可能**早于**消息本身到达：快速的对端在 `sendMessage` 的返回值回到界面之前就确认了投递。
+ * 直接丢掉那条更新会让徽标永远停在「已上链待投递」，所以先记下，消息进列表时补上。
+ */
+const pendingStates = new Map<string, MessageState>();
+
+function withState(message: Message): Message {
+  const state = pendingStates.get(message.id);
+  if (state === undefined || state === message.state) {
+    return message;
+  }
+  pendingStates.delete(message.id);
+  return { ...message, state };
+}
+
+function mergeById(snapshot: readonly Message[], pushed: readonly Message[]): Message[] {
+  const seen = new Set(snapshot.map((message) => message.id));
+  return [...snapshot, ...pushed.filter((message) => !seen.has(message.id))];
+}
 
 /** 装配唯一的 ClientApi。App 只会在 Tauri 外壳里挂载，未装配属于编程错误。 */
 export function attach(api: ClientApi): void {
@@ -103,7 +137,9 @@ export async function openConversation(id: string): Promise<void> {
     if (generation !== transcriptGeneration) {
       return;
     }
-    session.messages = messages.filter((message) => message.conversationId === id);
+    // 快照回来之前推过来的消息不能被这一行覆盖掉：合并、按编号去重，快照在前。
+    const snapshot = messages.filter((message) => message.conversationId === id).map(withState);
+    session.messages = mergeById(snapshot, session.messages.map(withState));
   } catch (cause) {
     if (generation !== transcriptGeneration) {
       return;
@@ -132,7 +168,7 @@ export async function sendMessage(conversationId: string, body: string): Promise
       delete session.drafts[conversationId];
     }
     if (generation === transcriptGeneration && session.selectedId === conversationId) {
-      session.messages = [...session.messages, message];
+      session.messages = mergeById(session.messages, [withState(message)]);
     }
     return true;
   } catch (cause) {
@@ -143,7 +179,17 @@ export async function sendMessage(conversationId: string, body: string): Promise
   }
 }
 
-/** 保存一次换来的公钥。真实节点接线之前必然失败。 */
+/** 读本端的联系人卡片。失败时只记在卡片名下，不影响别的路径。 */
+export async function loadContactCard(): Promise<void> {
+  try {
+    session.contactCard = await api('contactCard').contactCard();
+  } catch (cause) {
+    session.contactCard = null;
+    session.contactCardFailure = failureOf('contactCard', cause);
+  }
+}
+
+/** 保存一次换来的公钥。 */
 export async function addContact(exchange: ContactExchange): Promise<Contact | ClientApiFailure> {
   try {
     return await api('addContact').addContact(exchange);
@@ -159,6 +205,55 @@ export async function loadBalance(): Promise<void> {
     session.balance = await api('coinBalance').coinBalance();
   } catch (cause) {
     session.balanceFailure = failureOf('coinBalance', cause);
+  }
+}
+
+/**
+ * 一条节点推过来的消息落进记录：会话窗口开着时它直接出现在对话里，不需要刷新，也不是轮询来的。
+ *
+ * 同一条消息重复推来（传输层重发）按编号去重，界面不会出现两份。
+ */
+export function applyIncoming(message: Message): void {
+  if (session.selectedId === message.conversationId && !session.messages.some((existing) => existing.id === message.id)) {
+    session.messages = [...session.messages, message];
+  }
+  const current = session.conversations.find((item) => item.id === message.conversationId);
+  if (current !== undefined) {
+    const updated: Conversation = { ...current, lastMessageAtMs: message.sentAtMs };
+    session.conversations = [updated, ...session.conversations.filter((item) => item.id !== current.id)];
+  }
+}
+
+/** 一条状态推进落进记录。界面上的徽标因此换成新状态，不需要重新打开会话。 */
+export function applyState(event: MessageStateEvent): void {
+  pendingStates.set(event.messageId, event.state);
+  if (session.selectedId !== event.conversationId) {
+    return;
+  }
+  session.messages = session.messages.map((message) =>
+    message.id === event.messageId ? { ...message, state: event.state } : message,
+  );
+}
+
+/** 推送在链路拥塞时被丢掉了：记下条数，界面说明本端记录可能不完整，不假装没发生。 */
+export function applyGap(event: MessageGapEvent): void {
+  session.gap = (session.gap ?? 0) + event.dropped;
+}
+
+/** 接上节点的事件流。外壳没有这条通道时不报错：界面照样能读，只是收不到主动推送。 */
+export async function subscribeIncoming(): Promise<void> {
+  const api = client;
+  if (api === null) {
+    return;
+  }
+  if (api.onIncomingMessage !== undefined) {
+    await api.onIncomingMessage(applyIncoming);
+  }
+  if (api.onMessageState !== undefined) {
+    await api.onMessageState(applyState);
+  }
+  if (api.onMessageGap !== undefined) {
+    await api.onMessageGap(applyGap);
   }
 }
 

@@ -12,6 +12,8 @@ import type {
   ContactExchange,
   Conversation,
   Message,
+  MessageGapEvent,
+  MessageStateEvent,
   Startup,
 } from './types';
 
@@ -29,11 +31,34 @@ export interface ClientApi {
   /** 发一条消息。真实节点接线之前一律返回 `node-not-wired`。 */
   sendMessage(conversationId: string, body: string): Promise<Message>;
 
-  /** 保存一个换来的公钥。真实节点接线之前一律返回 `node-not-wired`。 */
+  /** 保存一个换来的公钥。 */
   addContact(exchange: ContactExchange): Promise<Contact>;
 
-  /** Coin 余额。真实节点接线之前一律返回 `node-not-wired`，不显示编造的数字。 */
+  /** 本端的联系人卡片：显示出来，对端拿它加你。 */
+  contactCard(): Promise<string>;
+
+  /** Coin 余额。链客户端接通之前返回 `stand-in`，并在 `standIn` 里指名替身。 */
   coinBalance(): Promise<CoinBalance>;
+
+  /**
+   * 订阅节点推过来的消息。返回退订函数。
+   *
+   * 这是「收到的消息不用刷新就出现」的唯一通道：节点收到就推，UI 不轮询。外壳没有这条通道时
+   * 实现可省略，但真实节点后端一定提供它。
+   */
+  onIncomingMessage?(handler: (message: Message) => void): Promise<() => void>;
+
+  /**
+   * 订阅本端消息的状态推进（例如接收方的确认把它推到「已投递」）。返回退订函数。
+   *
+   * 和收到的消息一样是推送，不轮询：状态推进是节点的第三个外部事件之外唯一能改状态的东西。
+   */
+  onMessageState?(handler: (event: MessageStateEvent) => void): Promise<() => void>;
+
+  /**
+   * 订阅「推送被丢掉」的通知。这不是一条消息：它说明本端记录可能缺内容，界面要如实显示。
+   */
+  onMessageGap?(handler: (event: MessageGapEvent) => void): Promise<() => void>;
 }
 
 /** 判断一次调用是否失败，并收窄成 `ClientApiFailure`。 */

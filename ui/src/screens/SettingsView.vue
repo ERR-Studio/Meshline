@@ -23,6 +23,14 @@ onMounted(() => {
         同一份二进制具备全部能力；角色只决定启用哪些职责。这份界面不会自行推断角色，只显示外壳读到的值。
       </p>
       <dl class="kv">
+        <dt>节点状态</dt>
+        <dd>
+          {{ startup?.node.running ? '正在服务' : '没有启动' }}
+        </dd>
+        <dt>本端身份</dt>
+        <dd class="mono">{{ startup?.node.identity ?? '—' }}</dd>
+        <dt>通道标识</dt>
+        <dd class="mono">{{ startup?.node.nodeId ?? '—' }}</dd>
         <dt>当前角色</dt>
         <dd>{{ role ? roleSummary(role.roles) : '—' }}</dd>
         <dt>来源</dt>
@@ -49,9 +57,21 @@ onMounted(() => {
         {{ session.balance.amount }} {{ session.balance.unit }}
       </p>
       <p v-else class="empty__hint">
-        余额由激励链提供。真实节点接线之前这里不显示数字——替身实现不会编一个余额出来。
+        余额是链上事实，只有激励链能给。现在这条路上顶着一个有名字的替身实现（见下方「仍由替身顶着的部分」），
+        它不返回任何数字——编一个 0 会被读成「余额是零」。
       </p>
       <FailureBanner :failure="session.balanceFailure" title="读不到余额" />
+    </div>
+
+    <div class="card">
+      <h3>仍由替身顶着的部分</h3>
+      <ul v-if="(startup?.standIns.length ?? 0) > 0" class="role-list">
+        <li v-for="name in startup?.standIns ?? []" :key="name" class="chip mono">{{ name }}</li>
+      </ul>
+      <p v-else class="empty__hint">没有：这条路径上全部由真实节点给出。</p>
+      <p class="empty__hint">
+        会话与消息来自本机节点，节点自己负责端侧加解密与投递。这些名字就是界面要显示的名字，不另起别名。
+      </p>
     </div>
 
     <div class="card">

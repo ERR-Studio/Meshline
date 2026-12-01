@@ -15,12 +15,22 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# runner：默认是 raiot 那台自托管机器（标签 self-hosted / Linux / X64）。它哪天不在了，把仓库变量
+# `CI_RUNNER_LABELS` 设成 `["ubuntu-latest"]` 就回到 GitHub 的镜像，YAML 不用改。变量是 JSON 标签
+# 数组，因为 runner 需要的可能不止一个标签。
+#
+# 这台 runner 不是一次性的：两次运行共用同一个工作区与 ~/.cargo。所以每个 job 都
+#   * 用 actions/checkout（clean 默认就是 true，会把上一步留下的改动清掉），
+#   * 不假设 target/ 是空的（Swatinem/rust-cache 恢复的正是上一次的部分产物），
+#   * 在开头跑 scripts/ci-preflight.sh 点名缺什么——自托管 runner 没有 GitHub 镜像预装的那几百个包，
+#     缺一个 webkit2gtk 的链接错误要读四十层依赖才看得出来。
+
 jobs:
   # 一个 PR 到底碰没碰链，在这里判一次，而不是在每个 job 里各判一遍。
   # 推 main 时一律为真：那是合并后的验收，不能因为路径判断漏掉一次。
   scope:
     name: scope (which jobs this change needs)
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
     outputs:
       chain: ${{ steps.changed.outputs.chain }}
     steps:
@@ -44,7 +54,7 @@ jobs:
 
   gates:
     name: gates (fmt, clippy, test, file size, deny)
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +64,9 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: preflight (what this runner needs)
+        run: bash scripts/ci-preflight.sh rust
 
       - name: cargo fmt --all --check
         run: cargo fmt --all --check
@@ -83,7 +96,7 @@ jobs:
     needs: scope
     # 一次冷编译 ~19 分钟、热编译 4 分钟，只有真的动了 chain/ 才值得跑。
     if: needs.scope.outputs.chain == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
     # Carries fmt, clippy, the plain suites and the two runtime-benchmarks suites. A cold run of the
     # four compile steps took ~19 minutes before these two moved here; 60 minutes leaves headroom for
     # a cold cache without letting a hung job hold the queue.
@@ -113,6 +126,9 @@ jobs:
           workspaces: chain -> target
           key: chain-${{ hashFiles('chain/Cargo.lock') }}
           cache-on-failure: true
+
+      - name: preflight (what this runner needs)
+        run: bash scripts/ci-preflight.sh chain
 
       - name: cargo fmt --check
         run: cargo fmt --all --check
@@ -154,7 +170,7 @@ jobs:
     name: chain node (build, weights compile, smoke)
     needs: scope
     if: needs.scope.outputs.chain == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
     # One cold feature graph is left in this job — clippy, then the node build that the smoke needs —
     # because the benchmark suites moved to the `chain` job, which runs beside this one. 45 minutes
     # covers a cold runner with room to spare; the smoke run itself is bounded separately.
@@ -182,9 +198,16 @@ jobs:
           df -h /
 
       # rocksdb (through sc-client-db) builds with bindgen, which needs libclang; litep2p needs
-      # protoc at build time.
+      # protoc at build time. 自托管 runner 上它们可能已经装好，那就不再动系统包；缺了并且装不上
+      # （没有 sudo）时，preflight 会把缺的名字报出来，而不是留给链接器。
       - name: install native build deps
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev protobuf-compiler
+        run: |
+          need=""
+          ldconfig -p 2>/dev/null | grep -q libclang || need="$need libclang-dev"
+          command -v protoc >/dev/null 2>&1 || need="$need protobuf-compiler"
+          if [ -n "$need" ]; then
+            sudo apt-get update && sudo apt-get install -y $need
+          fi
 
       - name: install pinned toolchain
         uses: dtolnay/rust-toolchain@1.99.0
@@ -197,6 +220,9 @@ jobs:
           workspaces: chain -> target
           key: chain-node-${{ hashFiles('chain/Cargo.lock') }}
           cache-on-failure: true
+
+      - name: preflight (what this runner needs)
+        run: bash scripts/ci-preflight.sh chain-node
 
       - name: cargo fmt --check
         working-directory: chain

@@ -144,20 +144,18 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 | 目标 | 谁在验证 | 验证到哪一步 | 还缺什么 |
 | --- | --- | --- | --- |
 | Linux x86_64 | `ci.yml`（根工作区 fmt / clippy / test / deny / 文件大小）与 `client.yml` 的 `app` job | 全量编译与测试；`pnpm tauri build --bundles deb` 产出 `.deb`，体积写进 job summary | 无 |
-| Windows x86_64（msvc） | `platform.yml` 的 `native (windows-latest)` | 根工作区 clippy `--all-targets` 与 `cargo test --workspace`；外壳自己的 `cargo test`；`pnpm tauri build --no-bundle` 的 release 构建，链 WebView2 | 打包没做：`.msi` 要 WiX、`.exe` 要 NSIS，`bundle.targets` 仍是 `["deb"]`；新机器上的 WebView2 运行时引导 |
-| macOS（`macos-latest`，arm64） | `platform.yml` 的 `native (macos-latest)` | 同上，链 WKWebView | 打包没做：`.dmg` 要 Apple Developer 证书与 notarytool 公证；产物未签名，只能在开发机上运行 |
+| Windows x86_64（msvc） | **没有 CI** | **从未编译过** | 编译：MSVC 工具链（VS Build Tools + Windows SDK）、`rustup target add x86_64-pc-windows-msvc`，以及 `icons/icon.ico`（已随仓库提供，Tauri 编 Windows 资源时要用）。打包：WiX（`.msi`）或 NSIS（`.exe`），`bundle.targets` 现在是 `["deb"]`；WebView2 运行时在新机器上的引导安装。 |
+| macOS（arm64） | **没有 CI** | **从未编译过** | 编译：Xcode 15+ 与命令行工具、`rustup target add aarch64-apple-darwin`。打包：Apple Developer 证书与 notarytool 公证，`bundle.targets` 用 `dmg`。 |
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |
 
-Windows 与 macOS 的 job 是**手动触发**的（`gh workflow run platform --ref <branch> -f platform=windows`）：
-hosted runner 按分钟计费，macOS 是 Linux 的 10 倍、Windows 是 2 倍，挂在每个 PR 上等于让每个 PR 都付
-这份钱。要验证某一端时点一次，或者把仓库变量 `CI_RUNNER_WINDOWS` / `CI_RUNNER_MACOS` 指向自托管
-runner，YAML 不用改。
+为什么没有 Windows / macOS 的 CI：自托管 runner 只接了 Linux（`self-hosted` / `Linux` / `X64`），而
+GitHub 的 hosted runner 按分钟计费——macOS 是 Linux 的 10 倍、Windows 是 2 倍。挂在每个 PR 上等于让
+每个 PR 都付这份钱，挂成手动触发又没人会记得点。所以这两端现在是**没有验证**，不是「验证过了」。要补，
+按上表最后一列装工具链，再把 `platform-build` 那一步（根工作区 `cargo clippy --all-targets`、
+`cargo test --workspace`、外壳 `cargo test`、`pnpm tauri build --no-bundle`）加成一个临时工作流跑一次。
 
-它们证明的是**能编译、能链接、测试能过**，不是窗口起得来：runner 上没有显示器，也没有人点按钮。运行时
-该看的东西仍在上面的 webview 差异清单里，那一栏没有因为这些 job 变绿而缩短。
-
-`chain/` 是独立工作区（见 `chain/VERSIONS.md`），这两台 runner 都不编译它。链节点今天只在 Linux 上编译过。
+`chain/` 是独立工作区（见 `chain/VERSIONS.md`），CI 不编译它之外任何平台的东西：链只在 Linux 上编译过。
 
 ### 移动端为什么不在 CI 里
 

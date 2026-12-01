@@ -71,7 +71,10 @@ async fn a_node_whose_genesis_artifact_is_broken_fails_loudly_at_startup() {
         let text = std::fs::read_to_string(&path).expect("the config exists");
         let text = text.replace(
             "[network.nat]",
-            &format!("genesis = \"{}\"\n[network.nat]", broken.display()),
+            &format!(
+                "genesis = \"{}\"\n[network.nat]",
+                support::toml_path(&broken)
+            ),
         );
         std::fs::write(&path, text).expect("rewrite the config");
 

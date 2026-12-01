@@ -74,3 +74,13 @@ data_dir/
 exFAT / FAT 与部分 FUSE、网络挂载没有硬链接，那里退回「独占创建（`create_new`）再写」：不覆盖的
 保证仍在，写失败会把半份文件删掉，但掉电恰好发生在写入中间时，可能留下一个读不出来的
 `identity.key`，需要手工删掉再跑一次 `init-keystore`。这条差异只在这种文件系统上存在。
+
+## 未在真机上验证的部分
+
+三个平台的密钥库**成功路径**（Linux Secret Service、macOS Keychain、Windows Credential Manager 的
+存 / 取 / 删）只在本机编译与调用过，没有在带登录会话的真机上跑过。测试覆盖的是另一条分支：钥匙库
+不可用（没有会话总线）时回退到口令，以及 `keystore = "os"` 时明确失败。
+
+要真正验证，需要一个 `#[cfg(test)]` 用例：存一条一次性的 throwaway 条目、读回来、删掉，用环境变量
+（例如 `MESHLINE_KEYRING_IT=1`）守卫，没有会话总线时跳过，并跑在 macOS 与 Windows 的 CI runner 上。
+容器里没有会话总线，所以这个用例不能放在 `gates` job 里。

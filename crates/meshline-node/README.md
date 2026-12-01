@@ -58,3 +58,9 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
 - **非 Unix 平台的 0600 语义待补**：Windows 上封盘文件用默认 ACL，没有显式的「只有本人可读」。
 - **口令只能从终端或界面来**：服务端无人值守启动（systemd 单元）还没有一条不经过终端、也不经过
   `MESHLINE_PASSPHRASE` 这类环境变量的解锁路径。
+- **三个平台的密钥库成功路径没有在真机上跑过**：Linux Secret Service、macOS Keychain、Windows
+  Credential Manager 的「存进去、取回来、删掉」都只在本机编过、调用过；测试覆盖的是**另一条分支**
+  ——密钥库不可用（没有会话总线）时退回口令。真正的验证需要一台有登录会话的机器：在
+  `#[cfg(test)]` 里存一条一次性的 throwaway 条目、读回来、删掉，用环境变量开关（例如
+  `MESHLINE_KEYRING_IT=1`）守卫，没有会话总线时跳过——这种用例必须跑在 macOS / Windows 的 CI runner
+  上，不能跑在容器里。本轮不建这个测试，只记录它需要什么。

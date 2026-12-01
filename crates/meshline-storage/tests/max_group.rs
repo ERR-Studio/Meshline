@@ -1,7 +1,7 @@
 //! 一组的最大分片数（ADR-0005 的 `k+m` 上限）。
 //!
-//! `reed-solomon-simd` 工作在 GF(2^16) 上，一组最多 65536 片：`k=65535, m=1` 是合法组合，
-//! 健康时就正好有 65536 片存活。这个数比 `u16` 能表示的最大值大一，所以存活计数不能先压成
+//! `reed-solomon-simd` 工作在 GF(2^16) 上，一组最多 65536 片：`k=64512, m=1024` 正好填满
+//! 这个上限，健康时有 65536 片存活。这个数比 `u16` 能表示的最大值大一，所以存活计数不能先压成
 //! `u16`，否则"一片没丢"的对象反而读不出来。测试把单片压到 2 字节，整组只有 128 KiB。
 
 mod common;
@@ -9,14 +9,21 @@ mod common;
 use std::sync::Arc;
 
 use common::{XorSealer, nodes, payload};
+use meshline_storage::NodeCapacity;
 use meshline_storage::{
     CountingBlobIds, ErasurePolicy, InMemoryShardStore, ReedSolomon, StorageService,
 };
 
 const KEY: u8 = 0xff;
 
+/// 一组能到 65536 片、同时每个节点还能只放 1024 片的参数：k + m 正好是域的大小。
 fn max_policy() -> ErasurePolicy {
-    ErasurePolicy::new(65_535, 1).expect("the field's maximum group")
+    ErasurePolicy::new(64_512, 1_024).expect("the field's maximum group")
+}
+
+/// 64 个节点 × 每节点上限 1024 片 = 65536，正好铺满一组。
+fn many_nodes() -> Vec<NodeCapacity> {
+    nodes(64)
 }
 
 fn service() -> StorageService {
@@ -24,7 +31,7 @@ fn service() -> StorageService {
         Arc::new(ReedSolomon::with_shard_limit(2)),
         Arc::new(InMemoryShardStore::new()),
         Arc::new(CountingBlobIds::new()),
-        nodes(10),
+        many_nodes(),
         31,
     )
 }
@@ -69,7 +76,7 @@ fn one_shard_short_of_a_full_group_still_reconstructs() {
         Arc::new(ReedSolomon::with_shard_limit(2)),
         store.clone(),
         Arc::new(CountingBlobIds::new()),
-        nodes(10),
+        many_nodes(),
         37,
     );
     let plaintext = payload(8);

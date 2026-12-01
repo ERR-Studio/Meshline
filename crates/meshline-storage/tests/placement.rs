@@ -53,9 +53,10 @@ fn a_single_node_can_never_host_an_object() {
 
 #[test]
 fn fewer_nodes_than_shards_still_spreads_the_object() {
-    let plan = placement::plan(policy(10, 4), 1024, 1, &nodes(3), 8).expect("plan");
-    assert_eq!(plan.distinct_nodes(0), 3);
-    for candidate in nodes(3) {
+    // 10+4 一共 14 片，m=4，所以至少要有 4 个节点才能做到「丢任何一个节点都还剩 k 片」。
+    let plan = placement::plan(policy(10, 4), 1024, 1, &nodes(4), 8).expect("plan");
+    assert_eq!(plan.distinct_nodes(0), 4);
+    for candidate in nodes(4) {
         let held = plan
             .stripe(0)
             .expect("stripe")
@@ -63,8 +64,12 @@ fn fewer_nodes_than_shards_still_spreads_the_object() {
             .filter(|placement| placement.node == candidate.node)
             .count();
         assert!(held >= 1, "every usable node should carry a shard");
-        assert!(held < 14, "no node may hold the whole object");
+        assert!(held <= 4, "no node may hold more than the parity width");
     }
+
+    // 三个节点就得有人扛 5 片，丢它就是丢超过 m 片，宁可拒绝也不装作可用。
+    let error = placement::plan(policy(10, 4), 1024, 1, &nodes(3), 8).err();
+    assert!(matches!(error, Some(StorageError::Placement { .. })));
 }
 
 #[test]
@@ -137,6 +142,31 @@ fn a_drained_pool_never_collapses_a_later_stripe_onto_one_node() {
 
     // 结论不变：单条条带在同样的节点上正常分布。
     assert!(placement::plan(policy(4, 3), shard_bytes, 1, &lopsided, 11).is_ok());
+}
+
+#[test]
+fn no_node_carries_more_than_the_parity_width_of_one_stripe() {
+    let shard_bytes = 1024;
+    let three = (1..=3)
+        .map(|index| NodeCapacity::new(node(index), u64::MAX))
+        .collect::<Vec<_>>();
+    // 3 个节点、4+3 共 7 片、m=3：分布只能是 3/2/2，任何单节点最多 3 片，丢一个还能重建。
+    let plan = placement::plan(policy(4, 3), shard_bytes, 1, &three, 13).expect("plan");
+    let mut per_node: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for shard in &plan.stripes()[0] {
+        *per_node.entry(shard.node.to_string()).or_default() += 1;
+    }
+    assert!(per_node.values().all(|count| *count <= 3), "{per_node:?}");
+
+    // 只剩两个节点时，7 片必然有一个节点要拿 4 片以上，只能拒绝而不是悄悄接受。
+    let two = (1..=2)
+        .map(|index| NodeCapacity::new(node(index), u64::MAX))
+        .collect::<Vec<_>>();
+    let error = placement::plan(policy(4, 3), shard_bytes, 1, &two, 13).err();
+    assert!(
+        matches!(error, Some(StorageError::Placement { .. })),
+        "two nodes cannot carry 7 shards within a 3-shard-per-node cap, got {error:?}"
+    );
 }
 
 #[test]

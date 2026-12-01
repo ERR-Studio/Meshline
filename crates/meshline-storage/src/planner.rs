@@ -56,17 +56,22 @@ pub fn plan(
     let total = usize::try_from(policy.total_shards()).map_err(|_| StorageError::Placement {
         reason: "shard count does not fit in this machine's usize",
     })?;
+    // 一条条带里，任何单个节点最多拿 m 片：丢一个节点最多丢 m 片，正好是这组编码能扛住的损失。
+    // 超过这个数的节点一旦挂掉，整条条带就重建不出来，所以它是硬约束，不是偏好。
+    let per_node_cap = u64::from(policy.parity_shards());
     let mut stripes = Vec::with_capacity(usize::from(stripe_count));
     for stripe in 0..stripe_count {
-        // 预算在条带之间是共享的，前面几条可能把一批小节点耗尽；只剩一个节点有地方时，
-        // 这条条带会整个落在它身上，而丢一个节点就是丢失整条条带。
-        if remaining.values().filter(|left| **left > 0).count() < 2 {
+        // 预算在条带之间是共享的：前面几条可能已经把一批小节点耗尽。有地方且还没到单片上限的
+        // 节点少于两个时，这条条带就会整个压到一个节点上。
+        let usable = remaining.values().filter(|left| **left > 0).count();
+        if usable < 2 || usable as u64 * per_node_cap < total as u64 {
             return Err(StorageError::Placement {
-                reason: "fewer than two nodes have room left for this stripe",
+                reason: "not enough nodes have room to carry this stripe within the per-node shard cap",
             });
         }
         stripes.push(plan_stripe(
             total,
+            per_node_cap,
             &mut remaining,
             stripe_seed(seed, stripe),
         )?);
@@ -76,6 +81,7 @@ pub fn plan(
 
 fn plan_stripe(
     total: usize,
+    per_node_cap: u64,
     remaining: &mut BTreeMap<NodeId, u64>,
     seed: u64,
 ) -> Result<Vec<ShardPlacement>, StorageError> {
@@ -92,7 +98,10 @@ fn plan_stripe(
             .collect::<Vec<_>>();
         ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
 
-        let has_room = |node: &NodeId| remaining.get(node).copied().unwrap_or(0) > 0;
+        let has_room = |node: &NodeId| {
+            remaining.get(node).copied().unwrap_or(0) > 0
+                && used.get(node).copied().unwrap_or(0) < per_node_cap
+        };
         let chosen = ranked
             .iter()
             .map(|(_, node)| *node)

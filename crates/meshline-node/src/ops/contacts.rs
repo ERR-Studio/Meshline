@@ -36,6 +36,7 @@ impl Node {
             if let Some(address) = self
                 .channel
                 .inner()
+                .channel_ref()
                 .listen_addresses()
                 .into_iter()
                 .find(is_dialable)

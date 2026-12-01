@@ -8,7 +8,11 @@ use libp2p::Multiaddr;
 use libp2p::identity::Keypair;
 use meshline_core::NodeId;
 use meshline_internet::{DhtConfig, DialPolicy, InternetConfig, RelayMode, endpoint_of};
+
+mod shared;
+
 use meshline_transport::PeerAddr;
+pub use shared::SharedChannel;
 
 use crate::NodeError;
 use crate::config::{ChannelName, NodeConfig};

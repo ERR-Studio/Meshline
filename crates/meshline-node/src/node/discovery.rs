@@ -1,48 +1,60 @@
-//! 发现层的唯一接线点。
+//! 发现层的唯一接线点：把本端已有的那条通道交给发现，不另起 swarm。
 //!
-//! 节点今天只决定入网阶段，还没有起发现层：`meshline-discovery` 的 `Discovery` 会自己造一条
-//! `InternetChannel` 并独占它，直接接上去会让一个进程里出现两条 swarm、两个节点标识——那违反
-//! 「一个节点一个身份」。等它给出「接受一条已有通道」的构造入口，这里换成那一次调用即可：通道与
-//! 传输种子已经在参数里，`start.rs` 只有这一个调用点。
+//! 一个进程里只能有一个 libp2p 身份（ADR-0012 的种子约定）。节点起通道、用它收发消息，然后把同
+//! 一个句柄交给发现，于是发现与消息层共用一条 swarm、一个身份、一张路由表。这里的函数体是整段
+//! 发现接线的**唯一**落点：`start.rs` 只调用它一次。
+//!
+//! 入网阶段（[`DiscoveryPlan`]）仍然描述「这次入网要走哪几步」：bootstrap 列表可能缺席，DHT 阶段
+//! 永远在。`join` 报告的是**这一次**走了几步，而 `joined == false` 不是启动失败——没有对端照样运行，
+//! 这正是 `C-DISC-3`。
 
 use std::sync::Arc;
 
-use meshline_discovery::DiscoveryPlan;
+use meshline_discovery::{Discovery, DiscoveryPlan, JoinReport, LookupPolicy};
+use meshline_internet::InternetChannel;
 
 use crate::config::NodeConfig;
 use crate::error::NodeError;
-use meshline_internet::InternetChannel;
-
-use crate::wire::ObservedChannel;
+use crate::node::{PEER_BUDGET, genesis, now_ms};
 
 /// 起发现层，交给节点。
 ///
-/// `channel` 是本端唯一那条互联网通道，`transport_seed` 是密钥文件里的传输种子——发现层的记录键
-/// 由它派生，所以两者必须是同一份身份，不能另起一份。
-///
 /// # Errors
 ///
-/// 发现层拒绝这份配置或起不来时返回错误。今天的实现只是读配置，不会失败。
+/// 创世材料校验不过、通道没有启用 DHT，或入网过程本身失败时返回错误。
 pub(crate) async fn start(
     config: &NodeConfig,
-    _channel: &Arc<ObservedChannel<InternetChannel>>,
-    _transport_seed: &[u8; 32],
-) -> Result<DiscoveryPlan, NodeError> {
-    Ok(DiscoveryPlan::for_join(config.bootstrap.available()))
+    swarm: Arc<InternetChannel>,
+) -> Result<(Discovery, DiscoveryPlan, JoinReport), NodeError> {
+    let chain = genesis::artifact(config.network.genesis.as_deref())?.chain()?;
+    let plan = DiscoveryPlan::for_join(!chain.entries(now_ms()).is_empty());
+    let mut discovery = Discovery::attach(swarm, chain, LookupPolicy::default()).map_err(|_| {
+        NodeError::Malformed {
+            what: "the transport channel has no DHT handle",
+        }
+    })?;
+    let report = discovery
+        .join(now_ms(), PEER_BUDGET)
+        .await
+        .map_err(|_| NodeError::Malformed {
+            what: "joining discovery failed",
+        })?;
+    Ok((discovery, plan, report))
 }
 
-/// 启动时公告本端的入网阶段。
+/// 启动时公告这次入网走了哪几步。
 #[must_use]
-pub(crate) fn announcement(plan: &DiscoveryPlan) -> String {
+pub(crate) fn announcement(plan: &DiscoveryPlan, report: &JoinReport) -> String {
     let stages: Vec<String> = plan
         .stages()
         .iter()
         .map(|stage| format!("{stage:?}"))
         .collect();
-    let pending = if plan.uses_dht() {
-        "; the DHT stage is pending ADR-0012"
-    } else {
-        ""
-    };
-    format!("discovery: stages [{}]{pending}", stages.join(", "))
+    format!(
+        "discovery: stages [{}], bootstrap entries {}, peers {}, seeds {}",
+        stages.join(", "),
+        report.bootstrap_entries,
+        report.bootstrap_peers,
+        report.seed_peers
+    )
 }

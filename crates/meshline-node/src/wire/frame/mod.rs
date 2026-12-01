@@ -44,16 +44,6 @@ impl NodeFrame {
         }
     }
 
-    /// 这条帧重发一次是否有副作用。
-    ///
-    /// `Hello` 每发一次都会在对端装一条新会话，`Grant` 每发一次都会再多记一条订阅，所以这两条
-    /// 只发一次；其余帧要么是纯查询、要么由消息层按消息编号去重。写失败可能发生在写了一半之后，
-    /// 重试前先看这一条，才不会把已经送达的帧再送一遍。
-    #[must_use]
-    pub const fn is_replayable(&self) -> bool {
-        !matches!(self, Self::Hello(_) | Self::Grant(_))
-    }
-
     /// 编成字节。
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {

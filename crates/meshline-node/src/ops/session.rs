@@ -104,6 +104,15 @@ impl Node {
     pub(crate) async fn accept_hello(&self, bytes: &[u8]) -> Result<(), NodeError> {
         let hello = SessionHello::from_bytes(bytes)?;
         let sender = *hello.identity();
+        // 传输层会重发一帧（开流失败可能发生在写了一半之后），所以同一个 hello 可能到两次。
+        // 按原样去重：字节相同就是同一次握手，第二次直接确认，不重装会话、不多记一份密钥。
+        {
+            let mut accepted = self.accepted_hello.lock().await;
+            if accepted.get(&sender.id()).is_some_and(|seen| seen == bytes) {
+                return Ok(());
+            }
+            accepted.insert(sender.id(), bytes.to_vec());
+        }
         let contact = self.contact_or_err(sender.id()).await?;
         let trust = PeerTrust::new(&contact.offer, &contact.registry, now_ms());
         let session = hello.accept(

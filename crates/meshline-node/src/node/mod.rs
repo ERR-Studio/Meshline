@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use meshline_core::{IdentityId, MessageId, NodeId};
 use meshline_crypto::{ContactOffer, PrekeyBundle, SharedSecret};
-use meshline_discovery::DiscoveryPlan;
+use meshline_discovery::{Discovery, DiscoveryPlan};
 use meshline_internet::InternetChannel;
 use meshline_message::{Conversation, DirectChat, MessageService};
 use tokio::sync::{Mutex, Notify, watch};
@@ -30,6 +30,8 @@ use crate::storage::StoragePlane;
 use crate::wire::{InboxQueue, ObservedChannel};
 
 pub(crate) mod discovery;
+pub(crate) mod genesis;
+mod introspect;
 
 /// 等对端材料的预算。端到端测试与真实启动都用它，所以它必须够短、也够长。
 pub const PEER_BUDGET: Duration = Duration::from_secs(10);
@@ -52,10 +54,12 @@ pub struct Node {
     pub(crate) storage: Arc<StoragePlane>,
     pub(crate) ledger: Arc<EmbeddedLedger>,
     pub(crate) message: Mutex<MessageService>,
-    pub(crate) channel: Arc<ObservedChannel<InternetChannel>>,
+    pub(crate) channel: Arc<ObservedChannel<crate::transport::SharedChannel>>,
     pub(crate) inbox: Arc<InboxQueue>,
     pub(crate) chats: Mutex<BTreeMap<IdentityId, DirectChat>>,
     pub(crate) seals: Mutex<BTreeMap<IdentityId, Vec<Arc<SharedSecret>>>>,
+    /// 每个对端最近一次被接受的 hello 原文：同一帧重发时不再重装会话。
+    pub(crate) accepted_hello: Mutex<BTreeMap<IdentityId, Vec<u8>>>,
     /// 还没取回的附件用它到达时那条会话的封装密钥钉住，握手换代不会把它挤掉。
     pub(crate) pinned_seals: Mutex<Vec<(meshline_core::BlobId, Arc<SharedSecret>)>>,
     pub(crate) bundles: Mutex<BTreeMap<IdentityId, PrekeyBundle>>,
@@ -64,7 +68,11 @@ pub struct Node {
     pub(crate) ready_seen: Notify,
     pub(crate) channels: Mutex<BTreeMap<meshline_crypto::ChannelId, HeldChannel>>,
     pub(crate) subscriptions: Mutex<Vec<meshline_crypto::ChannelId>>,
-    pub(crate) discovery: DiscoveryPlan,
+    pub(crate) discovery: Discovery,
+    /// 这次入网打算走哪几步（bootstrap 可能缺席，DHT 阶段永远在）。
+    pub(crate) discovery_plan: DiscoveryPlan,
+    /// 这次入网实际走了哪几步；没有对端不是启动失败（`C-DISC-3`）。
+    pub(crate) join: meshline_discovery::JoinReport,
     pub(crate) shutdown: watch::Sender<bool>,
     serving: Mutex<Option<JoinHandle<()>>>,
 }
@@ -103,37 +111,7 @@ impl Node {
     /// 底层通道，供测试与诊断读取路径、中继使用次数。
     #[must_use]
     pub fn channel(&self) -> &InternetChannel {
-        self.channel.inner()
-    }
-
-    /// 内容存放面。
-    #[must_use]
-    pub fn storage(&self) -> &Arc<StoragePlane> {
-        &self.storage
-    }
-
-    /// 通道上出现过的全部字节。
-    #[must_use]
-    pub fn observations(&self) -> Vec<crate::wire::Observation> {
-        self.channel.observations()
-    }
-
-    /// 账本接缝收到过的全部字节。
-    #[must_use]
-    pub fn ledger_observations(&self) -> Vec<Vec<u8>> {
-        self.ledger.observed_frames()
-    }
-
-    /// 内容存放面收到过的全部密文。
-    #[must_use]
-    pub fn storage_observations(&self) -> Vec<Vec<u8>> {
-        self.storage.observed()
-    }
-
-    /// 发现计划：bootstrap 在前（若可用），DHT 永远在。
-    #[must_use]
-    pub fn discovery_plan(&self) -> &DiscoveryPlan {
-        &self.discovery
+        self.channel.inner().channel_ref()
     }
 
     /// 停掉服务循环，等在途的一帧处理完。

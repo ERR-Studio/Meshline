@@ -98,13 +98,17 @@ impl Node {
             internet,
         )
         .await?;
-        let channel = Arc::new(ObservedChannel::new(started));
+        // 一条 swarm、一个身份：节点拿着 `Arc` 收发消息，发现层拿到的是同一个句柄。
+        let swarm = Arc::new(started);
+        let channel = Arc::new(ObservedChannel::new(transport::SharedChannel::new(
+            Arc::clone(&swarm),
+        )));
         for contact in contacts.contacts() {
-            transport::register_peer(channel.inner(), contact).await?;
+            transport::register_peer(channel.inner().swarm().as_ref(), contact).await?;
         }
 
         // 8. 发现：整段接线收敛在 `discovery::start` 一处。
-        let discovery = discovery::start(&config, &channel, keystore.node_seed()).await?;
+        let (discovery, discovery_plan, report) = discovery::start(&config, swarm).await?;
 
         let (shutdown, _) = watch::channel(false);
         let node = Arc::new(Self {
@@ -119,6 +123,7 @@ impl Node {
             inbox: Arc::new(InboxQueue::new(meshline_transport::ChannelKind::Internet)),
             chats: Mutex::new(BTreeMap::new()),
             seals: Mutex::new(BTreeMap::new()),
+            accepted_hello: Mutex::new(BTreeMap::new()),
             pinned_seals: Mutex::new(Vec::new()),
             bundles: Mutex::new(BTreeMap::new()),
             bundle_seen: Notify::new(),
@@ -127,6 +132,8 @@ impl Node {
             channels: Mutex::new(BTreeMap::new()),
             subscriptions: Mutex::new(Vec::new()),
             discovery,
+            discovery_plan,
+            join: report,
             shutdown,
             serving: Mutex::new(None),
             config,
@@ -163,7 +170,10 @@ impl Node {
                 self.local_node
             ),
         );
-        self.log(LogLevel::Info, &discovery::announcement(&self.discovery));
+        self.log(
+            LogLevel::Info,
+            &discovery::announcement(&self.discovery_plan, &self.join),
+        );
     }
 
     pub(crate) fn log(&self, level: LogLevel, message: &str) {

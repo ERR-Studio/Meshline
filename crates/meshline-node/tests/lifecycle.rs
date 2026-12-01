@@ -23,6 +23,16 @@ async fn start_announces_the_configured_roles_and_shutdown_stops_the_serve_loop(
             node.discovery_plan().uses_dht(),
             "the DHT stage is always part of joining"
         );
+        // 一个节点一个身份：发现层挂的就是节点自己那条通道。
+        assert_eq!(
+            node.discovery().local(),
+            node.node_id(),
+            "discovery shares the node's swarm and identity"
+        );
+        assert!(
+            !node.join_report().joined(),
+            "no testnet peer is reachable from a test run; that is a running state, not a failure"
+        );
         assert!(
             node.channel()
                 .local_node()
@@ -39,6 +49,40 @@ async fn start_announces_the_configured_roles_and_shutdown_stops_the_serve_loop(
         assert_eq!(again.identity(), identity);
         assert_eq!(again.node_id(), node_id);
         again.shutdown().await.expect("clean shutdown");
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn a_node_whose_genesis_artifact_is_broken_fails_loudly_at_startup() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let workspace = Workspace::new();
+        let _ = start_one(&workspace, "solo", &[RoleName::Client], false, false).await;
+
+        let dir = workspace.path().join("solo");
+        let broken = dir.join("genesis.toml");
+        std::fs::write(
+            &broken,
+            "artifact = \"nope\"\nnote = \"nope\"\npublication = \"00\"\ngenesis_keys = []\n",
+        )
+        .expect("write the broken artifact");
+        let path = dir.join("config.toml");
+        let text = std::fs::read_to_string(&path).expect("the config exists");
+        let text = text.replace(
+            "[network.nat]",
+            &format!("genesis = \"{}\"\n[network.nat]", broken.display()),
+        );
+        std::fs::write(&path, text).expect("rewrite the config");
+
+        let error = match Node::start(&path).await {
+            Ok(_) => panic!("a broken genesis artifact must stop the node"),
+            Err(error) => error,
+        };
+        assert!(
+            format!("{error}").contains("genesis"),
+            "the error names the genesis material: {error}"
+        );
     })
     .await
     .expect("bounded");

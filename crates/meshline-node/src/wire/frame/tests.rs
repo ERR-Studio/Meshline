@@ -3,18 +3,6 @@
 use super::NodeFrame;
 
 #[test]
-fn only_replayable_frames_are_retried() {
-    // `Hello` 每发一次都会建一条新会话，`Grant` 每发一次都会多记一条订阅：重发它们有副作用。
-    assert!(!NodeFrame::Hello(vec![1]).is_replayable());
-    assert!(!NodeFrame::Grant(vec![1]).is_replayable());
-    // 其余帧重发是安全的：要么是纯查询，要么由消息层按编号去重。
-    assert!(NodeFrame::PrekeyRequest.is_replayable());
-    assert!(NodeFrame::Prekey(vec![1]).is_replayable());
-    assert!(NodeFrame::Message(vec![1]).is_replayable());
-    assert!(NodeFrame::SessionReady.is_replayable());
-}
-
-#[test]
 fn every_frame_kind_round_trips() {
     let frames = [
         NodeFrame::PrekeyRequest,

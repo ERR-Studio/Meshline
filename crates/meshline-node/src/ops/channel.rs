@@ -125,6 +125,10 @@ impl Node {
             .ok_or_else(|| NodeError::UnknownContact {
                 identity: from.to_string(),
             })?;
+        // 分发信封可能因为传输层重发而到两次：同一个频道已经装好了就不再装一遍。
+        if self.subscriptions.lock().await.contains(&grant.channel()) {
+            return Ok(());
+        }
         let mut service = self.message.lock().await;
         service.install_channel_grant(&owner, &grant)?;
         drop(service);

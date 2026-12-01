@@ -23,13 +23,9 @@ impl Node {
             ),
         );
         // 刚握完手的对端偶尔会在连接事件到达之前拒绝一次开流（libp2p 的流协议协商要等连接就绪）。
-        // 可重发的帧重试有限次；不可重发的帧（建会话、发分发信封）只发一次——写失败可能发生在
-        // 写了一半之后，重发会把对端已经收下的那一条再送一遍。
-        let attempts = if frame.is_replayable() {
-            SEND_ATTEMPTS
-        } else {
-            1
-        };
+        // 重试因此对每一帧都开着，代价是收件端必须能吃掉重复：建会话（`accept_hello`）与分发信封
+        // （`install_grant`）都按原样去重，其余帧由消息层按消息编号去重。
+        let attempts = SEND_ATTEMPTS;
         let mut attempt = 0;
         loop {
             match self.channel.send(&to, &encoded).await {

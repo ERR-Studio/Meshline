@@ -15,6 +15,11 @@ pub struct NetworkSection {
     /// 观测到地址的保持时长；尚未接线的发现层会用到它。
     #[serde(default = "six_hours")]
     pub observed_addr_ttl: String,
+    /// 网络创世材料（整个网络共用，不是每台节点各填一份）。
+    ///
+    /// 不给就用随二进制发布的那份（当前是测试网材料）；给了就读这个文件，用于别的网络。
+    #[serde(default)]
+    pub genesis: Option<std::path::PathBuf>,
     /// 打洞参数。
     #[serde(default)]
     pub nat: NatSection,
@@ -26,6 +31,7 @@ impl Default for NetworkSection {
             public_addresses: Vec::new(),
             announce_external: yes(),
             observed_addr_ttl: six_hours(),
+            genesis: None,
             nat: NatSection::default(),
         }
     }

@@ -79,3 +79,64 @@ fn only_the_channel_owner_gets_a_publish_authority() {
         Err(CryptoError::WrongIdentity)
     ));
 }
+
+#[test]
+fn a_recreated_channel_carries_a_higher_epoch_and_a_new_key() {
+    let (owner, first) = owner_and_channel();
+    let subscriber = Fixture::with_seed(1);
+    assert_eq!(first.epoch(), 0, "新建的频道从第 0 代开始");
+
+    let old_grant = first
+        .grant(&owner.identity, &owner.phone, subscriber.laptop.public())
+        .expect("grant");
+    let second = Channel::recreate(owner.identity.public(), "announcements", first.epoch())
+        .expect("recreate");
+
+    // 标识不变：还是同一个频道，它名下的历史与订阅者名单都跟着走。
+    assert_eq!(second.id(), first.id());
+    // 纪元前进一格，钥匙是重新生成的一把（不是沿阶梯推出来的 K_1）。
+    assert_eq!(second.epoch(), 1);
+    let new_grant = second
+        .grant(&owner.identity, &owner.phone, subscriber.laptop.public())
+        .expect("grant");
+    assert_eq!(new_grant.epoch(), 1);
+    let old_key = old_grant
+        .open(&subscriber.laptop, owner.identity.public())
+        .expect("open");
+    let new_key = new_grant
+        .open(&subscriber.laptop, owner.identity.public())
+        .expect("open");
+    assert!(
+        !old_key.matches(&new_key),
+        "重建换的是整把钥匙，沿着 step 推不出来"
+    );
+
+    // 重建之后发布的消息带新纪元，上一代的钥匙解不开它。
+    let post = second
+        .post(&owner.identity, b"after the rebuild")
+        .expect("publish");
+    assert!(matches!(
+        post.read(owner.identity.public(), &old_key, 0),
+        Err(CryptoError::GenerationMismatch { current: 0, got: 1 })
+    ));
+    assert_eq!(
+        post.read(owner.identity.public(), &new_key, 1)
+            .expect("read"),
+        b"after the rebuild"
+    );
+
+    // 纪元接着往前推：重建第 n 次就在第 n 代。
+    let third = Channel::recreate(owner.identity.public(), "announcements", second.epoch())
+        .expect("recreate");
+    assert_eq!(third.epoch(), 2);
+    assert_eq!(third.id(), first.id());
+}
+
+#[test]
+fn a_channel_epoch_cannot_overflow() {
+    let (owner, _) = owner_and_channel();
+    assert!(matches!(
+        Channel::recreate(owner.identity.public(), "announcements", u32::MAX),
+        Err(CryptoError::EpochExhausted)
+    ));
+}

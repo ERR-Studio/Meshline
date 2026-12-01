@@ -123,6 +123,9 @@ pub enum CryptoError {
     /// 群组或 Channel 标识与密钥不匹配。
     #[error("channel key does not belong to this channel")]
     WrongChannel,
+    /// Channel 的纪元计数器已经用尽，无法再抬高一代。
+    #[error("channel epoch exhausted")]
+    EpochExhausted,
     /// 身份标识的文本形式不合法。
     #[error("invalid identity identifier text")]
     InvalidIdentityText,

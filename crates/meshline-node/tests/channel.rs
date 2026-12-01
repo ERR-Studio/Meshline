@@ -71,3 +71,107 @@ async fn a_published_channel_message_reaches_the_subscriber_and_the_subscriber_c
     .await
     .expect("bounded");
 }
+
+#[tokio::test]
+async fn a_rebuilt_channel_reaches_its_subscriber_on_the_new_epoch() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let pair = Pair::start().await;
+        session(&pair.a, &pair.b).await;
+
+        let channel = pair
+            .a
+            .create_channel("release notes", vec![pair.b.identity()])
+            .await
+            .expect("the owner creates the channel");
+        eventually("b to hold the first epoch", || async {
+            let view = pair.b.channel_view(channel).await?;
+            (!view.locked && view.epoch == 0).then_some(())
+        })
+        .await;
+
+        // 同一个名字再建一次：标识不变，纪元抬高一格，钥匙重新分发。
+        let rebuilt = pair
+            .a
+            .create_channel("release notes", vec![pair.b.identity()])
+            .await
+            .expect("the owner rebuilds the channel");
+        assert_eq!(rebuilt, channel, "重建不换频道标识");
+        eventually("b to follow the rebuild", || async {
+            let view = pair.b.channel_view(channel).await?;
+            (view.epoch == 1).then_some(())
+        })
+        .await;
+
+        // 跟上之后，重建那一代封出来的消息读得到：旧信封没有把新钥匙盖回去。
+        let id = pair
+            .a
+            .publish(channel, b"release notes: v2 ships tomorrow")
+            .await
+            .expect("publish");
+        let received = eventually("b to hold the publication", || async {
+            pair.b.received_message(&id).await
+        })
+        .await;
+        assert_eq!(received.body(), b"release notes: v2 ships tomorrow");
+    })
+    .await
+    .expect("bounded");
+}
+
+#[tokio::test]
+async fn a_creation_that_fails_halfway_still_burns_its_generation() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let pair = Pair::start().await;
+        session(&pair.a, &pair.b).await;
+
+        // 第二个收件人不是联系人：分发在第一份信封已经出门之后失败。
+        let stranger = meshline_core::IdentityId::from_bytes([0x5a; 32]);
+        pair.a
+            .create_channel("release notes", vec![pair.b.identity(), stranger])
+            .await
+            .expect_err("the second subscriber is not a contact");
+        // B 已经拿到那一代的钥匙，而 A 这边的那次建频道是失败的。
+        let aborted = eventually("b to hold the aborted generation", || async {
+            pair.b
+                .subscribed_channels()
+                .await
+                .into_iter()
+                .find(|view| view.epoch == 0 && !view.locked)
+        })
+        .await;
+        let channel = aborted.id;
+        assert_eq!(
+            pair.a
+                .channel_view(channel)
+                .await
+                .expect("the aborted attempt is recorded")
+                .epoch,
+            0
+        );
+
+        // 重试必须落在更高的一代上：拿着上一把钥匙的 B 只接受更高的纪元，同纪元的另一把会被拒。
+        let rebuilt = pair
+            .a
+            .create_channel("release notes", vec![pair.b.identity()])
+            .await
+            .expect("the retry succeeds");
+        assert_eq!(rebuilt, channel, "重试还是同一个频道");
+        eventually("b to follow the retry", || async {
+            let view = pair.b.channel_view(rebuilt).await?;
+            (view.epoch == 1 && !view.locked).then_some(())
+        })
+        .await;
+        let id = pair
+            .a
+            .publish(rebuilt, b"release notes: v1")
+            .await
+            .expect("publish");
+        let received = eventually("b to read the retried generation", || async {
+            pair.b.received_message(&id).await
+        })
+        .await;
+        assert_eq!(received.body(), b"release notes: v1");
+    })
+    .await
+    .expect("bounded");
+}

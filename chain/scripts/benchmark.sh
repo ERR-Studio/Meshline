@@ -41,4 +41,4 @@ bench/target/release/meshline-chain-bench pallet \
     --extrinsic "$EXTRINSIC" \
     --steps "$STEPS" \
     --repeat "$REPEAT" \
-    "${OUTPUT_ARGS[@]}"
+    ${OUTPUT_ARGS[@]+"${OUTPUT_ARGS[@]}"}

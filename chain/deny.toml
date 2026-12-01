@@ -68,10 +68,14 @@ allow = [
     "Unlicense",
     "CC0-1.0",
     "MPL-2.0",
-    # The polkadot-sdk crates (`sp-*`, `sc-*`, `pallet-*`, `frame-*`) are dual licensed Apache-2.0 OR
-    # this one, and Apache-2.0 alone already satisfies that choice. It is listed because cargo-deny
-    # checks each alternative in a licence expression, and the Classpath exception is what keeps the
-    # GPL from reaching binaries that link these crates.
+    # This is the **only** licence the `sc-*` client crates carry, not an alternative to one:
+    # `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 all declare exactly
+    # `GPL-3.0-or-later WITH Classpath-exception-2.0` and nothing else. The `sp-*`, `frame-*` and
+    # `pallet-*` crates beside them are plain Apache-2.0. So this entry is what admits the node's
+    # client half at all; removing it fails the gate rather than tidying an unused option. The
+    # Classpath exception is the term that lets the node link these crates without the GPL reaching
+    # the whole binary, which is how every Substrate chain ships. Review it with the project's
+    # licence sign-off (constraint B10), not on its own.
     "GPL-3.0-or-later WITH Classpath-exception-2.0",
     # webpki-roots ships Mozilla's root certificate list, which is data under this licence: it covers
     # only the certificate bundle, no code in the node or runtime.

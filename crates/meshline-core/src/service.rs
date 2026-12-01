@@ -4,6 +4,8 @@
 //! 真实实现由 `meshline-node` 在装配时注入，因此替换存储内部实现不会迫使消息服务重构，
 //! 两个服务之间也不存在编译期依赖。
 
+use alloc::vec::Vec;
+
 use crate::{BlobId, Result};
 
 /// 内容存放接缝：只搬运密文。

@@ -88,20 +88,32 @@ fn the_ceremony_refuses_to_overwrite_a_secret_file_without_the_flag() {
     );
 }
 
-/// 覆盖必须换掉整个钥匙环，且新文件从创建那一刻起就是 0600——不是写完再 `chmod`。
+/// 覆盖必须换掉整个钥匙环。
 #[test]
-fn a_forced_run_replaces_the_keys_and_leaves_the_file_at_0600() {
+fn a_forced_run_replaces_the_keys() {
     let workspace = Workspace::new();
     let first = ceremony::create(&request(workspace.path(), false)).expect("the first ceremony");
     let before = std::fs::read(&first.secret).expect("the secret file");
-    loosen(&first.secret);
-    assert_eq!(mode_of(&first.secret), 0o644, "the fixture starts too open");
     let forced = ceremony::create(&request(workspace.path(), true)).expect("--force overwrites");
     assert_ne!(
         std::fs::read(&forced.secret).expect("the new secret file"),
         before,
         "a forced run is a new keyring"
     );
+}
+
+/// 新文件从创建那一刻起就是 0600——不是写完再 `chmod`，覆盖之后也一样。
+///
+/// 只在 Unix 上成立：Windows 没有 POSIX 权限位（`mode_of` 在那边是个返回 0600 的桩），仪式拿的
+/// 是父目录继承下来的 ACL。这条与 `keystore/file.rs` 记的是同一笔欠账。
+#[cfg(unix)]
+#[test]
+fn a_forced_run_leaves_the_file_at_0600() {
+    let workspace = Workspace::new();
+    let first = ceremony::create(&request(workspace.path(), false)).expect("the first ceremony");
+    loosen(&first.secret);
+    assert_eq!(mode_of(&first.secret), 0o644, "the fixture starts too open");
+    let forced = ceremony::create(&request(workspace.path(), true)).expect("--force overwrites");
     assert_eq!(
         mode_of(&forced.secret),
         0o600,
@@ -177,6 +189,3 @@ fn loosen(path: &std::path::Path) {
 fn mode_of(_path: &std::path::Path) -> u32 {
     0o600
 }
-
-#[cfg(not(unix))]
-fn loosen(_path: &std::path::Path) {}

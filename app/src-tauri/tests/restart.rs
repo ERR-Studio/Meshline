@@ -29,11 +29,21 @@ fn a_peer_that_restarted_is_reached_again_and_the_stale_send_is_not_faked() {
     let contact_a = first_b
         .add_contact(ExchangeMode::Qr, &card_a)
         .expect("b learns a");
-    a.send_message(&contact_b.id, "第一次")
+    let first = a
+        .send_message(&contact_b.id, "第一次")
         .expect("a sends to the original b");
     eventually("the original b to hold it", || {
         let messages = first_b.messages(&contact_a.id).ok()?;
         (!messages.is_empty()).then_some(messages)
+    });
+    // 等发送端也看到「已投递」再拆 B：否则那条确认可能还在路上，第二次发送会因为「没确认」而去
+    // 重新握手，测试就变成了在赌时序。
+    eventually("a to see 第一次 delivered before b is torn down", || {
+        let messages = a.messages(&contact_b.id).ok()?;
+        messages
+            .iter()
+            .any(|message| message.id == first.id && message.state == MessageState::Delivered)
+            .then_some(messages)
     });
 
     // B 重启：同一个身份、新的进程状态（会话在内存里没了），地址也可能换了。

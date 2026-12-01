@@ -8,8 +8,12 @@ use super::{NodeClientApi, error, view};
 use crate::client::errors::ClientApiError;
 use crate::client::types::{CoinBalance, ContactView, MessageView};
 
-/// 等上一次发送被确认的窗口。信封在此之内没被确认，就当作对端的会话已经没了。
-const CONFIRM_BUDGET: std::time::Duration = std::time::Duration::from_millis(500);
+/// 等上一次发送被确认的窗口。
+///
+/// 这个数字是一笔取舍：太短会把「确认慢」（经中继、NAT 打洞后期）误判成「对端重启了」，重新握手
+/// 之后那条迟到的确认就再也解不开（接收端每台设备只留一条会话）；太长会让对端真重启之后的恢复
+/// 变得迟钝。两秒是「正常的确认几乎一定在之内、而用户已经觉得没发出去」的折中。
+const CONFIRM_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl NodeClientApi {
     /// 发一条消息：握手、发送、问状态，一步都不跳过。

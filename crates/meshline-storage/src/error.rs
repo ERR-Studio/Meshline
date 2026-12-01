@@ -56,6 +56,14 @@ pub enum StorageError {
         /// 失败原因。
         reason: &'static str,
     },
+    /// 有地方放下这条条带的节点太少：一条条带的任何节点最多拿 `m` 片。
+    #[error("only {available} nodes have room for this stripe, {required} are required")]
+    NotEnoughNodes {
+        /// 至少需要几个有地方的节点。
+        required: u32,
+        /// 现在有几个。
+        available: u32,
+    },
     /// 分片搬运失败。
     #[error("shard store failure: {reason}")]
     Store {

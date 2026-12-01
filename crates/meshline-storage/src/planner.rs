@@ -64,9 +64,11 @@ pub fn plan(
         // 预算在条带之间是共享的：前面几条可能已经把一批小节点耗尽。有地方且还没到单片上限的
         // 节点少于两个时，这条条带就会整个压到一个节点上。
         let usable = remaining.values().filter(|left| **left > 0).count();
-        if usable < 2 || usable as u64 * per_node_cap < total as u64 {
-            return Err(StorageError::Placement {
-                reason: "not enough nodes have room to carry this stripe within the per-node shard cap",
+        let required = total.div_ceil(policy.parity_shards() as usize);
+        if usable < required {
+            return Err(StorageError::NotEnoughNodes {
+                required: required as u32,
+                available: usable as u32,
             });
         }
         stripes.push(plan_stripe(

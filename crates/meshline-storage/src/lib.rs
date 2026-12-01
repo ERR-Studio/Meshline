@@ -39,7 +39,7 @@ pub mod read_path;
 pub mod reed_solomon;
 pub mod rendezvous;
 pub mod repair;
-pub mod repair_targets;
+pub(crate) mod repair_targets;
 pub mod rs_decode;
 pub mod service;
 pub mod shard;

@@ -1,69 +1,92 @@
 //! 修复落点的选择。
 //!
-//! 单独成文件是因为这里有一条容易被忽略的规则：分布是确定性的，**重算一次必然选回原来的
-//! 节点**——如果那个节点刚失联，修复就等于往黑洞里写。所以候选集必须先剔除不可达节点。
+//! 单独成文件是因为这里有两条容易被忽略的规则：落点优先放回清单记的那个节点（`apply_repair`
+//! 会把它写进新清单，所以搬走也有记录）；一个节点在一组里存的片数不能超过 `m`，否则丢它就是
+//! 丢超过校验宽度的分片。修复只搬几片，不做整条条带的容量与节点数检查——那是初次分布的事。
+
+use std::collections::BTreeMap;
 
 use meshline_core::NodeId;
 
 use crate::{
     StorageError,
     manifest::{ObjectManifest, StripeLayout},
-    placement::{self, NodeCapacity, ShardPlacement},
+    placement::NodeCapacity,
     read_path,
+    rendezvous::score,
 };
 
-/// 为一条条带缺失的分片挑新落点。
+/// 为一组缺失的分片挑新落点。
 ///
-/// 分布是确定性的：拿同一批节点重算一遍，必然选回原来那个节点——如果它正是刚失联的，重建就
-/// 等于往一个连不上的节点上写。所以先去掉不可达节点，再优先选没有存活副本的空节点；空节点不够
-/// 时退回「所有可达节点」，宁可共置也不把分片写进黑洞。
+/// 清单里的落点优先：节点可达、且这条条带在它上面已有的存活副本还没到 `m`，就原地重建，避免
+/// 无谓地改写清单。需要搬走时按「这条条带里已存几片」升序、再按 rendezvous 分数降序挑候选，
+/// 已经有 `m` 片存活副本的节点永远不会被选中。
 pub(crate) fn replacement_nodes(
     manifest: &ObjectManifest,
     layout: &StripeLayout,
     sample: &read_path::StripeSample,
     nodes: &[NodeCapacity],
     seed: u64,
-    needed: usize,
+    missing: &[u16],
 ) -> Result<Vec<NodeId>, StorageError> {
-    let alive: Vec<u16> = sample.shards.iter().map(|shard| shard.index).collect();
-    let holding: Vec<NodeId> = layout
-        .slots
+    let alive = sample
+        .shards
         .iter()
-        .filter(|slot| alive.contains(&slot.index))
-        .map(|slot| slot.node)
-        .collect();
-    let reachable: Vec<NodeCapacity> = nodes
+        .map(|shard| shard.index)
+        .collect::<Vec<_>>();
+    let mut held: BTreeMap<NodeId, u16> = BTreeMap::new();
+    for slot in &layout.slots {
+        if alive.contains(&slot.index) {
+            *held.entry(slot.node).or_insert(0) += 1;
+        }
+    }
+    let cap = manifest.policy.parity_shards();
+    let within_cap = |node: &NodeId| held.get(node).copied().unwrap_or(0) < cap;
+
+    let reachable: Vec<&NodeCapacity> = nodes
         .iter()
         .filter(|capacity| !sample.unreachable.contains(&capacity.node))
-        .copied()
+        .filter(|capacity| capacity.available_bytes >= layout.shard_bytes)
+        .filter(|capacity| within_cap(&capacity.node))
         .collect();
-    let spare: Vec<NodeCapacity> = reachable
-        .iter()
-        .filter(|capacity| !holding.contains(&capacity.node))
-        .copied()
-        .collect();
-    let candidates = if spare.len() >= 2 { spare } else { reachable };
 
-    let shard_bytes = usize::try_from(layout.shard_bytes).map_err(|_| StorageError::Internal {
-        reason: "shard size does not fit in this machine's usize",
-    })?;
-    let plan = placement::plan(
-        manifest.policy,
-        shard_bytes,
-        layout.index + 1,
-        &candidates,
-        seed.wrapping_add(usize::from(layout.index) as u64),
-    )?;
-    let placements: &[ShardPlacement] = plan.stripe(layout.index).unwrap_or(&[]);
-    let mut chosen = placements
-        .iter()
-        .map(|placement| placement.node)
-        .collect::<Vec<_>>();
-    if chosen.len() < needed {
-        return Err(StorageError::Placement {
-            reason: "the repair needs more nodes than the candidate set can hold",
-        });
+    let stripe_seed = seed.wrapping_add(u64::from(layout.index));
+    let mut order: Vec<usize> = (0..reachable.len()).collect();
+    order.sort_unstable_by(|left, right| {
+        let load = |index: usize| held.get(&reachable[index].node).copied().unwrap_or(0);
+        load(*left).cmp(&load(*right)).then_with(|| {
+            score(stripe_seed, &reachable[*right].node, layout.index)
+                .cmp(&score(stripe_seed, &reachable[*left].node, layout.index))
+                .then(reachable[*left].node.cmp(&reachable[*right].node))
+        })
+    });
+
+    let mut chosen = Vec::with_capacity(missing.len());
+    let mut used: Vec<usize> = Vec::with_capacity(missing.len());
+    for index in missing {
+        let home = layout
+            .slots
+            .iter()
+            .find(|slot| slot.index == *index)
+            .map(|slot| slot.node);
+        if let Some(home) = home
+            && !sample.unreachable.contains(&home)
+            && within_cap(&home)
+            && !chosen.contains(&home)
+        {
+            chosen.push(home);
+            continue;
+        }
+        let pick = order
+            .iter()
+            .copied()
+            .find(|candidate| !used.contains(candidate))
+            .ok_or(StorageError::NotEnoughNodes {
+                required: missing.len() as u32,
+                available: reachable.len() as u32,
+            })?;
+        used.push(pick);
+        chosen.push(reachable[pick].node);
     }
-    chosen.truncate(needed);
     Ok(chosen)
 }

@@ -73,7 +73,7 @@ impl RepairPlan {
 /// # Errors
 ///
 /// 任一条条带的存活分片少于重建门槛时返回 [`StorageError::ThresholdNotMet`]——此时数据已经
-/// 不可恢复；分片搬运或重建失败时也返回错误。
+/// 不可恢复。节点连不上或被搬走后由 `apply_repair` 写进新清单，读路径才不会对着旧落点空找。
 pub fn plan(
     store: &dyn ShardStore,
     coder: &dyn ErasureCoder,
@@ -115,13 +115,9 @@ pub fn plan(
             continue;
         }
 
+        let indexes = missing.iter().map(|slot| slot.index).collect::<Vec<_>>();
         let targets = crate::repair_targets::replacement_nodes(
-            manifest,
-            layout,
-            &sample,
-            nodes,
-            seed,
-            missing.len(),
+            manifest, layout, &sample, nodes, seed, &indexes,
         )?;
         for (slot, node) in missing.into_iter().zip(targets) {
             let shard = encoded

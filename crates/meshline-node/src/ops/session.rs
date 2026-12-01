@@ -105,13 +105,16 @@ impl Node {
         let hello = SessionHello::from_bytes(bytes)?;
         let sender = *hello.identity();
         // 传输层会重发一帧（开流失败可能发生在写了一半之后），所以同一个 hello 可能到两次。
-        // 按原样去重：字节相同就是同一次握手，第二次直接确认，不重装会话、不多记一份密钥。
+        // 只有**装好之后**才记下原文：先记后装会让一次失败的安装被第二次照原样确认，发送方于是以为
+        // 会话已经在对端装好，而实际上对端没有它。
+        if self
+            .accepted_hello
+            .lock()
+            .await
+            .get(&sender.id())
+            .is_some_and(|seen| seen == bytes)
         {
-            let mut accepted = self.accepted_hello.lock().await;
-            if accepted.get(&sender.id()).is_some_and(|seen| seen == bytes) {
-                return Ok(());
-            }
-            accepted.insert(sender.id(), bytes.to_vec());
+            return Ok(());
         }
         let contact = self.contact_or_err(sender.id()).await?;
         let trust = PeerTrust::new(&contact.offer, &contact.registry, now_ms());
@@ -126,6 +129,11 @@ impl Node {
         let mut service = self.message.lock().await;
         service.trust_device(sender, device.clone(), contact.registry.clone());
         service.install_session(&device, session);
+        drop(service);
+        self.accepted_hello
+            .lock()
+            .await
+            .insert(sender.id(), bytes.to_vec());
         Ok(())
     }
 

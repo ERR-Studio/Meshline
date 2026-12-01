@@ -149,8 +149,9 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |
 
-Windows 与 macOS 为什么不在 PR 上跑：一次要 60–90 分钟墙钟，每个 PR 都付这份等待没有意义。它们放在
-`platforms.yml` 里，每周一次、也可以手动触发（`gh workflow run platforms`）。这证明的是**能编译、能链接、
+Windows 与 macOS 为什么不在 PR 上跑：每个平台一次 5–15 分钟（Windows 实测约 12 分钟、macOS 约 5 分钟），
+每个 PR 都付这份等待没有意义。它们放在 `platforms.yml` 里，每周一次、也可以手动触发
+（`gh workflow run platforms`），所以一台平台上的位腐最晚要等到下一次周跑才知道。这证明的是**能编译、能链接、
 测试能过**，不是窗口起得来：runner 上没有显示器，也没有人点按钮。运行时该看的东西仍在上面的 webview
 差异清单里，那一栏没有因为这两个 job 变绿而缩短。
 

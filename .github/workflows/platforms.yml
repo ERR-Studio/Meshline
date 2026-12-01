@@ -1,10 +1,10 @@
 name: platforms
 
 # 规格声称三端（移动端、Linux、Windows），而平日 CI 只证明 Linux。这里每周跑一次 Windows 与 macOS，
-# 用来发现位腐：一个只在这两台上才编译的 #[cfg] 分支被改坏了，下一次合并之前就该知道。
+# 用来发现位腐：一个只在这两台上才编译的 #[cfg] 分支被改坏了。
 #
-# 为什么不挂在 pull_request 上：一次的墙钟是 60–90 分钟，而公共仓库的 hosted 分钟数虽然免费，PR 上
-# 的等待仍然要付。每周一次加手动触发，够用。
+# 代价是**延迟**：星期二合进来的坏改动，最晚要等下周一这次跑才发现。要更快就在分支上手动触发。
+# 为什么不挂在 pull_request 上：两个平台各自 5–15 分钟，每个 PR 都付这份等待不值得。
 on:
   schedule:
     - cron: '0 3 * * 1'
@@ -28,7 +28,8 @@ jobs:
     name: native (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # 冷缓存下这是两次完整的依赖图编译（根工作区的 libp2p 全家 + 外壳的 Tauri）、两遍测试、一次
-    # release 构建。Windows 实测约 12 分钟、macOS 约 5 分钟；60 分钟留余量，也避免挂住的 job 占队列。
+    # release 构建。实测 Windows 约 12 分钟、macOS 约 5 分钟；60 分钟是冷缓存与 runner 变慢时的余量，
+    # 也避免一个挂住的 job 占住队列。
     timeout-minutes: 60
     strategy:
       # 两个平台各自独立：Windows 红了不该把 macOS 的结果藏起来。

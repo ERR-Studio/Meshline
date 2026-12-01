@@ -67,18 +67,40 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: no runner outside the GitHub-hosted images
-        # 公开仓库 + 自托管的 runner = fork PR 在别人的机器上执行任意代码。这条规则要能失败，而不是
-        # 只活在一句注释里。
+      - name: runners are GitHub-hosted images only
+        # 公开仓库 + 自家机器上的 runner = fork PR 的代码在别人机器上执行。所以这里不是「不要写
+        # 某个字符串」，而是白名单：`runs-on` 与矩阵里的 `os` 只能取这几张 GitHub 托管的镜像。
         #
         # 待查的字符串在下面被拆成两半再拼起来：写成整串的话，这个 grep 会匹配到它自己那一行。
+        # 匹配锚在行首（允许缩进），所以脚本自己那几行里出现的 `runs-on:` 不会被当成配置。
         run: |
           needle="self""-hosted"
+          allowed='^(ubuntu-latest|ubuntu-24\.04|windows-latest|macos-latest|macos-14|macos-15|\$\{\{matrix\.os\}\})$'
+          hosted='ubuntu-latest|ubuntu-24.04|windows-latest|macos-latest|macos-14|macos-15'
+          fail=0
           if grep -rnF -- "$needle" .github/workflows/; then
-            echo "::error::a workflow selects a $needle runner; this repository runs on hosted images only"
-            exit 1
+            echo "::error::a workflow names a $needle runner; this repository runs on hosted images only"
+            fail=1
           fi
-          echo "no workflow selects a $needle runner"
+          while IFS= read -r line; do
+            value=$(printf '%s' "${line##*runs-on: }" | tr -d '[:space:]')
+            if ! printf '%s' "$value" | grep -Eq "$allowed"; then
+              echo "::error::runner '$value' is not a GitHub-hosted image: $line"
+              fail=1
+            fi
+          done < <(grep -rnE '^ *runs-on: ' .github/workflows/)
+          while IFS= read -r line; do
+            list=$(printf '%s' "${line##*os: [}")
+            list=${list%]}
+            for value in ${list//,/ }; do
+              if ! printf '%s' "$value" | grep -Eq "^($hosted)$"; then
+                echo "::error::matrix runner '$value' is not a GitHub-hosted image: $line"
+                fail=1
+              fi
+            done
+          done < <(grep -rnE '^ *os: \[' .github/workflows/)
+          if [ "$fail" -ne 0 ]; then exit 1; fi
+          echo "every job runs on a GitHub-hosted image"
 
       - name: cargo fmt --all --check
         run: cargo fmt --all --check

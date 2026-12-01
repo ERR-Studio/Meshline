@@ -44,14 +44,47 @@ pub async fn rpc(
         .map_err(|e| format!("{method} failed: {e}"))
 }
 
-pub async fn best_number(client: &Client) -> Result<BlockNumber, String> {
-    let header = rpc(client, "chain_getHeader", rpc_params![]).await?;
+fn header_number(header: &Value) -> Result<BlockNumber, String> {
     let number = header
         .get("number")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("no block number in {header}"))?;
     BlockNumber::from_str_radix(number.trim_start_matches("0x"), 16)
         .map_err(|e| format!("bad block number {number}: {e}"))
+}
+
+pub async fn best_number(client: &Client) -> Result<BlockNumber, String> {
+    header_number(&rpc(client, "chain_getHeader", rpc_params![]).await?)
+}
+
+/// The number of the block the node has *finalized*, which is GRANDPA's answer and not the best
+/// block's: a node that only produced blocks would report a head that never moves.
+pub async fn finalized_number(client: &Client) -> Result<BlockNumber, String> {
+    let hash = rpc(client, "chain_getFinalizedHead", rpc_params![]).await?;
+    let hash = hash
+        .as_str()
+        .ok_or_else(|| format!("no finalized hash in {hash}"))?;
+    header_number(&rpc(client, "chain_getHeader", rpc_params![hash]).await?)
+}
+
+/// Wait until GRANDPA has finalized at least block `at_least`.
+pub async fn wait_for_finality(
+    client: &Client,
+    at_least: BlockNumber,
+) -> Result<BlockNumber, String> {
+    let deadline = tokio::time::Instant::now() + BLOCK_TIMEOUT;
+    loop {
+        let number = finalized_number(client).await?;
+        if number >= at_least {
+            return Ok(number);
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err(format!(
+                "no block finalized within {BLOCK_TIMEOUT:?}, stuck at #{number}"
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
 }
 
 /// Wait until the node has produced at least `at_least` blocks.

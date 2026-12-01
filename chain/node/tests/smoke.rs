@@ -57,23 +57,38 @@ async fn a_charge_lands_in_a_block_and_emits_its_event() -> Result<(), String> {
     )
     .await?;
 
-    // The charge is in the next block at the earliest, so wait past the one that was best.
-    let landed_after = wait_for_blocks(&client, before + 1).await?;
+    // The charge is in the next block at the earliest, so wait past the one that was best and then
+    // scan forward: a block can be skipped by the gap between two polls, and re-reading one number
+    // forever would miss a charge that did land.
+    let mut next = wait_for_blocks(&client, before + 1).await?;
     let mut last_error = String::from("no block hash reported");
-    for _ in 0..20 {
-        let hash = rpc(&client, "chain_getBlockHash", rpc_params![landed_after])
+    for _ in 0..40 {
+        let best = rpc(&client, "chain_getHeader", rpc_params![])
             .await?
-            .as_str()
-            .and_then(|h| unhex(h).ok())
-            .and_then(|b| <H256 as Decode>::decode(&mut &b[..]).ok())
-            .ok_or_else(|| "the node did not report the best block hash".to_string())?;
-        match charged_event(&client, hash).await {
-            Ok(event) => {
-                println!("block #{landed_after} carries the charge");
-                println!("event: Ledger::{event:?}");
-                return Ok(());
+            .get("number")
+            .and_then(Value::as_str)
+            .and_then(|n| u32::from_str_radix(n.trim_start_matches("0x"), 16).ok())
+            .ok_or_else(|| "the node did not report a best header".to_string())?;
+        while next <= best {
+            let hash = rpc(&client, "chain_getBlockHash", rpc_params![next])
+                .await?
+                .as_str()
+                .and_then(|h| unhex(h).ok())
+                .and_then(|b| <H256 as Decode>::decode(&mut &b[..]).ok())
+                .ok_or_else(|| "the node did not report a block hash".to_string())?;
+            match charged_event(&client, hash).await {
+                Ok(event) => {
+                    println!("block #{next} carries the charge");
+                    println!("event: Ledger::{event:?}");
+                    // Finality, not just production: a node that only authored blocks would pass
+                    // every check above and never finalize anything.
+                    let finalized = wait_for_finality(&client, next).await?;
+                    println!("finalized at #{finalized}");
+                    return Ok(());
+                }
+                Err(e) => last_error = e,
             }
-            Err(e) => last_error = e,
+            next += 1;
         }
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }

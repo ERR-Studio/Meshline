@@ -152,39 +152,57 @@ pub fn new_full(config: Configuration) -> Result<TaskManager, ServiceError> {
             gap_sync_body_policy: None,
         })?;
 
-    if config.role.is_authority() {
-        crate::consensus::spawn_authoring(crate::consensus::Authoring {
-            config: &config,
-            client: client.clone(),
-            transaction_pool: transaction_pool.clone(),
-            select_chain,
-            block_import,
-            keystore: keystore_container.keystore(),
-            grandpa_link,
-            notification_service,
-            sync_service: sync_service.clone(),
-            network: network.clone(),
-            genesis_hash,
-            task_manager: &mut task_manager,
-        })?;
-    }
+    // GRANDPA's protocol name comes from the genesis hash and the chain id, and both are only
+    // borrowable while `config` is still here: `spawn_tasks` takes it by value.
+    let protocol_name =
+        sc_consensus_grandpa::protocol_standard_name(&genesis_hash, &config.chain_spec);
+    let node_name = config.network.node_name.clone();
+    let role = config.role;
+    let force_authoring = config.force_authoring;
+    let prometheus = config.prometheus_config.clone();
 
     let _rpc_handlers = sc_service::spawn_tasks(SpawnTasksParams {
         config,
-        client,
+        client: client.clone(),
         backend,
         task_manager: &mut task_manager,
         keystore: keystore_container.keystore(),
-        transaction_pool,
+        transaction_pool: transaction_pool.clone(),
         // `spawn_tasks` already registers `system`, `chain`, `state` and `author`. A Meshline
         // specific RPC (querying `Ledger::Escrows`, say) would be merged here.
         rpc_builder: Box::new(|_| Ok(jsonrpsee::RpcModule::new(()))),
-        network,
+        network: network.clone(),
         system_rpc_tx,
         tx_handler_controller,
         sync_service: sync_service.clone(),
         telemetry: None,
         tracing_execute_block: None,
+    })?;
+
+    // Consensus starts *after* `spawn_tasks`, and that order is load-bearing: `spawn_tasks` is what
+    // seeds the keystore from `--alice` and friends, through
+    // `sp_session::generate_initial_session_keys`. A GRANDPA voter that starts before its key is
+    // there finds no local authority in the round it opens, silently declines to vote in it
+    // (`voting.is_active()` is false, so the round jumps straight to `Prevoted`), and never
+    // finalizes anything. Aura survives the same race because its worker looks the key up per slot.
+    //
+    // Finality runs on every node; `spawn_consensus` starts Aura only for an authority.
+    crate::consensus::spawn_consensus(crate::consensus::Authoring {
+        role,
+        node_name,
+        protocol_name,
+        force_authoring,
+        prometheus,
+        client,
+        transaction_pool,
+        select_chain,
+        block_import,
+        keystore: keystore_container.keystore(),
+        grandpa_link,
+        notification_service,
+        sync_service,
+        network,
+        task_manager: &mut task_manager,
     })?;
 
     Ok(task_manager)

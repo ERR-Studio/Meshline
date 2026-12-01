@@ -98,18 +98,38 @@ assemble the signed payload by hand.
 
 | extrinsic | source | ref time | reads / writes | proof |
 | --- | --- | --- | --- | --- |
-| `send_message` | measured | 123.20 µs | 11 / 3 | 745 B |
-| `record_storage_write` | measured | 78.93 µs | 10 / 2 | 643 B |
-| `expire_quota` | measured | 16.19 µs | 2 / 1 | 212 B |
+| `send_message` | measured + counted allowance | 122.06 µs | 11 / 3 (+2 / +4) | 8 799 B (+700 B) |
+| `record_storage_write` | measured + counted allowance | 77.56 µs | 10 / 2 (+2 / +4) | 6 196 B (+700 B) |
+| `expire_quota` | measured | 16.16 µs | 2 / 1 | 3 553 B |
 | `register_tombstone` | hand-counted | — | 2 / 2 | 4 KiB bound |
 | `refund_escrow` | hand-counted | — | 1 / 1 + transfer | 2 KiB bound |
 
-The measured values are the analysed execution time and proof size plus the database cost of the
-storage accesses the benchmark recorded, which is how generated FRAME weight files are shaped. They
-were taken 2026-12-01 on a 4 vCPU cloud machine against polkadot-sdk `2611.0.0`, 30 steps × 20
-repeats; `frame-benchmarking` definitions live in `pallets/ledger/src/benchmarks.rs` behind the
-`runtime-benchmarks` feature. Re-measure on the hardware that matters before any real deployment:
-these numbers are relative to one machine.
+A measured weight is the analysed execution time plus the proof size the CLI **calculated** for the
+benchmark's storage accesses, plus the database cost of those accesses — the shape a generated FRAME
+weight file has. The calculated size is the bound and the recorded one is not: the CLI reports both,
+and only the calculated figure rounds every accessed item up to its maximum encoded length (8 799 B
+against 745 B recorded for `send_message`).
+
+### The quota branch is counted, not measured
+
+`send_message` and `record_storage_write` have two fee paths: the payer's balance, and an activation
+quota. The benchmark reaches only the first. It grants a quota and funds the pool, and the charge
+does call the treasury for headroom — but `T::QuotaBudget::quota_headroom()` is
+`ReleasedThisWindow * quota_pool_bp / 10_000 - QuotaRedeemedThisWindow`, and the treasury releases
+nothing before its first monthly window, so headroom is zero at genesis and `spend_quota` pays
+nothing. The benchmark's own storage list shows it: `Ledger::Quotas` appears as a read with no write.
+
+The branch cannot be seeded from here either: the treasury depends on this pallet, so the ledger
+benchmark has no way to reach `ReleasedThisWindow` without a dependency cycle. So `weights.rs`
+carries `quota_covered_allowance()` — two reads and four writes, counted item by item from
+`quota::spend_quota` (the pool balance read and the pool account write, the `Quotas` write, the
+treasury counter write, and the read and write of `Ledger::QuotaRedeemed`) plus 700 B of proof. It is
+an allowance, and it is labelled as one.
+
+**What would make it measured:** the treasury needs to expose a benchmark-only way to seed its
+release window — a `#[cfg(feature = "runtime-benchmarks")]` hook on the `QuotaBudget` trait, or a
+`BenchmarkHelper`. Then the benchmark's setup sets headroom and the charge takes the quota path for
+real, and this section, the allowance and the caveat all go away.
 
 ### Regenerating
 
@@ -118,12 +138,20 @@ cd chain
 scripts/benchmark.sh                                # every benchmarked ledger extrinsic
 scripts/benchmark.sh pallet_meshline_ledger send_message
 STEPS=100 REPEAT=50 scripts/benchmark.sh            # a longer run
+OUTPUT=/tmp/w.rs scripts/benchmark.sh               # also write the generated weight file
 ```
 
-The script prints a `Time ~= …`, `Reads`, `Writes` and `Recorded proof Size` block per extrinsic;
-those four numbers, rounded up, are what goes into `pallets/ledger/src/weights.rs`. The CLI's
-`--output` mode is not used because it rewrites the file in the `WeightInfo<T>` shape, and this
-pallet's call sites use the plain-function shape.
+The measurement tool's build needs libclang (`apt install libclang-dev`, or point `LIBCLANG_PATH` at
+the directory holding `libclang.so`): one of `frame-benchmarking-cli`'s transitive dependencies runs
+bindgen.
+
+The script prints a `Time ~= …`, `Reads`, `Writes` and `Recorded proof Size` block per extrinsic.
+Two of those four are not what goes into `pallets/ledger/src/weights.rs`: the time and the read and
+write counts are, but the proof component is the CLI's calculated worst case, which the script's
+output does not show. Add `--output <path>` to the measurement command to get it — the generated file
+prints `Measured`/`Estimated` per extrinsic, and `Estimated` is the number for `weights.rs`. The
+generated file itself is not used in place: it has the `WeightInfo<T>` shape, and this pallet's call
+sites use plain functions.
 
 Two things about the tool are deliberate:
 

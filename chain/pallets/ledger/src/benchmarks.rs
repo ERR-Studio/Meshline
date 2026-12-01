@@ -1,9 +1,12 @@
 //! `frame-benchmarking` definitions for the ledger's charge extrinsics.
 //!
-//! Each definition measures the *worst* path the extrinsic can take, because that is what the
-//! weight has to cover: `send_message` and `record_storage_write` are run with a quota that covers
-//! the whole charge, which is the branch that touches the quota record, the pool balance and the
-//! treasury's redemption budget in addition to the ordinary transfer.
+//! Each definition measures the path the extrinsic actually takes today. For `send_message` and
+//! `record_storage_write` the setup grants a quota and funds the pool, so the charge asks the
+//! treasury for headroom exactly as it does in production — but the treasury releases nothing
+//! before its first monthly window, so the headroom is zero at genesis and the fee falls back to
+//! the payer. The benchmark therefore measures the fee-from-payer branch; `weights.rs`
+//! `quota_covered_allowance` carries the counted difference for the branch where a quota does pay,
+//! which no benchmark can reach without a dependency cycle (the treasury depends on this pallet).
 //!
 //! `expire_quota` cannot be measured by waiting out `quota_validity_secs`, and `T::Time` is a read
 //! clock with no setter, so the setup advances the timestamp pallet's clock past a short validity
@@ -35,7 +38,9 @@ benchmarks! {
     send_message {
         let caller: T::AccountId = whitelisted_caller();
         T::Currency::mint_into(&caller, FUNDING).map_err(|_| "funding the caller failed")?;
-        // The quota path is the expensive one: the fee comes out of the pool instead of the payer.
+        // A quota and a funded pool, so `spend_quota` runs its real path: the pool balance, the
+        // treasury's headroom and the quota row are all touched, and the fee comes out of the pool
+        // whenever the treasury has headroom.
         let pool = T::QuotaPool::get();
         T::Currency::mint_into(&pool, FUNDING).map_err(|_| "funding the quota pool failed")?;
         Pallet::<T>::grant_quota(&caller, NANO_PER_COIN / 2)

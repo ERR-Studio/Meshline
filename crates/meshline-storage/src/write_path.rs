@@ -79,14 +79,14 @@ impl StorageService {
     /// # Errors
     ///
     /// 编码、分布或分片搬运失败时返回错误；此时不会留下清单。
-    pub fn store_ciphertext(
+    pub async fn store_ciphertext(
         &self,
         ciphertext: &Ciphertext,
         policy: ErasurePolicy,
     ) -> Result<ObjectManifest, StorageError> {
         let blob = self.ids.mint(ciphertext);
         let encoded = self.coder.encode(ciphertext, policy)?;
-        self.publish(blob, encoded)
+        self.publish(blob, encoded).await
     }
 
     /// 存放一份明文：先本地加密，再对密文分片与纠删编码（C-STO-2 的顺序）。
@@ -94,7 +94,7 @@ impl StorageService {
     /// # Errors
     ///
     /// 加密、编码、分布或分片搬运失败时返回错误；明文不会以任何形式离开本端。
-    pub fn store_plaintext(
+    pub async fn store_plaintext(
         &self,
         sealer: &dyn ContentSealer,
         plaintext: &[u8],
@@ -104,10 +104,10 @@ impl StorageService {
         let ciphertext = sealed.ciphertext();
         let blob = self.ids.mint(ciphertext);
         let encoded = self.coder.encode(ciphertext, policy)?;
-        self.publish(blob, encoded)
+        self.publish(blob, encoded).await
     }
 
-    fn publish(
+    async fn publish(
         &self,
         blob: BlobId,
         encoded: EncodedObject,
@@ -120,13 +120,9 @@ impl StorageService {
                 reason: "the encoder produced no stripes",
             })?
             .shard_bytes;
-        let plan = placement::plan(
-            encoded.policy,
-            shard_bytes,
-            stripe_count,
-            &self.nodes,
-            self.seed,
-        )?;
+        // 落点每次写入时重新问一次：联系人会变，对端容量也会变。
+        let nodes = self.peers.nodes().await;
+        let plan = placement::plan(encoded.policy, shard_bytes, stripe_count, &nodes, self.seed)?;
         let manifest = ObjectManifest::new(blob, FIRST_GENERATION, &encoded, &plan)?;
         for stripe in &encoded.stripes {
             for shard in &stripe.shards {
@@ -136,7 +132,7 @@ impl StorageService {
                             reason: "the placement plan is missing a shard index",
                         })?;
                 let key = manifest.key(stripe.index, shard.index);
-                self.store.put(&node, &key, &shard.bytes)?;
+                self.store.put(&node, &key, &shard.bytes).await?;
             }
         }
         self.objects.insert(

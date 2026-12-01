@@ -94,6 +94,7 @@ flowchart BT
     message --> crypto
     storage["meshline-storage"] --> core
     storage --> incentive
+    storage --> transport
     node["meshline-node"]
     node --> transport
     node --> crypto
@@ -117,7 +118,10 @@ flowchart BT
   「发现挂在互联网通道之上」，而不是让 internet 反向依赖 discovery（那会形成环），也不是各建一条
   swarm（那会让节点出现两套身份）。记录语义、bootstrap 版本链、查询策略仍在 discovery，
   internet 只提供 `kad` 行为与记录存取句柄。
-- `meshline-message` 依赖 core + transport + crypto，`meshline-storage` 依赖 core + incentive；两者互为平级。
+- `meshline-message` 依赖 core + transport + crypto，`meshline-storage` 依赖 core + incentive +
+  transport；两者互为平级，彼此之间没有编译期依赖（`C-MSG-1`）。
+- `meshline-storage` 需要 transport，是因为跨节点搬运只经 `Channel` trait（`C-LINK-2`）：它不知道
+  链路是互联网、蓝牙还是 LoRa，也不 import 任何一种链路实现。
   message 依赖 crypto 是因为它必须**先封装再上路**：正文与信封字段都由 `meshline_crypto` 的
   `Sealer` 封好之后才交给账本与通道，封装不能挪到别的 crate 里做。
 - 消息服务与激励链之间没有编译期依赖：上链与墓碑走 `meshline-message` 公开的 `LedgerPort` 接缝，

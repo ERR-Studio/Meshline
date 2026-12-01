@@ -1,5 +1,7 @@
 //! 节点之间的一帧，以及把消息服务的报文装进这一层外壳的通道包装。
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use meshline_core::NodeId;
 use meshline_transport::{
@@ -13,6 +15,8 @@ const KIND_HELLO: u8 = 2;
 const KIND_GRANT: u8 = 3;
 const KIND_MESSAGE: u8 = 4;
 const KIND_SESSION_READY: u8 = 5;
+const KIND_SHARD_REQUEST: u8 = 6;
+const KIND_SHARD_REPLY: u8 = 7;
 
 /// 节点之间的一帧。
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -29,6 +33,10 @@ pub enum NodeFrame {
     Message(Vec<u8>),
     /// 「本端已经接受你的会话」。没有载荷，只用来让发起方不必猜时机。
     SessionReady,
+    /// 一条分片请求（`meshline-storage` 的帧字节）。
+    ShardRequest(Vec<u8>),
+    /// 一条分片回执。只交给在等它的那次请求，不触发任何应答。
+    ShardReply(Vec<u8>),
 }
 
 impl NodeFrame {
@@ -40,7 +48,9 @@ impl NodeFrame {
             Self::Prekey(bytes)
             | Self::Hello(bytes)
             | Self::Grant(bytes)
-            | Self::Message(bytes) => bytes.len(),
+            | Self::Message(bytes)
+            | Self::ShardRequest(bytes)
+            | Self::ShardReply(bytes) => bytes.len(),
         }
     }
 
@@ -54,6 +64,8 @@ impl NodeFrame {
             Self::Grant(bytes) => (KIND_GRANT, bytes),
             Self::Message(bytes) => (KIND_MESSAGE, bytes),
             Self::SessionReady => (KIND_SESSION_READY, &[]),
+            Self::ShardRequest(bytes) => (KIND_SHARD_REQUEST, bytes),
+            Self::ShardReply(bytes) => (KIND_SHARD_REPLY, bytes),
         };
         let mut out = Vec::with_capacity(1 + body.len());
         out.push(kind);
@@ -79,6 +91,8 @@ impl NodeFrame {
             KIND_GRANT => Ok(Self::Grant(body)),
             KIND_MESSAGE => Ok(Self::Message(body)),
             KIND_SESSION_READY => Ok(Self::SessionReady),
+            KIND_SHARD_REQUEST => Ok(Self::ShardRequest(body)),
+            KIND_SHARD_REPLY => Ok(Self::ShardReply(body)),
             _ => Err(ChannelError::Malformed {
                 kind: ChannelKind::Internet,
                 reason: "unknown node frame kind",
@@ -120,6 +134,49 @@ impl Channel for MessagePort<'_> {
 
     async fn recv(&self) -> Result<Inbound, ChannelError> {
         self.inner.recv().await
+    }
+
+    async fn register(&self, addr: &PeerAddr) -> Result<(), ChannelError> {
+        self.inner.register(addr).await
+    }
+}
+
+/// 把存储服务的分片帧装进节点帧的外壳。
+///
+/// 与 [`MessagePort`] 同一个道理：分片帧自己有一个用途字节，而节点帧也有一个，直接放在通道上
+/// 收件端分不清谁是谁。远端分片仓库只发不收，入站方向由节点服务循环分拣后交给它。
+pub struct ShardPort {
+    inner: Arc<dyn Channel>,
+}
+
+impl ShardPort {
+    /// 包住一条真实通道。
+    #[must_use]
+    pub fn new(inner: Arc<dyn Channel>) -> Self {
+        Self { inner }
+    }
+}
+
+#[async_trait]
+impl Channel for ShardPort {
+    fn kind(&self) -> ChannelKind {
+        self.inner.kind()
+    }
+
+    fn capability(&self) -> meshline_transport::Capability {
+        self.inner.capability()
+    }
+
+    async fn send(&self, peer: &NodeId, payload: &[u8]) -> Result<Receipt, ChannelError> {
+        let framed = NodeFrame::ShardRequest(payload.to_vec()).encode();
+        self.inner.send(peer, &framed).await
+    }
+
+    async fn recv(&self) -> Result<Inbound, ChannelError> {
+        Err(ChannelError::Unavailable {
+            kind: self.inner.kind(),
+            pending: "the shard port only sends; the node's serve loop routes inbound replies",
+        })
     }
 
     async fn register(&self, addr: &PeerAddr) -> Result<(), ChannelError> {

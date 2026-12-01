@@ -47,10 +47,10 @@ impl RepairPlan {
     /// # Errors
     ///
     /// 任一分片搬运失败时返回错误，已经写成的分片保留。
-    pub fn apply(&self, store: &dyn ShardStore) -> Result<(), StorageError> {
+    pub async fn apply(&self, store: &dyn ShardStore) -> Result<(), StorageError> {
         for (target, shard) in &self.replacements {
             let key = ShardKey::new(self.blob, self.generation, target.stripe, target.index);
-            store.put(&target.node, &key, &shard.bytes)?;
+            store.put(&target.node, &key, &shard.bytes).await?;
         }
         Ok(())
     }
@@ -74,7 +74,7 @@ impl RepairPlan {
 ///
 /// 任一条条带的存活分片少于重建门槛时返回 [`StorageError::ThresholdNotMet`]——此时数据已经
 /// 不可恢复。节点连不上或被搬走后由 `apply_repair` 写进新清单，读路径才不会对着旧落点空找。
-pub fn plan(
+pub async fn plan(
     store: &dyn ShardStore,
     coder: &dyn ErasureCoder,
     manifest: &ObjectManifest,
@@ -85,7 +85,7 @@ pub fn plan(
     let mut replacements = Vec::new();
 
     for layout in &manifest.stripes {
-        let sample = read_path::sample_stripe(store, manifest, layout)?;
+        let sample = read_path::sample_stripe(store, manifest, layout).await?;
         let have = sample.shards.len();
         if have >= layout.slots.len() {
             continue;

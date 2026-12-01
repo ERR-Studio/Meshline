@@ -34,7 +34,7 @@ pub struct StripeSample {
 /// # Errors
 ///
 /// 某一片的字节与摘要不符时返回错误。
-pub fn sample_stripe(
+pub async fn sample_stripe(
     store: &dyn ShardStore,
     manifest: &ObjectManifest,
     layout: &StripeLayout,
@@ -42,9 +42,15 @@ pub fn sample_stripe(
     let mut shards = Vec::with_capacity(layout.slots.len());
     let mut unreachable = Vec::new();
     for slot in &layout.slots {
-        let bytes = match store.get(&slot.node, &manifest.key(layout.index, slot.index)) {
+        let key = manifest.key(layout.index, slot.index);
+        let bytes = match store.get(&slot.node, &key, slot.digest).await {
             Ok(Some(bytes)) => bytes,
             Ok(None) => continue,
+            Err(StorageError::DigestMismatch { index }) => {
+                // 损坏不是「取不到」：把一段与清单不符的字节当成缺片放过去，等于让损坏悄悄
+                // 降级成一次容量不足。这里立刻失败关闭。
+                return Err(StorageError::DigestMismatch { index });
+            }
             Err(_) => {
                 if !unreachable.contains(&slot.node) {
                     unreachable.push(slot.node);
@@ -75,15 +81,15 @@ pub fn sample_stripe(
 /// # Errors
 ///
 /// 某一片的字节与摘要不符时返回错误。
-pub fn sample(
+pub async fn sample(
     store: &dyn ShardStore,
     manifest: &ObjectManifest,
 ) -> Result<Vec<StripeSample>, StorageError> {
-    manifest
-        .stripes
-        .iter()
-        .map(|layout| sample_stripe(store, manifest, layout))
-        .collect()
+    let mut samples = Vec::with_capacity(manifest.stripes.len());
+    for layout in &manifest.stripes {
+        samples.push(sample_stripe(store, manifest, layout).await?);
+    }
+    Ok(samples)
 }
 
 /// 按清单重建密文。
@@ -91,14 +97,14 @@ pub fn sample(
 /// # Errors
 ///
 /// 任一条条带的可用分片少于门槛，或重建失败时返回错误。
-pub fn recover_ciphertext(
+pub async fn recover_ciphertext(
     store: &dyn ShardStore,
     coder: &dyn ErasureCoder,
     manifest: &ObjectManifest,
 ) -> Result<Ciphertext, StorageError> {
     let mut bytes = Vec::new();
     for layout in &manifest.stripes {
-        let sample = sample_stripe(store, manifest, layout)?;
+        let sample = sample_stripe(store, manifest, layout).await?;
         let have = sample.shards.len();
         let need = manifest.threshold();
         if have < usize::from(need) {
@@ -129,12 +135,12 @@ pub fn recover_ciphertext(
 /// # Errors
 ///
 /// 重建失败，或密文无法用当前密钥解开时返回错误。
-pub fn recover_plaintext(
+pub async fn recover_plaintext(
     store: &dyn ShardStore,
     coder: &dyn ErasureCoder,
     sealer: &dyn ContentSealer,
     manifest: &ObjectManifest,
 ) -> Result<Vec<u8>, StorageError> {
-    let ciphertext = recover_ciphertext(store, coder, manifest)?;
+    let ciphertext = recover_ciphertext(store, coder, manifest).await?;
     sealer.open(&ciphertext)
 }

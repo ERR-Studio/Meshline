@@ -6,6 +6,9 @@
 
 #![allow(dead_code)]
 
+#[allow(unused_imports)]
+pub use own::Own;
+mod own;
 mod workspace;
 
 use std::sync::Arc;
@@ -105,7 +108,7 @@ pub async fn pair_in(
         .map(NodeCapacity::unlimited)
         .collect::<Vec<_>>();
     let service = StorageService::in_memory(nodes, 7);
-    let plane = Arc::new(StoragePlane::new(Arc::new(service), None));
+    let plane = Arc::new(StoragePlane::new(Arc::new(service), None).expect("the storage worker"));
     let a = Node::start_with_plane(&config_a, Some(Arc::clone(&plane)))
         .await
         .expect("node a starts");

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{XorSealer, nodes, payload, policy};
+use common::{XorSealer, done, nodes, payload, policy};
 use meshline_storage::{ReedSolomon, StorageService};
 
 fn assert_round_trip(len: usize, data_shards: u16, parity_shards: u16) {
@@ -11,9 +11,7 @@ fn assert_round_trip(len: usize, data_shards: u16, parity_shards: u16) {
     let plaintext = payload(len);
     let policy = policy(data_shards, parity_shards);
 
-    let manifest = service
-        .store_plaintext(&sealer, &plaintext, policy)
-        .expect("store");
+    let manifest = done(service.store_plaintext(&sealer, &plaintext, policy)).expect("store");
     assert_eq!(manifest.policy, policy);
     assert_eq!(manifest.stripe_count, 1, "small objects are one stripe");
     assert_eq!(
@@ -21,8 +19,7 @@ fn assert_round_trip(len: usize, data_shards: u16, parity_shards: u16) {
         policy.total_shards()
     );
 
-    let recovered = service
-        .retrieve_plaintext(&sealer, &manifest.blob)
+    let recovered = done(service.retrieve_plaintext(&sealer, &manifest.blob))
         .expect("retrieve")
         .expect("visible");
     assert_eq!(recovered, plaintext, "round trip failed at {len} bytes");
@@ -70,8 +67,7 @@ fn a_large_object_round_trips() {
 #[test]
 fn shards_are_spread_across_nodes() {
     let service = StorageService::in_memory(nodes(8), 11);
-    let manifest = service
-        .store_plaintext(&XorSealer(0xff), &payload(4096), policy(4, 4))
+    let manifest = done(service.store_plaintext(&XorSealer(0xff), &payload(4096), policy(4, 4)))
         .expect("store");
 
     let slots = &manifest.stripes[0].slots;
@@ -90,8 +86,7 @@ fn a_missing_object_is_reported_as_absent() {
     let service = StorageService::in_memory(nodes(4), 3);
     let absent = meshline_core::BlobId::from_bytes([9; meshline_core::BlobId::LEN]);
     assert!(
-        service
-            .retrieve_ciphertext(&absent)
+        done(service.retrieve_ciphertext(&absent))
             .expect("lookup")
             .is_none()
     );

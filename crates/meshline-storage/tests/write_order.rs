@@ -5,6 +5,7 @@
 
 mod common;
 
+use common::done;
 use common::nodes;
 use common::{Call, Recorder, RecordingCoder, RecordingSealer, XorSealer, payload, policy};
 use meshline_storage::{
@@ -90,9 +91,7 @@ fn the_service_also_seals_before_it_shards() {
     );
     let plaintext = payload(1024);
 
-    let manifest = service
-        .store_plaintext(&sealer, &plaintext, policy(4, 4))
-        .expect("store");
+    let manifest = done(service.store_plaintext(&sealer, &plaintext, policy(4, 4))).expect("store");
 
     let encoded = recorder.encoded_inputs();
     assert_eq!(encoded.len(), 1);

@@ -74,5 +74,15 @@ async fn dispatch(node: &Node, inbound: Inbound) -> Result<(), NodeError> {
             })
             .await
         }
+        NodeFrame::ShardRequest(bytes) => {
+            let Some(reply) = node.storage.serve(from, &bytes).await else {
+                return Ok(());
+            };
+            node.send_frame(from, NodeFrame::ShardReply(reply)).await
+        }
+        NodeFrame::ShardReply(bytes) => {
+            node.storage.accept_reply(from, &bytes);
+            Ok(())
+        }
     }
 }

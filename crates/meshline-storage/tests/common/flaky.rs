@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use async_trait::async_trait;
 use meshline_core::NodeId;
-use meshline_storage::{InMemoryShardStore, ShardKey, ShardStore, StorageError};
+use meshline_storage::{InMemoryShardStore, ShardDigest, ShardKey, ShardStore, StorageError};
 
 /// 包住内存仓库，让被标记的节点在 `put`/`get` 上一律报错，模拟节点失联或链路断开。
 #[derive(Default)]
@@ -41,22 +42,28 @@ impl UnreachableNodes {
     }
 }
 
+#[async_trait]
 impl ShardStore for UnreachableNodes {
-    fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
+    async fn put(&self, node: &NodeId, key: &ShardKey, bytes: &[u8]) -> Result<(), StorageError> {
         if self.is_down(node) {
             return Err(StorageError::Store {
                 reason: "node is unreachable",
             });
         }
-        self.inner.put(node, key, bytes)
+        self.inner.put(node, key, bytes).await
     }
 
-    fn get(&self, node: &NodeId, key: &ShardKey) -> Result<Option<Vec<u8>>, StorageError> {
+    async fn get(
+        &self,
+        node: &NodeId,
+        key: &ShardKey,
+        expected: ShardDigest,
+    ) -> Result<Option<Vec<u8>>, StorageError> {
         if self.is_down(node) {
             return Err(StorageError::Store {
                 reason: "node is unreachable",
             });
         }
-        self.inner.get(node, key)
+        self.inner.get(node, key, expected).await
     }
 }

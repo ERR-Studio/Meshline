@@ -80,7 +80,7 @@ impl MigrationPlan {
     /// # Errors
     ///
     /// 任一分片搬运失败时返回错误；已写成的分片保留，重试是幂等的。
-    pub fn apply(&self, store: &dyn ShardStore) -> Result<(), StorageError> {
+    pub async fn apply(&self, store: &dyn ShardStore) -> Result<(), StorageError> {
         for stripe in &self.stripes {
             for shard in &stripe.shards {
                 let node = self
@@ -92,7 +92,7 @@ impl MigrationPlan {
                         reason: "the new manifest is missing a shard slot",
                     })?;
                 let key = self.manifest.key(stripe.index, shard.index);
-                store.put(&node, &key, &shard.bytes)?;
+                store.put(&node, &key, &shard.bytes).await?;
             }
         }
         Ok(())
@@ -104,7 +104,7 @@ impl MigrationPlan {
 /// # Errors
 ///
 /// 预留世代不晚于当前世代、旧分片不足重建门槛、或新参数的编码与分布无法完成时返回错误。
-pub fn plan(
+pub async fn plan(
     store: &dyn ShardStore,
     coder: &dyn ErasureCoder,
     manifest: &ObjectManifest,
@@ -118,7 +118,7 @@ pub fn plan(
         });
     }
 
-    let ciphertext = read_path::recover_ciphertext(store, coder, manifest)?;
+    let ciphertext = read_path::recover_ciphertext(store, coder, manifest).await?;
     let encoded = coder.encode(&ciphertext, request.policy)?;
     let shard_bytes = encoded
         .stripes

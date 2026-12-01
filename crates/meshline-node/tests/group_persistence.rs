@@ -8,7 +8,6 @@ mod support;
 use std::time::Duration;
 
 use meshline_node::Node;
-use meshline_node::NodeError;
 use meshline_node::conversation::ConversationRef;
 use support::{Pair, eventually, session};
 
@@ -74,7 +73,7 @@ async fn a_group_and_its_history_outlive_a_restart() {
 }
 
 #[tokio::test]
-async fn creating_the_same_group_twice_is_refused_rather_than_reset() {
+async fn creating_the_same_group_twice_resumes_it_rather_than_resetting_it() {
     tokio::time::timeout(BUDGET, async {
         let pair = Pair::start().await;
         session(&pair.a, &pair.b).await;
@@ -89,21 +88,27 @@ async fn creating_the_same_group_twice_is_refused_rather_than_reset() {
             .await
             .expect("the group exists")
             .revision;
-        // 群标识由「群主 + 群名」派生：同名再来一次不是新建，而是同一个群。要是允许它新建，
-        // 版本号会从 2 掉回 1、发送链换成新的，成员那边会拒绝之后所有记录。
-        let again = pair.a.create_group("team", vec![pair.b.identity()]).await;
-        assert!(
-            matches!(again, Err(NodeError::DuplicateGroup { .. })),
-            "creating the same group twice is refused, got {again:?}"
-        );
-        let view = pair
+        // 群标识由「群主 + 群名」派生：同名再来一次不是新建，而是同一个群。绝不覆盖它——那会把
+        // 版本号打回 1、换掉发送链，成员那边会拒绝之后所有记录。这次多要一个人，那个人该被补进来。
+        let outsider = meshline_core::IdentityId::from_bytes([0x77; 32]);
+        let again = pair
             .a
-            .group(group)
-            .await
-            .expect("the original group is untouched");
-        assert_eq!(
-            view.revision, before,
-            "the group was not reset to a fresh log"
+            .create_group("team", vec![pair.b.identity(), outsider])
+            .await;
+        // 重试返回同一个群：不新建、不换钥匙，只把这次要求加的成员补上。
+        assert_eq!(again.expect("the retry resumes the group"), group);
+        let view = pair.a.group(group).await.expect("the group is still here");
+        assert!(
+            view.revision >= before,
+            "the group moves forward, never back to a fresh log"
+        );
+        assert!(
+            view.members.contains(&pair.b.identity()),
+            "b is still a member"
+        );
+        assert!(
+            view.members.contains(&outsider),
+            "the retry added the member the first attempt missed"
         );
         assert_eq!(pair.a.groups().await.len(), 1, "still exactly one group");
     })

@@ -38,6 +38,7 @@ fn builder(client: Arc<NodeClientApi>) -> tauri::Builder<tauri::Wry> {
         .manage(AppState::new(Arc::clone(&client) as Arc<dyn ClientApi>))
         .invoke_handler(tauri::generate_handler![
             commands::startup,
+            commands::unlock,
             commands::sessions::conversations,
             commands::messages::messages,
             commands::messages::messages_page,

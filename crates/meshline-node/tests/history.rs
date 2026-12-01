@@ -61,7 +61,7 @@ async fn history_survives_a_restart_and_lists_oldest_first_with_a_cursor() {
 
         // 重启：新的节点对象，同一份数据目录。会话与内存表全没了，历史仍在。
         pair.a.shutdown().await.expect("a stops");
-        let restarted = Node::start(&config_a)
+        let restarted = Node::start_with_vault(&config_a, pair.workspace.vault("a"), None)
             .await
             .expect("a restarts from the same data directory");
         let page = restarted
@@ -137,13 +137,12 @@ async fn a_soft_deleted_message_leaves_the_listing_but_its_record_remains() {
             records_before + 1,
             "隐藏是一条新记录，不是删掉旧记录"
         );
+        // 记录还在（上面按记录数核对过），但盘上那份是密文：消息编号不该以明文落在日志文件里。
         let path = pair.a.history().path_of(peer);
         let bytes = std::fs::read(&path).expect("the log file is still on disk");
         assert!(
-            bytes
-                .windows(drop.as_bytes().len())
-                .any(|window| window == drop.as_bytes()),
-            "被软删除的消息编号仍然在日志文件里"
+            !support::contains(&bytes, drop.as_bytes()),
+            "日志文件里不该出现消息编号的明文"
         );
         // 本端已经不再展示它，但消息服务那边仍然知道它存在（软删除只改可见性）。
         assert!(pair.a.message_state(&drop).await.is_ok());

@@ -39,10 +39,10 @@ impl Own {
         let config_b = workspace.config("b", b_roles, false, b_roles.contains(&RoleName::Storage));
         let _ = workspace.keystore("a");
         let _ = workspace.keystore("b");
-        let a = Node::start_with_plane(&config_a, None)
+        let a = Node::start_with_vault(&config_a, workspace.vault("a"), None)
             .await
             .expect("node a starts");
-        let b = Node::start_with_plane(&config_b, None)
+        let b = Node::start_with_vault(&config_b, workspace.vault("b"), None)
             .await
             .expect("node b starts");
         exchange(&a, &b).await;

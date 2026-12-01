@@ -29,6 +29,11 @@ pub trait ClientApi: Send + Sync {
     /// [`ClientApiErrorKind::ConfigInvalid`]: crate::client::errors::ClientApiErrorKind::ConfigInvalid
     fn startup(&self) -> Result<Startup, ClientApiError>;
 
+    /// 用一次口令解锁本端状态库（没有 OS 密钥库的机器上才用到；口令错了返回 `VaultLocked`）。
+    fn unlock(&self, _passphrase: &str) -> Result<(), ClientApiError> {
+        Err(ClientApiError::not_wired("unlock", "本端状态落盘加密"))
+    }
+
     /// 会话列表。顺序即界面顺序。
     ///
     /// # Errors

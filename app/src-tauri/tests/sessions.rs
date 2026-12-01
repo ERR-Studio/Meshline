@@ -7,7 +7,6 @@
 mod support;
 
 use meshline_app::client::ClientApiErrorKind;
-use meshline_app::client::NodeClientApi;
 use meshline_app::client::api::ClientApi;
 use meshline_app::client::types::{ConversationKind, ExchangeMode, MessageState, SelfRole};
 use support::{NodeDir, eventually};
@@ -17,8 +16,8 @@ fn a_group_and_a_channel_reach_both_clients_with_real_data() {
     let _slot = support::slot();
     let dir_a = NodeDir::new("a");
     let dir_b = NodeDir::new("b");
-    let a = NodeClientApi::with_config(dir_a.prepare());
-    let b = NodeClientApi::with_config(dir_b.prepare());
+    let a = support::api(dir_a.prepare());
+    let b = support::api(dir_b.prepare());
 
     let card_b = b.contact_card().expect("b's contact card");
     let card_a = a.contact_card().expect("a's contact card");
@@ -106,9 +105,9 @@ fn history_survives_a_client_restart() {
     let _slot = support::slot();
     let dir_a = NodeDir::new("a");
     let dir_b = NodeDir::new("b");
-    let a = NodeClientApi::with_config(dir_a.prepare());
+    let a = support::api(dir_a.prepare());
     let config_b = dir_b.prepare();
-    let b = NodeClientApi::with_config(&config_b);
+    let b = support::api(&config_b);
 
     let card_b = b.contact_card().expect("b's contact card");
     let card_a = a.contact_card().expect("a's contact card");
@@ -127,7 +126,7 @@ fn history_survives_a_client_restart() {
 
     // 整个客户端连同节点一起丢掉：会话、内存里的表都不在了。
     drop(b);
-    let restarted = NodeClientApi::with_config(&config_b);
+    let restarted = support::api(&config_b);
 
     // 历史在节点的数据目录里，所以重启之后仍然读得到，而且没有被记成两条。
     let messages = eventually("the restarted client to read its history", || {

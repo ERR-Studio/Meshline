@@ -6,6 +6,7 @@
 //! - [`config`]：TOML 配置（ADR-0013）。角色只来自这里，没有 `--role` 开关，未知键报错。
 //! - [`ceremony`]：创世仪式（ADR-0012 §5）。生成七把创世密钥、签发创世版本，写出公开构件与
 //!   0600 的私钥文件；节点运行期只读公开构件。
+//! - [`vault`]：本端状态落盘加密。密钥来自 OS 密钥库或口令，状态文件（含身份密钥）全部密文。
 //! - [`keystore`]：主密钥与设备子密钥落盘，权限 0600，缺失时报错而不是悄悄换一个身份。
 //! - [`contacts`]：线下交换来的联系人，死在本地（`C-ID-1`）。
 //! - [`conversation`]：三种会话共用的可解析标识；[`history`]：每个会话一份落盘的只追加日志。
@@ -31,6 +32,7 @@ pub mod ops;
 pub mod roles;
 pub mod storage;
 pub mod transport;
+pub mod vault;
 pub mod wire;
 
 mod serve;

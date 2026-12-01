@@ -15,6 +15,9 @@ pub enum ClientApiErrorKind {
     NodeNotWired,
     /// 节点没有起来。界面显示原因，绝不退回空会话列表。
     NodeUnavailable,
+    /// 本端状态库锁着：这台机器没有 OS 密钥库条目，需要用户输一次口令。界面据此弹提示，
+    /// 而不是把「锁着」显示成「数据坏了」。
+    VaultLocked,
     /// 这条路径上顶着一个有名字的替身实现。
     StandIn,
     /// 外壳没提供后端（只在 UI 侧出现）。
@@ -96,6 +99,16 @@ impl ClientApiError {
             ClientApiErrorKind::NotFound,
             operation,
             format!("{operation} 找不到 {what}。"),
+        )
+    }
+
+    /// 本端状态库要口令才能打开。
+    #[must_use]
+    pub fn vault_locked(operation: &str, detail: String) -> Self {
+        Self::new(
+            ClientApiErrorKind::VaultLocked,
+            operation,
+            format!("{operation} 需要解锁本端状态：{detail}"),
         )
     }
 

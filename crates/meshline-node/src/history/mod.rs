@@ -34,6 +34,7 @@ use std::sync::Mutex;
 
 use crate::conversation::ConversationRef;
 use crate::error::NodeError;
+use crate::vault::Vault;
 
 pub use record::{Direction, Record};
 pub use types::{Draft, Entry, Page};
@@ -61,7 +62,10 @@ pub(super) struct Log {
 }
 
 /// 落盘的历史。
+///
+/// 每一份日志都以 [`Vault`] 的设备密钥封盘：文件头之后一条记录一份密文。
 pub struct History {
+    vault: Vault,
     root: PathBuf,
     logs: Mutex<BTreeMap<String, Log>>,
 }
@@ -72,14 +76,28 @@ impl History {
     /// # Errors
     ///
     /// 目录建不起来或它的目录项落不下去时返回错误：节点不在「历史看起来在存」的状态下运行。
-    pub fn open(root: PathBuf) -> Result<Self, NodeError> {
+    pub fn open(vault: Vault, root: PathBuf) -> Result<Self, NodeError> {
         if !root.is_dir() {
             std::fs::create_dir_all(&root).map_err(|source| NodeError::Io {
                 what: "creating the history directory",
                 source,
             })?;
         }
+        // 升级之后第一次启动：目录里还是明文的日志先就地封盘。失败即停——不带着半份明文历史起节点。
+        for entry in std::fs::read_dir(&root)
+            .map_err(|source| NodeError::Io {
+                what: "listing the history directory",
+                source,
+            })?
+            .flatten()
+        {
+            let path = entry.path();
+            if path.extension().is_some_and(|extension| extension == "log") {
+                log::migrate(vault.key(), &path)?;
+            }
+        }
         Ok(Self {
+            vault,
             root,
             logs: Mutex::new(BTreeMap::new()),
         })
@@ -107,7 +125,7 @@ impl History {
             what: "the history lock was poisoned by a panic",
         })?;
         if !logs.contains_key(&key) {
-            let (records, torn) = log::load(&self.path_of(conversation))?;
+            let (records, torn) = log::load(self.vault.key(), &self.path_of(conversation))?;
             if torn > 0 {
                 eprintln!(
                     "meshline node: dropped {torn} bytes of a torn tail from {}",

@@ -46,7 +46,7 @@ async fn a_group_and_its_history_outlive_a_restart() {
 
         // 同一个数据目录，新的节点对象。群的版本、记录、成员都从盘上重放出来。
         pair.b.shutdown().await.expect("b stops");
-        let restarted = Node::start(&config_b)
+        let restarted = Node::start_with_vault(&config_b, pair.workspace.vault("b"), None)
             .await
             .expect("b restarts from the same data directory");
         let view = restarted

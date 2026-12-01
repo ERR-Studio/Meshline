@@ -105,6 +105,19 @@ impl NodeSection {
         )
     }
 
+    /// 本端状态目录：密钥文件所在目录。历史、群、频道与联系人簿都落在它下面。
+    ///
+    /// 密钥文件没有父目录时退回工作目录，与 [`NodeSection::history_dir`] 的选择一致。
+    #[must_use]
+    pub fn vault_dir(&self) -> Option<PathBuf> {
+        let key = self.key_path()?;
+        Some(
+            key.parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .map_or_else(|| PathBuf::from("."), Path::to_path_buf),
+        )
+    }
+
     /// 历史日志目录：与密钥文件放在同一目录下的 `history/`，理由同联系人簿。
     #[must_use]
     pub fn history_dir(&self) -> Option<PathBuf> {
@@ -156,9 +169,13 @@ impl From<RoleName> for crate::Role {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Keystore {
-    /// 操作系统密钥库。本二进制尚未接入任何平台的密钥库，启动时会明确报出这条欠账。
+    /// 只认操作系统密钥库（Linux Secret Service / macOS Keychain / Windows Credential Manager）。
+    /// 这台机器没有可用的密钥库时启动失败，不退回口令。
     Os,
-    /// 权限 0600 的文件。
+    /// 有密钥库就用密钥库，没有就退回口令（Argon2id）。
+    ///
+    /// 名字沿用 ADR-0013 的 `file`：它说的是「设备密钥不在这份配置里、由本地设备保管」，
+    /// 而不是「密钥以明文文件落盘」——见 [`crate::vault`]。
     #[default]
     File,
 }

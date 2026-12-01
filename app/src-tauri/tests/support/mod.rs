@@ -12,6 +12,25 @@ use std::time::{Duration, Instant};
 
 use meshline_node::keystore::Keystore;
 use meshline_node::node::now_ms;
+use meshline_node::vault::Vault;
+
+use meshline_app::client::NodeClientApi;
+use meshline_app::client::api::ClientApi;
+
+/// 测试专用口令：明显是合成的，不是任何人可能在用的口令。
+pub const PASSPHRASE: &str = "meshline-app-test-only-passphrase-1";
+
+/// 建一个已经解锁本端状态库的客户端。
+///
+/// 测试机器上没有 OS 密钥库，所以外壳会报「锁着」——正是产品在没有密钥库的机器上要走的那条路：
+/// 界面问一次口令，交回来，然后节点用这把钥匙打开历史、群、频道与联系人。
+pub fn api(config: impl Into<PathBuf>) -> NodeClientApi {
+    let client = NodeClientApi::with_config(config);
+    client
+        .unlock(PASSPHRASE)
+        .expect("the test vault unlocks with the test passphrase");
+    client
+}
 
 /// 单次等待的硬预算。
 pub const BUDGET: Duration = Duration::from_secs(90);
@@ -66,7 +85,10 @@ impl NodeDir {
         );
         let config = dir.join("config.toml");
         std::fs::write(&config, text).expect("write the config");
-        Keystore::create(&dir.join("identity.key"), "app-test", now_ms()).expect("create keystore");
+        let vault =
+            Vault::provision_with_passphrase(dir, PASSPHRASE).expect("provision the test vault");
+        Keystore::create(&vault, &dir.join("identity.key"), "app-test", now_ms())
+            .expect("create keystore");
         config
     }
 }

@@ -56,7 +56,7 @@ async fn a_channel_stays_listed_after_a_restart_and_says_its_key_is_gone() {
 
         // 同一个数据目录，新的节点对象：订阅、钥匙、历史的内存视图全丢，记录与日志留在盘上。
         pair.b.shutdown().await.expect("b stops");
-        let restarted = Node::start(&config_b)
+        let restarted = Node::start_with_vault(&config_b, pair.workspace.vault("b"), None)
             .await
             .expect("b restarts from the same data directory");
         let listed = restarted
@@ -114,7 +114,7 @@ async fn an_owner_recreating_the_same_name_recovers_the_channel_and_its_history(
             .expect("the owner publishes");
 
         pair.a.shutdown().await.expect("a stops");
-        let restarted = Node::start(&config_a)
+        let restarted = Node::start_with_vault(&config_a, pair.workspace.vault("a"), None)
             .await
             .expect("a restarts from the same data directory");
         // 所有者这边：频道在列表里，但钥匙不在本端，发布要说清楚这一点。

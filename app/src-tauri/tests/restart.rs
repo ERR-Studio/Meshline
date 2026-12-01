@@ -7,7 +7,6 @@ mod support;
 
 use std::time::Duration;
 
-use meshline_app::client::NodeClientApi;
 use meshline_app::client::api::ClientApi;
 use meshline_app::client::types::{ExchangeMode, MessageState};
 use support::{NodeDir, eventually};
@@ -17,10 +16,10 @@ fn a_peer_that_restarted_is_reached_again_and_the_stale_send_is_not_faked() {
     let _slot = support::slot();
     let dir_a = NodeDir::new("a");
     let dir_b = NodeDir::new("b");
-    let a = NodeClientApi::with_config(dir_a.prepare());
+    let a = support::api(dir_a.prepare());
     let config_b = dir_b.prepare();
 
-    let first_b = NodeClientApi::with_config(&config_b);
+    let first_b = support::api(&config_b);
     let card_b = first_b.contact_card().expect("b's contact card");
     let card_a = a.contact_card().expect("a's contact card");
     let contact_b = a
@@ -48,7 +47,7 @@ fn a_peer_that_restarted_is_reached_again_and_the_stale_send_is_not_faked() {
 
     // B 重启：同一个身份、新的进程状态（会话在内存里没了），地址也可能换了。
     drop(first_b);
-    let second_b = NodeClientApi::with_config(&config_b);
+    let second_b = support::api(&config_b);
     let fresh_card = second_b.contact_card().expect("the restarted b's card");
     let same = a
         .add_contact(ExchangeMode::Qr, &fresh_card)

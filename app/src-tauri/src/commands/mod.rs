@@ -52,6 +52,16 @@ pub async fn startup(state: State<'_, AppState>) -> Result<Startup, ClientApiErr
     off_thread(move || client.startup()).await
 }
 
+/// 用一次口令解锁本端状态库（消息历史、群、频道、联系人与身份密钥都以设备密钥封盘）。
+///
+/// 只有在没有 OS 密钥库的机器上才会用到它：界面问到口令之后交进来，下一次启动节点就用它。口令错了
+/// 返回 `vault-locked`，界面据此提示重输，而不是显示「数据坏了」。
+#[tauri::command]
+pub async fn unlock(state: State<'_, AppState>, passphrase: String) -> Result<(), ClientApiError> {
+    let client = state.handle();
+    off_thread(move || client.unlock(&passphrase)).await
+}
+
 /// 保存一次换来的公钥。
 #[tauri::command]
 pub async fn add_contact(

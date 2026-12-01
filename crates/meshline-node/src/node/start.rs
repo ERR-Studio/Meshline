@@ -1,7 +1,7 @@
 //! 启动顺序与启动日志。
 //!
-//! 顺序是有意的：身份先于一切，服务先于通道（消息服务必须有地方记账与存放），通道先于发现
-//! （发现拿到的是可以拨号的 peer）。每一步不可用都直接返回错误，不留下半个节点。
+//! 顺序是有意的：状态库与身份先于一切，服务先于通道（消息服务必须有地方记账与存放），通道先于
+//! 发现（发现拿到的是可以拨号的 peer）。每一步不可用都直接返回错误，不留下半个节点。
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,22 +20,25 @@ use crate::ledger::EmbeddedLedger;
 use crate::node::{Node, discovery, now_ms, random_nonce};
 use crate::storage::StoragePlane;
 use crate::transport;
+use crate::vault::Vault;
 use crate::wire::{InboxQueue, ObservedChannel};
+
+mod state;
+pub(super) mod unlock;
 
 impl Node {
     /// 按配置文件启动一个节点。
     ///
     /// # Errors
     ///
-    /// 配置不合法、密钥缺失或权限过宽、启用了尚未接线的能力、通道起不来时返回错误。
+    /// 配置不合法、密钥缺失或权限过宽、状态库锁着、启用了尚未接线的能力、通道起不来时返回错误。
     pub async fn start(config_path: &Path) -> Result<Arc<Self>, NodeError> {
-        Self::start_with_plane(config_path, None).await
+        let config = NodeConfig::load(config_path)?;
+        let vault = unlock::open(&config)?;
+        Self::start_inner(config, vault, None).await
     }
 
-    /// 按配置文件启动，并可以注入一个内容存放面。
-    ///
-    /// 注入点只给端到端测试用：两个节点共享同一个存储面，才能在一个进程里扮演「一个集群」。
-    /// 生产路径走 [`Node::start`]，那里由节点自己建存储面。
+    /// 按配置文件启动，并注入一个内容存放面（只给端到端测试：两个节点共享一个面才扮得成一个集群）。
     ///
     /// # Errors
     ///
@@ -44,21 +47,41 @@ impl Node {
         config_path: &Path,
         plane: Option<Arc<StoragePlane>>,
     ) -> Result<Arc<Self>, NodeError> {
-        // 1. 配置：角色的唯一来源。
         let config = NodeConfig::load(config_path)?;
-        if config.node.keystore == crate::config::Keystore::Os {
-            return Err(NodeError::unsupported(
-                "the OS keystore",
-                "no platform keystore binding exists yet; use keystore = \"file\"",
-            ));
-        }
+        let vault = unlock::open(&config)?;
+        Self::start_inner(config, vault, plane).await
+    }
 
-        // 2. 身份：主密钥、设备子密钥、本设备的授权记录。
+    /// 按配置文件启动，并指定已经解锁的本端状态库。
+    ///
+    /// 外壳走这条：口令由界面问来，节点自己不弹终端提示。测试也用它给出的一把钥匙。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Node::start`]。
+    pub async fn start_with_vault(
+        config_path: &Path,
+        vault: Vault,
+        plane: Option<Arc<StoragePlane>>,
+    ) -> Result<Arc<Self>, NodeError> {
+        let config = NodeConfig::load(config_path)?;
+        Self::start_inner(config, vault, plane).await
+    }
+
+    async fn start_inner(
+        config: NodeConfig,
+        vault: Vault,
+        plane: Option<Arc<StoragePlane>>,
+    ) -> Result<Arc<Self>, NodeError> {
         let key_path = config
             .node
             .key_path()
             .ok_or_else(|| NodeError::unsupported("the keystore path", "node.identity_key_path"))?;
-        let keystore = Keystore::open(&key_path)?;
+        // 1. 迁移：升级之前留下的明文状态逐份封盘。失败即停，出错的那份保持原样。
+        unlock::seal_legacy(&vault, &config, &key_path)?;
+
+        // 2. 身份：主密钥、设备子密钥、本设备的授权记录。
+        let keystore = Keystore::open(&vault, &key_path)?;
         let local_node = transport::node_id(&keystore)?;
         let now = now_ms();
         let offer = ContactOffer::new(
@@ -70,28 +93,16 @@ impl Node {
 
         // 3. 联系人：线下交换来的身份材料，和密钥文件放在一起。
         let contacts = Arc::new(Mutex::new(ContactBook::load(
+            &vault,
             config.node.contacts_path(),
             now,
         )?));
 
-        // 3b. 历史：一个会话一份只追加的日志，落在数据目录里。打不开就启动失败——「历史看起来在存」
-        // 比没有历史更糟。
-        let history_root = config
-            .node
-            .history_dir()
-            .ok_or_else(|| NodeError::unsupported("the history directory", "node.data_dir"))?;
-        let history = crate::history::History::open(history_root.clone())?;
-        // 群状态和历史放在一起：重启之后群还在，历史才走得到。
-        let groups_dir = crate::node::group_store::dir_for(&history_root);
-        let restored = crate::node::group_store::load(&groups_dir)?;
-        // 频道同理，但记录里没有钥匙：重启之后频道在列表里，要重新订阅（或重新建）才收发得了。
-        let channels_dir = crate::node::channel_store::dir_for(&history_root);
-        let channels_known = crate::node::channel_store::load(&channels_dir)?;
+        // 3b. 历史、群与频道：三样都从盘上读回来，打不开就启动失败。
+        let state = state::restore(&vault, &config)?;
 
-        // 4. 传输通道：角色决定它监听什么、是否提供中继。
-        //
-        // 排在存储前面，因为存储的远端腿就长在这条通道上：分片要经它搬去别的节点。顺序仍然
-        // 遵守「身份先于一切、服务先于通道」——通道不依赖任何服务，存储的下半截依赖通道。
+        // 4. 传输通道：角色决定它监听什么、是否提供中继。排在存储前面，因为存储的远端腿就长在这条
+        // 通道上：分片要经它搬去别的节点。顺序仍遵守「身份先于一切、服务先于通道」。
         let internet = transport::internet_config(&config)?;
         let started = InternetChannel::start_with_identity(
             transport::transport_keypair(&keystore)?,
@@ -153,19 +164,21 @@ impl Node {
             bundle_seen: Notify::new(),
             ready: Mutex::new(Vec::new()),
             ready_seen: Notify::new(),
-            history,
+            vault,
+            history: state.history,
             sent: std::sync::Mutex::new(crate::ops::history::SentIndex::default()),
             groups: Mutex::new(
-                restored
+                state
+                    .groups
                     .into_iter()
                     .map(|held| (held.group.id(), held))
                     .collect(),
             ),
-            groups_dir,
+            groups_dir: state.groups_dir,
             channels: Mutex::new(BTreeMap::new()),
-            channels_dir,
+            channels_dir: state.channels_dir,
             key_asks: std::sync::Mutex::new(0),
-            channel_records: Mutex::new(channels_known.into_iter().collect()),
+            channel_records: Mutex::new(state.channels.into_iter().collect()),
             subscriptions: Mutex::new(BTreeMap::new()),
             discovery,
             discovery_plan,

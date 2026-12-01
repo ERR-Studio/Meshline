@@ -9,11 +9,14 @@
 //!
 //! 消息本身不在这里留副本：历史在节点的盘上（`node.data_dir/history/`），重启之后仍然在。
 
+mod vault;
+
 use std::sync::{Arc, Mutex};
 
 use meshline_node::Node;
 use meshline_node::contacts::{Contact, ContactBook};
 use meshline_node::node::now_ms;
+use meshline_node::vault::Vault;
 use tokio::runtime::Runtime;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -26,9 +29,14 @@ use crate::client::errors::ClientApiError;
 pub(super) type Sink = Arc<dyn Fn(UiEvent) + Send + Sync>;
 
 /// 节点的启动结果：要么是一个节点，要么是那条起不来的原因。
+///
+/// 另外记着解锁本端状态库的钥匙与界面交进来的口令：设备密钥来自 OS 密钥库时口令是 `None`，节点
+/// 自己就能解锁；没有密钥库时界面必须给一次口令，否则启动失败的理由是「锁着」，而不是「数据坏了」。
 #[derive(Default)]
 struct StartState {
     node: Option<Arc<Node>>,
+    vault: Option<Vault>,
+    passphrase: Option<String>,
     failure: Option<ClientApiError>,
 }
 
@@ -107,7 +115,16 @@ impl NodeHost {
             return Err(failure);
         }
         let path = self.profile()?.config_path()?.to_path_buf();
-        match Node::start(&path).await {
+        // 先解锁本端状态库：锁着就没有节点，而「锁着」是一条要界面的口令、不是一条坏消息。
+        // 解锁失败与启动失败一样记下来：之后每一次调用都返回同一条原因，而不是先返回空列表。
+        let vault = match self.vault() {
+            Ok(vault) => vault,
+            Err(failure) => {
+                self.remember(&failure);
+                return Err(failure);
+            }
+        };
+        match Node::start_with_vault(&path, vault, None).await {
             Ok(node) => {
                 if let Ok(mut state) = self.start.lock() {
                     state.node = Some(Arc::clone(&node));
@@ -117,9 +134,7 @@ impl NodeHost {
             }
             Err(error) => {
                 let failure = super::error::start_failure(&error);
-                if let Ok(mut state) = self.start.lock() {
-                    state.failure = Some(failure.clone());
-                }
+                self.remember(&failure);
                 Err(failure)
             }
         }
@@ -145,9 +160,15 @@ impl NodeHost {
     }
 
     /// 本端的联系人簿。读的是节点自己的解析器与同一个文件，不是另抄一份。
+    ///
+    /// 联系人簿是密文，所以要先有解锁好的状态库：节点起来之后用启动时那一把，没起来就先解锁。
     pub(super) fn contacts(&self, operation: &str) -> Result<Vec<Contact>, ClientApiError> {
         let path = self.profile()?.contacts_path();
-        ContactBook::load(path, now_ms())
+        let vault = self.vault().map_err(|failure| ClientApiError {
+            operation: operation.to_owned(),
+            ..failure
+        })?;
+        ContactBook::load(&vault, path, now_ms())
             .map(|book| book.contacts().to_vec())
             .map_err(|error| ClientApiError::internal(operation, error.to_string()))
     }
@@ -155,6 +176,13 @@ impl NodeHost {
     /// 每个对端的会话状态。
     pub(super) fn sessions(&self) -> &Sessions {
         &self.sessions
+    }
+
+    /// 记下这一次失败，之后每次调用都回答同一条原因。
+    fn remember(&self, failure: &ClientApiError) {
+        if let Ok(mut state) = self.start.lock() {
+            state.failure = Some(failure.clone());
+        }
     }
 
     fn recorded_node(&self) -> Option<Arc<Node>> {

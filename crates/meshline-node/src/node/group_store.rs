@@ -17,6 +17,7 @@ use meshline_message::{Group, GroupRecord};
 
 use crate::error::NodeError;
 use crate::node::groups::HeldGroup;
+use crate::vault::Vault;
 use crate::wire::bytes::{Reader, put_bytes};
 
 /// 版本字节：以后换编码时旧文件可以被明确拒绝，而不是猜。
@@ -39,7 +40,7 @@ pub fn dir_for(history_root: &Path) -> PathBuf {
 /// # Errors
 ///
 /// 目录建不起来、写不进去、fsync 或 rename 失败时返回错误。
-pub fn save(root: &Path, held: &HeldGroup) -> Result<(), NodeError> {
+pub fn save(vault: &Vault, root: &Path, held: &HeldGroup) -> Result<(), NodeError> {
     let mut out = Vec::with_capacity(128 + held.records.len() * 160);
     out.push(VERSION);
     put_bytes(&mut out, held.anchor.as_bytes())?;
@@ -50,7 +51,8 @@ pub fn save(root: &Path, held: &HeldGroup) -> Result<(), NodeError> {
     for record in &held.records {
         put_bytes(&mut out, &record.to_bytes())?;
     }
-    write(root, held.group.id(), &out)
+    vault.publish(&path_of(root, held.group.id()), &out)?;
+    Ok(())
 }
 
 /// 读回目录里全部群。
@@ -60,7 +62,7 @@ pub fn save(root: &Path, held: &HeldGroup) -> Result<(), NodeError> {
 /// # Errors
 ///
 /// 目录本身读不出来时返回错误。
-pub fn load(root: &Path) -> Result<Vec<HeldGroup>, NodeError> {
+pub fn load(vault: &Vault, root: &Path) -> Result<Vec<HeldGroup>, NodeError> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -81,7 +83,7 @@ pub fn load(root: &Path) -> Result<Vec<HeldGroup>, NodeError> {
         {
             continue;
         }
-        match decode(&path) {
+        match decode(vault, &path) {
             Ok(held) => groups.push(held),
             Err(error) => eprintln!(
                 "meshline node: skipped an unreadable group file {}: {error}",
@@ -98,10 +100,9 @@ pub fn path_of(root: &Path, id: GroupId) -> PathBuf {
     root.join(format!("{}.group", crate::hex::encode(id.as_bytes())))
 }
 
-fn decode(path: &Path) -> Result<HeldGroup, NodeError> {
-    let bytes = std::fs::read(path).map_err(|source| NodeError::Io {
-        what: "reading a group file",
-        source,
+fn decode(vault: &Vault, path: &Path) -> Result<HeldGroup, NodeError> {
+    let bytes = vault.read(path)?.ok_or(NodeError::Malformed {
+        what: "a group file disappeared between listing and reading it",
     })?;
     let mut reader = Reader::new(&bytes);
     let mut version = [0_u8; 1];
@@ -156,35 +157,4 @@ fn decode(path: &Path) -> Result<HeldGroup, NodeError> {
         key: Some(key),
         epoch,
     })
-}
-
-fn write(root: &Path, id: GroupId, bytes: &[u8]) -> Result<(), NodeError> {
-    std::fs::create_dir_all(root).map_err(|source| NodeError::Io {
-        what: "creating the groups directory",
-        source,
-    })?;
-    let path = path_of(root, id);
-    let temp = root.join(format!(".{}.group.tmp", std::process::id()));
-    let published = std::fs::File::create(&temp)
-        .and_then(|mut file| {
-            use std::io::Write;
-            file.write_all(bytes)?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&temp, &path));
-    match published {
-        Ok(()) => std::fs::File::open(root)
-            .and_then(|dir| dir.sync_all())
-            .map_err(|source| NodeError::Io {
-                what: "syncing the groups directory",
-                source,
-            }),
-        Err(source) => {
-            let _ = std::fs::remove_file(&temp);
-            Err(NodeError::Io {
-                what: "writing a group file",
-                source,
-            })
-        }
-    }
 }

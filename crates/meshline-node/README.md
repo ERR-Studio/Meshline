@@ -29,8 +29,11 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
 - **Channel 的钥匙不落盘**：`meshline-crypto` 没有给 `Channel`/`ChannelKey` 任何序列化入口，所以频道
   订阅只在进程存活期间有效——重启之后订阅者要重新订阅（即重新走一次 `Subscribe` 与所有者的分发信封）。
   频道历史文件还在盘上，但没有钥匙就打不开它。
-- 历史日志是**本端明文**。落盘加密（历史、联系人设备簿、频道钥匙）是独立的一项决定，不按 crate 各自
-  发明：本仓库目前没有任何 at-rest 加密，单给某个 crate 加一层会把密钥管理与备份语义拆散。
+- 历史日志、群记录、频道记录、联系人簿与身份密钥文件**全部密文**（`crates/meshline-node/src/vault`）。
+  设备密钥来自 OS 密钥库（Linux Secret Service / macOS Keychain / Windows Credential Manager），没有
+  密钥库时由用户口令经 Argon2id 派生；两条都没有就拒绝启动，不会明文落盘、也不会用一份写死的钥匙。
+  旧版本的明文状态在升级后第一次启动时逐份封盘（临时名 → fsync → rename），失败即停且原文件保持可读。
+  威胁模型（防什么、不防什么、什么故意保持明文）写在 `vault` 模块的文档注释里。
 
 ## 已知欠账（接手的人先看这里）
 
@@ -51,4 +54,6 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
 - **发现层已接线，但还没有对端来源**：入网（`join`）走的是签名 bootstrap 链 + DHT，`joined == false`
   不是启动失败（`C-DISC-3`）。测试网构件里只有一个不可达的条目，所以测试运行的节点入不了网；等
   discovery 侧给出「带容量的 peer」之后，存储候选节点才有第二个来源。
-- **没有 OS 密钥库绑定**：`keystore = "os"` 启动即失败并说明原因；非 Unix 平台的 0600 语义待补。
+- **非 Unix 平台的 0600 语义待补**：Windows 上封盘文件用默认 ACL，没有显式的「只有本人可读」。
+- **口令只能从终端或界面来**：服务端无人值守启动（systemd 单元）还没有一条不经过终端、也不经过
+  `MESHLINE_PASSPHRASE` 这类环境变量的解锁路径。

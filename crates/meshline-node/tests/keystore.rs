@@ -24,7 +24,7 @@ async fn a_world_readable_keystore_is_refused() {
         std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o644);
         std::fs::set_permissions(&key_path, permissions).expect("chmod the keystore");
 
-        let error = match Node::start(&config).await {
+        let error = match Node::start_with_vault(&config, workspace.vault("solo"), None).await {
             Ok(_) => panic!("a world-readable keystore must be refused"),
             Err(error) => error,
         };
@@ -42,7 +42,7 @@ async fn a_missing_keystore_is_an_error_instead_of_a_new_identity() {
         let workspace = Workspace::new();
         let config = workspace.config("solo", &[RoleName::Client], false, false);
 
-        let error = match Node::start(&config).await {
+        let error = match Node::start_with_vault(&config, workspace.vault("solo"), None).await {
             Ok(_) => panic!("a missing keystore must not mint an identity"),
             Err(error) => error,
         };
@@ -70,8 +70,9 @@ fn a_created_keystore_is_0600_and_reopens_to_the_same_identity() {
         & 0o777;
     assert_eq!(mode, 0o600, "the keystore is created private");
 
-    let first = meshline_node::keystore::Keystore::open(&path).expect("opens");
-    let second = meshline_node::keystore::Keystore::open(&path).expect("opens again");
+    let vault = workspace.vault("solo");
+    let first = meshline_node::keystore::Keystore::open(&vault, &path).expect("opens");
+    let second = meshline_node::keystore::Keystore::open(&vault, &path).expect("opens again");
     assert_eq!(first.identity().id(), second.identity().id());
     assert_eq!(
         first.authorization().expect("authorization").signature(),

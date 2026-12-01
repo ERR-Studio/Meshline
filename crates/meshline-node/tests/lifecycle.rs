@@ -16,7 +16,9 @@ async fn start_announces_the_configured_roles_and_shutdown_stops_the_serve_loop(
         let config = workspace.config("solo", &[RoleName::Client], false, false);
         let _ = workspace.keystore("solo");
 
-        let node = Node::start(&config).await.expect("the node starts");
+        let node = Node::start_with_vault(&config, workspace.vault("solo"), None)
+            .await
+            .expect("the node starts");
         assert_eq!(node.role_names(), vec![RoleName::Client]);
         assert!(node.is_serving().await, "the serve loop is running");
         assert!(
@@ -45,7 +47,9 @@ async fn start_announces_the_configured_roles_and_shutdown_stops_the_serve_loop(
         assert!(!node.is_serving().await, "the serve loop finished");
 
         // 同一份配置与密钥文件再起一次：身份与节点标识都不变。
-        let again = Node::start(&config).await.expect("the node restarts");
+        let again = Node::start_with_vault(&config, workspace.vault("solo"), None)
+            .await
+            .expect("the node restarts");
         assert_eq!(again.identity(), identity);
         assert_eq!(again.node_id(), node_id);
         again.shutdown().await.expect("clean shutdown");
@@ -75,7 +79,7 @@ async fn a_node_whose_genesis_artifact_is_broken_fails_loudly_at_startup() {
         );
         std::fs::write(&path, text).expect("rewrite the config");
 
-        let error = match Node::start(&path).await {
+        let error = match Node::start_with_vault(&path, workspace.vault("solo"), None).await {
             Ok(_) => panic!("a broken genesis artifact must stop the node"),
             Err(error) => error,
         };
@@ -103,7 +107,7 @@ async fn a_node_that_names_an_unimplemented_link_fails_loudly_at_startup() {
         );
         std::fs::write(&path, text).expect("rewrite the config");
 
-        let error = match Node::start(&path).await {
+        let error = match Node::start_with_vault(&path, workspace.vault("solo"), None).await {
             Ok(_) => panic!("bluetooth is not built, so the start must fail"),
             Err(error) => error,
         };
@@ -133,7 +137,9 @@ async fn a_minimal_config_without_a_transport_section_starts() {
         // 省略 [transport] 的合法配置必须能起来：默认值只能是这条二进制真的能装配的那一组链路。
         let parsed = NodeConfig::load(&config).expect("the minimal config is valid");
         assert_eq!(parsed.roles(), vec![meshline_node::Role::Client]);
-        let node = Node::start(&config).await.expect("a minimal client starts");
+        let node = Node::start_with_vault(&config, workspace.vault("minimal"), None)
+            .await
+            .expect("a minimal client starts");
         assert!(node.is_serving().await);
         node.shutdown().await.expect("clean shutdown");
     })

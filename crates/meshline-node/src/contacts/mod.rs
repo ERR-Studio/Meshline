@@ -10,7 +10,6 @@
 
 mod record;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use meshline_core::{IdentityId, NodeId};
@@ -18,6 +17,7 @@ use meshline_crypto::ContactOffer;
 use meshline_crypto::device::{DeviceAuthorization, DeviceRegistry};
 
 use crate::NodeError;
+use crate::vault::Vault;
 
 pub use record::ContactRecord;
 use record::{ContactFile, parse_record, record_of};
@@ -54,7 +54,11 @@ impl Contact {
 }
 
 /// 本端的联系人簿。
+///
+/// 盘上那份是 [`Vault`] 的密文：联系人里对端是谁、交换过哪些设备授权，本身就是一张通信关系图，
+/// 不该以明文躺在一份可以被拷走的目录里。
 pub struct ContactBook {
+    vault: Option<Vault>,
     path: Option<PathBuf>,
     contacts: Vec<Contact>,
 }
@@ -65,28 +69,28 @@ impl ContactBook {
     /// # Errors
     ///
     /// 文件存在但读不出来、不是合法 TOML、或某条记录校验失败时返回错误。
-    pub fn load(path: Option<PathBuf>, now_ms: u64) -> Result<Self, NodeError> {
+    pub fn load(vault: &Vault, path: Option<PathBuf>, now_ms: u64) -> Result<Self, NodeError> {
         let Some(path) = path else {
             return Ok(Self {
+                vault: None,
                 path: None,
                 contacts: Vec::new(),
             });
         };
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self {
-                    path: Some(path),
-                    contacts: Vec::new(),
-                });
-            }
-            Err(source) => {
-                return Err(NodeError::Io {
-                    what: "reading the contact book",
-                    source,
-                });
-            }
+        let bytes = vault.read(&path)?;
+        let Some(bytes) = bytes else {
+            return Ok(Self {
+                vault: Some(vault.clone()),
+                path: Some(path),
+                contacts: Vec::new(),
+            });
         };
+        let text = String::from_utf8(bytes).map_err(|_| NodeError::Contact {
+            reason: format!(
+                "{}: the decrypted contact book is not UTF-8",
+                path.display()
+            ),
+        })?;
         let file: ContactFile = toml::from_str(&text).map_err(|error| NodeError::Contact {
             reason: format!("{}: {error}", path.display()),
         })?;
@@ -95,6 +99,7 @@ impl ContactBook {
             contacts.push(parse_record(record, now_ms)?);
         }
         Ok(Self {
+            vault: Some(vault.clone()),
             path: Some(path),
             contacts,
         })
@@ -119,6 +124,11 @@ impl ContactBook {
     }
 
     fn save(&self) -> Result<(), NodeError> {
+        let Some(vault) = &self.vault else {
+            return Err(NodeError::Contact {
+                reason: "no vault is configured for the contact book".to_owned(),
+            });
+        };
         let Some(path) = &self.path else {
             return Err(NodeError::Contact {
                 reason: "no contact book path is configured".to_owned(),
@@ -130,16 +140,8 @@ impl ContactBook {
         let text = toml::to_string(&file).map_err(|error| NodeError::Contact {
             reason: error.to_string(),
         })?;
-        if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).map_err(|source| NodeError::Io {
-                what: "creating the data directory",
-                source,
-            })?;
-        }
-        fs::write(path, text).map_err(|source| NodeError::Io {
-            what: "writing the contact book",
-            source,
-        })
+        vault.publish(path, text.as_bytes())?;
+        Ok(())
     }
 
     /// 按身份查联系人。

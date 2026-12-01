@@ -61,7 +61,7 @@ impl Node {
             name: Some(name.to_owned()),
             role: crate::node::channel_store::ChannelRole::Owner,
         };
-        crate::node::channel_store::save(&self.channels_dir, id, &record)?;
+        crate::node::channel_store::save(&self.vault, &self.channels_dir, id, &record)?;
         self.channel_records.lock().await.insert(id, record);
         Ok(id)
     }
@@ -166,7 +166,12 @@ impl Node {
             name: None,
             role: crate::node::channel_store::ChannelRole::Subscriber,
         };
-        crate::node::channel_store::save(&self.channels_dir, grant.channel(), &record)?;
+        crate::node::channel_store::save(
+            &self.vault,
+            &self.channels_dir,
+            grant.channel(),
+            &record,
+        )?;
         self.channel_records
             .lock()
             .await

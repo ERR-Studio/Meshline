@@ -1,0 +1,97 @@
+//! 封盘文件的原子发布与读取。
+//!
+//! 发布路径与群状态、频道记录原来那条完全一致：临时名 → fsync → rename → fsync 目录。区别只有
+//! 两点：写进临时文件的是密文，临时文件从创建那一刻就是 `0600`。掉电之后盘上要么是旧密文，要么
+//! 是新密文；明文从头到尾只出现在内存里。
+//!
+//! 一次加密写入没有 fsync，就等于没有落盘——这条语义不因为加了加密而放宽。
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::error::VaultError;
+use super::state_key::StateKey;
+
+/// 进程内的临时名序号。
+static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// 读一份封盘文件，返回明文。文件不存在就是 `None`。
+pub(super) fn read(key: &StateKey, path: &Path) -> Result<Option<Vec<u8>>, VaultError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => {
+            return Err(VaultError::Io {
+                what: "reading a sealed state file",
+                source,
+            });
+        }
+    };
+    let purpose = super::purpose_of(path)?;
+    key.open_file(&purpose, &bytes).map(Some)
+}
+
+/// 把一份明文封起来并原子发布到 `path`。
+pub(super) fn publish(key: &StateKey, path: &Path, plaintext: &[u8]) -> Result<(), VaultError> {
+    let purpose = super::purpose_of(path)?;
+    let sealed = key.seal_file(&purpose, plaintext)?;
+    publish_raw(path, &sealed)
+}
+
+/// 原子发布一段字节（已经是要写的内容）。`vault.toml` 用它，因为那份文件本身不加密。
+pub(super) fn publish_raw(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
+    let dir = parent_of(path);
+    std::fs::create_dir_all(&dir).map_err(|source| VaultError::Io {
+        what: "creating a state directory",
+        source,
+    })?;
+    let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+    let temp = dir.join(format!(".{}.{serial}.vault.tmp", std::process::id()));
+    let published = write_private(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    match published {
+        Ok(()) => sync_dir(&dir),
+        Err(source) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(VaultError::Io {
+                what: "publishing a sealed state file",
+                source,
+            })
+        }
+    }
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    set_private(&mut options);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn sync_dir(dir: &Path) -> Result<(), VaultError> {
+    std::fs::File::open(dir)
+        .and_then(|handle| handle.sync_all())
+        .map_err(|source| VaultError::Io {
+            what: "syncing a state directory",
+            source,
+        })
+}
+
+fn parent_of(path: &Path) -> PathBuf {
+    path.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+#[cfg(unix)]
+fn set_private(options: &mut std::fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.mode(0o600);
+}
+
+#[cfg(not(unix))]
+fn set_private(_options: &mut std::fs::OpenOptions) {
+    // Windows 没有 POSIX 权限位；ACL 收紧要平台绑定，尚未接入（与本 crate 原有的 0600 欠账同一处）。
+}

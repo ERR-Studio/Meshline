@@ -74,7 +74,9 @@ async fn group_with_a_removed_member(restart: Restart) {
         Restart::Owner => {
             a.shutdown().await.expect("a stops");
             drop(a);
-            let a = Node::start(&configs[0].clone()).await.expect("a restarts");
+            let a = Node::start_with_vault(&configs[0].clone(), workspace.vault("a"), None)
+                .await
+                .expect("a restarts");
             exchange(&a, &b).await;
             exchange(&a, &c).await;
             (b, a)
@@ -82,7 +84,9 @@ async fn group_with_a_removed_member(restart: Restart) {
         Restart::Member => {
             b.shutdown().await.expect("b stops");
             drop(b);
-            let b = Node::start(&configs[1].clone()).await.expect("b restarts");
+            let b = Node::start_with_vault(&configs[1].clone(), workspace.vault("b"), None)
+                .await
+                .expect("b restarts");
             exchange(&a, &b).await;
             exchange(&b, &c).await;
             (a, b)

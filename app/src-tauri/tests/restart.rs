@@ -101,12 +101,11 @@ fn a_peer_that_restarted_is_reached_again_and_the_stale_send_is_not_faked() {
         delivered.iter().all(|message| message.body != "第二次"),
         "the message sent on the dead session never reached b"
     );
-    assert_eq!(
-        a.messages(&contact_b.id)
-            .expect("a's transcript")
-            .into_iter()
-            .find(|message| message.id == recovered.id)
-            .map(|message| message.state),
-        Some(MessageState::Delivered)
-    );
+    // 「已投递」由节点写在历史里，等它把对端的确认处理完再看：b 手里有了这条消息，不代表 a 已经收到确认。
+    let state = eventually("a to record 已投递 for the third message", || {
+        let messages = a.messages(&contact_b.id).ok()?;
+        let message = messages.iter().find(|message| message.id == recovered.id)?;
+        (message.state == MessageState::Delivered).then_some(message.state)
+    });
+    assert_eq!(state, MessageState::Delivered);
 }

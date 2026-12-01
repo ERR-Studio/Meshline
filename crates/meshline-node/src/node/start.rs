@@ -12,7 +12,7 @@ use meshline_internet::InternetChannel;
 use meshline_message::MessageService;
 use tokio::sync::{Mutex, Notify, watch};
 
-use crate::config::{LogLevel, NodeConfig};
+use crate::config::NodeConfig;
 use crate::contacts::ContactBook;
 use crate::error::NodeError;
 use crate::keystore::Keystore;
@@ -73,6 +73,20 @@ impl Node {
             config.node.contacts_path(),
             now,
         )?));
+
+        // 3b. 历史：一个会话一份只追加的日志，落在数据目录里。打不开就启动失败——「历史看起来在存」
+        // 比没有历史更糟。
+        let history_root = config
+            .node
+            .history_dir()
+            .ok_or_else(|| NodeError::unsupported("the history directory", "node.data_dir"))?;
+        let history = crate::history::History::open(history_root.clone())?;
+        // 群状态和历史放在一起：重启之后群还在，历史才走得到。
+        let groups_dir = crate::node::group_store::dir_for(&history_root);
+        let restored = crate::node::group_store::load(&groups_dir)?;
+        // 频道同理，但记录里没有钥匙：重启之后频道在列表里，要重新订阅（或重新建）才收发得了。
+        let channels_dir = crate::node::channel_store::dir_for(&history_root);
+        let channels_known = crate::node::channel_store::load(&channels_dir)?;
 
         // 4. 传输通道：角色决定它监听什么、是否提供中继。
         //
@@ -139,8 +153,20 @@ impl Node {
             bundle_seen: Notify::new(),
             ready: Mutex::new(Vec::new()),
             ready_seen: Notify::new(),
+            history,
+            sent: std::sync::Mutex::new(crate::ops::history::SentIndex::default()),
+            groups: Mutex::new(
+                restored
+                    .into_iter()
+                    .map(|held| (held.group.id(), held))
+                    .collect(),
+            ),
+            groups_dir,
             channels: Mutex::new(BTreeMap::new()),
-            subscriptions: Mutex::new(Vec::new()),
+            channels_dir,
+            key_asks: std::sync::Mutex::new(0),
+            channel_records: Mutex::new(channels_known.into_iter().collect()),
+            subscriptions: Mutex::new(BTreeMap::new()),
             discovery,
             discovery_plan,
             join: report,
@@ -151,45 +177,10 @@ impl Node {
         });
 
         node.announce_startup();
+        // 先装成员门，再开始收消息：门是「这个会话里谁能发」的唯一依据，收件端的检查是失败即拒，
+        // 所以顺序反过来的话，启动窗口里到达的群消息会被拒（不会放行，但会丢）。
+        node.restore_groups().await;
         node.spawn_serve().await;
         Ok(node)
-    }
-
-    async fn spawn_serve(self: &Arc<Self>) {
-        // 先订阅再启动：否则一次「刚起来就关停」会让循环错过那个信号。
-        let shutdown = self.shutdown.subscribe();
-        let node = Arc::clone(self);
-        let handle = tokio::spawn(async move { crate::serve::run(node, shutdown).await });
-        *self.serving.lock().await = Some(handle);
-    }
-
-    fn announce_startup(&self) {
-        let roles = self
-            .role_names()
-            .iter()
-            .map(|role| format!("{role:?}").to_lowercase())
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.log(
-            LogLevel::Info,
-            &format!(
-                "{} active: roles [{roles}], node {}",
-                self.config
-                    .profile_name
-                    .as_deref()
-                    .unwrap_or("meshline-node"),
-                self.local_node
-            ),
-        );
-        self.log(
-            LogLevel::Info,
-            &discovery::announcement(&self.discovery_plan, &self.join),
-        );
-    }
-
-    pub(crate) fn log(&self, level: LogLevel, message: &str) {
-        if level <= self.config.node.log_level {
-            eprintln!("meshline node {}: {message}", self.local_node);
-        }
     }
 }

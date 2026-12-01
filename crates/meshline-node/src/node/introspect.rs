@@ -10,6 +10,12 @@ use crate::node::Node;
 use crate::storage::StoragePlane;
 
 impl Node {
+    /// 落盘消息历史（诊断与测试读它核对盘上的布局）。
+    #[must_use]
+    pub fn history(&self) -> &crate::history::History {
+        &self.history
+    }
+
     /// 内容存放面。
     #[must_use]
     pub fn storage(&self) -> &Arc<StoragePlane> {

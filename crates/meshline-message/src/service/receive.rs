@@ -11,6 +11,7 @@ use super::MessageService;
 use super::body::decrypt_body;
 use super::delivery::Delivery;
 use crate::{
+    conversation::{ConversationKind, ReceivedScope},
     error::MessageError,
     inbox::ReceivedMessage,
     port::SealedBytes,
@@ -117,6 +118,28 @@ impl MessageService {
                     sender_device,
                     &ciphertext,
                 )?;
+                // 成员门：不在群里的身份发来的群消息一律拒绝——只靠发送端自觉不够，被移出的一方
+                // 可能还留着旧钥匙，封得出能被解开的密文。名单由节点在每次群记录应用之后刷新。
+                //
+                // 没有名单就是**关着**的：名单由装配层在装上群（或重启恢复群）时登记，查不到名单说明
+                // 本端根本不该认这个会话的发言。查不到就放行会让门在重启之后失效——那正是它要防的。
+                if let ReceivedScope::Group(group) = scope {
+                    let members =
+                        self.group_members
+                            .get(&group)
+                            .ok_or(MessageError::NotPermitted {
+                                actor: sender.id(),
+                                kind: ConversationKind::Group,
+                                action: crate::conversation::Permission::Publish,
+                            })?;
+                    if !members.contains(&sender.id()) {
+                        return Err(MessageError::NotPermitted {
+                            actor: sender.id(),
+                            kind: ConversationKind::Group,
+                            action: crate::conversation::Permission::Publish,
+                        });
+                    }
+                }
                 let decoded = wire::Message::decode(&plaintext)?;
                 if decoded.id != id {
                     return Err(MessageError::Crypto(

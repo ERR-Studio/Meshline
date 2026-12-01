@@ -16,8 +16,8 @@ mod send;
 
 use std::collections::BTreeMap;
 
-use meshline_core::{DeviceId, MessageId};
-use meshline_crypto::{ChannelId, DeviceKeys, IdentityPublic, SharedSecret};
+use meshline_core::{DeviceId, IdentityId, MessageId};
+use meshline_crypto::{ChannelId, DeviceKeys, GroupId, IdentityPublic, SharedSecret};
 
 use crate::{
     error::MessageError,
@@ -56,6 +56,9 @@ pub struct MessageService {
     outbox: BTreeMap<MessageId, Outgoing>,
     inbox: Inbox,
     channel_owners: BTreeMap<ChannelId, IdentityPublic>,
+    /// 每个群的当前成员名单。收件端据此拒绝已不在群里的人发来的消息——只靠发送端自觉是不够的：
+    /// 被移出的一方可能手上有旧钥匙、旧会话，仍然封得出能被解开的密文。
+    group_members: BTreeMap<GroupId, std::collections::BTreeSet<IdentityId>>,
     seals: BTreeMap<DeviceId, SealSlots>,
 }
 
@@ -77,6 +80,7 @@ impl MessageService {
             outbox: BTreeMap::new(),
             inbox: Inbox::default(),
             channel_owners: BTreeMap::new(),
+            group_members: BTreeMap::new(),
             seals: BTreeMap::new(),
         }
     }

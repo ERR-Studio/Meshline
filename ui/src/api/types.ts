@@ -69,6 +69,11 @@ export interface Conversation {
   readonly subtitle: string;
   readonly selfRole: SelfRole;
   readonly lastMessageAtMs: number | null;
+  /**
+   * 本端这次进程里有没有操作它的钥匙。只有 Channel 会是 `true`：历史照常读得到，收发要重新订阅
+   * （订阅者）或用同一个名字重新建一次（所有者）。界面据此显示状态，而不是把会话藏起来。
+   */
+  readonly locked: boolean;
 }
 
 /** 一条消息及其本地状态。 */
@@ -81,6 +86,42 @@ export interface Message {
   /** 是否由本端发出，决定气泡左右与角色。 */
   readonly fromSelf: boolean;
   readonly body: string;
+  /**
+   * 这条消息在本端历史日志里的序号。界面的排序键：翻页取回的旧消息与推送到达的新消息按同一个键
+   * 排，列表才不会因为「先到的排在前面」被打乱。没有落盘的那一条为 `null`。
+   */
+  readonly seq: number | null;
+}
+
+/**
+ * 一页历史。`next` 非空表示还有更晚的消息，把它当 `after` 传回来就是下一页。
+ *
+ * 游标是节点的日志序号：同一条消息的游标永远不变，新消息排在它后面，所以翻页不会重复也不会跳过。
+ */
+export interface MessagePage {
+  readonly messages: readonly Message[];
+  readonly next: number | null;
+}
+
+/** 会话成员：群成员，或自己建的频道的订阅者。 */
+export interface Member {
+  readonly id: string;
+  readonly label: string;
+  readonly isSelf: boolean;
+}
+
+/**
+ * 一个会话的细节：成员、所有者与标题。
+ *
+ * `selfRole` 决定界面显示哪些管理控件：不是所有者时那些控件**不存在**（`v-if`），不是灰掉的。
+ */
+export interface ConversationDetail {
+  readonly id: string;
+  readonly kind: ConversationKind;
+  readonly title: string;
+  readonly selfRole: SelfRole;
+  readonly owner: string | null;
+  readonly members: readonly Member[];
 }
 
 /** 一条消息的状态推进。节点在接收方确认后推来，界面据此把徽标换成「已投递」。 */

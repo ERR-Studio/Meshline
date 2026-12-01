@@ -36,11 +36,11 @@ impl ManagementOp {
 /// 签名和群标识都还是对的。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct GroupRecord {
-    group: GroupId,
-    revision: u64,
-    op: ManagementOp,
-    issued_at_ms: u64,
-    signature: [u8; 64],
+    pub(super) group: GroupId,
+    pub(super) revision: u64,
+    pub(super) op: ManagementOp,
+    pub(super) issued_at_ms: u64,
+    pub(super) signature: [u8; 64],
 }
 
 impl GroupRecord {
@@ -128,6 +128,10 @@ impl GroupRecord {
         out.extend_from_slice(&self.issued_at_ms.to_be_bytes());
         out
     }
+}
+
+pub(super) fn malformed(what: &'static str) -> MessageError {
+    MessageError::Crypto(meshline_crypto::CryptoError::Malformed { what })
 }
 
 /// 在既有成员名单上增加或删除一个身份，其余不变。

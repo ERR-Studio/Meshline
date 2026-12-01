@@ -7,7 +7,15 @@
 pub use crate::client::errors::{ClientApiError, ClientApiErrorKind};
 pub use crate::client::types::ExchangeMode;
 
-use crate::client::types::{CoinBalance, ContactView, ConversationView, MessageView, Startup};
+use crate::client::types::{
+    CoinBalance, ContactView, ConversationDetail, ConversationView, MessagePage, MessageView,
+    Startup,
+};
+
+/// 一个后端没有这条能力时的回答：需要真实节点，不假装成功。
+fn not_wired(operation: &str, needs: &str) -> ClientApiError {
+    ClientApiError::not_wired(operation, needs)
+}
 
 /// 外壳需要的全部后端能力。
 pub trait ClientApi: Send + Sync {
@@ -61,6 +69,120 @@ pub trait ClientApi: Send + Sync {
     ///
     /// 节点起不来、本端还没有可拨的监听地址时返回错误。
     fn contact_card(&self) -> Result<String, ClientApiError>;
+
+    /// 一个会话的一页历史：`after` 为空表示从头取，返回的 `next` 是下一页的游标。
+    ///
+    /// # Errors
+    ///
+    /// 会话不存在、或落盘的历史读不出来时返回错误。空历史是合法结果，界面显示空状态。
+    fn messages_page(
+        &self,
+        conversation_id: &str,
+        after: Option<u64>,
+    ) -> Result<MessagePage, ClientApiError> {
+        let _ = (conversation_id, after);
+        Err(not_wired("messagesPage", "按游标翻页的历史"))
+    }
+
+    /// 一个会话的细节：成员、所有者与标题。
+    ///
+    /// # Errors
+    ///
+    /// 会话不存在时返回 `NotFound`。
+    fn conversation(&self, conversation_id: &str) -> Result<ConversationDetail, ClientApiError> {
+        let _ = conversation_id;
+        Err(not_wired("conversation", "会话成员"))
+    }
+
+    /// 以所有者身份在一个 Channel 上发布。订阅者没有这条路径（C-CONV-3）。
+    ///
+    /// # Errors
+    ///
+    /// 本端不是这个频道的所有者、或发布链上任何一步失败时返回错误。
+    fn publish(&self, conversation_id: &str, body: &str) -> Result<MessageView, ClientApiError> {
+        let _ = (conversation_id, body);
+        Err(not_wired("publish", "频道密钥"))
+    }
+
+    /// 建一个群，成员由身份标识给出。
+    ///
+    /// # Errors
+    ///
+    /// 某个成员不是联系人、或记录发不出去时返回错误。
+    fn create_group(
+        &self,
+        name: &str,
+        members: &[String],
+    ) -> Result<ConversationDetail, ClientApiError> {
+        let _ = (name, members);
+        Err(not_wired("createGroup", "群主密钥签名的群记录"))
+    }
+
+    /// 改群名。只有群主的记录会被接受。
+    ///
+    /// # Errors
+    ///
+    /// 本端不是群主、或记录发不出去时返回错误。
+    fn rename_group(
+        &self,
+        conversation_id: &str,
+        name: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        let _ = (conversation_id, name);
+        Err(not_wired("renameGroup", "群主密钥"))
+    }
+
+    /// 把一个身份加进群。
+    ///
+    /// # Errors
+    ///
+    /// 本端不是群主、对方不是联系人、或记录发不出去时返回错误。
+    fn add_group_member(
+        &self,
+        conversation_id: &str,
+        member: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        let _ = (conversation_id, member);
+        Err(not_wired("addGroupMember", "群主密钥"))
+    }
+
+    /// 把一个身份移出群。
+    ///
+    /// # Errors
+    ///
+    /// 本端不是群主、或记录发不出去时返回错误。
+    fn remove_group_member(
+        &self,
+        conversation_id: &str,
+        member: &str,
+    ) -> Result<ConversationDetail, ClientApiError> {
+        let _ = (conversation_id, member);
+        Err(not_wired("removeGroupMember", "群主密钥"))
+    }
+
+    /// 建一个 Channel，并把它分发给自己指定的订阅者。
+    ///
+    /// # Errors
+    ///
+    /// 订阅者不是联系人、或还没交换过密钥材料时返回错误。
+    fn create_channel(
+        &self,
+        name: &str,
+        subscribers: &[String],
+    ) -> Result<ConversationDetail, ClientApiError> {
+        let _ = (name, subscribers);
+        Err(not_wired("createChannel", "频道密钥"))
+    }
+
+    /// 请频道所有者分发密钥给自己。请求发出不等于订阅成功。
+    ///
+    /// # Errors
+    ///
+    /// 所有者不是联系人、或请求发不出去时返回错误。
+    fn subscribe_channel(&self, owner: &str, channel: &str) -> Result<(), ClientApiError> {
+        let _ = (owner, channel);
+        Err(not_wired("subscribeChannel", "频道分发信封"))
+    }
 
     /// 读 Coin 余额。
     ///

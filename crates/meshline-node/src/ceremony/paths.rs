@@ -48,6 +48,17 @@ pub(super) fn refuse_symlink(path: &Path, what: &'static str) -> Result<(), Cere
     }
 }
 
+/// 拒绝把一个目录当成落点：`rename` 盖不到目录上，而私钥那时可能已经落盘。
+pub(super) fn refuse_directory(path: &Path, what: &'static str) -> Result<(), CeremonyError> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => Err(CeremonyError::DestinationDirectory {
+            what,
+            path: path.display().to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// 建出两份输出的父目录，让 [`same_destination`] 能拿到规范路径。
 pub(super) fn prepare_parents(public: &Path, secret: &Path) -> Result<(), CeremonyError> {
     for path in [public, secret] {

@@ -99,3 +99,23 @@ fn a_hard_linked_output_is_refused() {
         "the shared inode still holds the ceremony's keys"
     );
 }
+
+/// `--public` 指向一个目录时，仪式必须在私钥落盘之前就失败——否则盘上会留下一份报告失败、密钥却
+/// 已经在里面的材料，而私钥文件里没有 bootstrap 条目，重建不出那份构件。
+#[test]
+fn a_directory_destination_fails_before_the_secret_is_written() {
+    let workspace = Workspace::new();
+    let directory = workspace.path().join("out");
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let mut request = request(workspace.path(), false);
+    request.public = directory;
+    let error = ceremony::create(&request).expect_err("refused");
+    assert!(matches!(
+        error,
+        ceremony::CeremonyError::DestinationDirectory { .. }
+    ));
+    assert!(
+        !request.secret.exists(),
+        "no keyring is left behind when the artifact cannot be written"
+    );
+}

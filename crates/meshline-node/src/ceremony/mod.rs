@@ -19,6 +19,7 @@ mod paths;
 mod public;
 mod secret;
 
+use std::fs;
 use std::path::PathBuf;
 
 use meshline_discovery::Key;
@@ -31,7 +32,7 @@ pub use cli::USAGE;
 pub use error::CeremonyError;
 pub use secret::SECRET_WARNING;
 
-use paths::{prepare_parents, refuse_symlink, same_destination};
+use paths::{prepare_parents, refuse_directory, refuse_symlink, same_destination};
 
 use public::{ARTIFACT_LABEL, ARTIFACT_NOTE};
 
@@ -82,10 +83,13 @@ pub struct Created {
 
 /// 跑一次仪式：生成七把密钥、签发创世版本、写公开构件与私钥文件。
 ///
-/// 写盘顺序是有意的：**先写私钥文件，再写公开构件**。私钥是这个网络的根信任，公开构件随时可以由
-/// 它重新签发；反过来（先写构件）一旦中途失败，就留下了一份「谁也没有对应私钥」的构件。两个落点的
-/// 全部检查（拒绝覆盖、拒绝链接、拒绝同一路径或同一 inode）都在**写任何东西之前**做完，所以被拒绝
-/// 的仪式不留半份材料。
+/// 写盘顺序是有意的：**先把公开构件暂存到目标旁边，再写私钥文件，最后把构件原子落位**。
+///
+/// 两个落点的全部检查（拒绝覆盖、拒绝链接、拒绝同一路径或同一 inode）都在写任何东西之前做完。暂存
+/// 让一个写不出去的 `--public`（目录、只读文件）在私钥落盘之前就失败；反过来，先写私钥再发现构件
+/// 写不出去，就会留下一份「报告失败、密钥却已经在盘上」的材料——而**私钥文件并不能重建公开构件**：
+/// 构件签的是 bootstrap 条目（对端标识与地址），那些只在命令参数里，私钥文件里没有，也没有任何代码
+/// 会拿它去重新签发。失败后的正确动作是按原样重跑，不是从私钥文件「恢复」。
 ///
 /// 条目按顺序各取一把创世公钥当运营者（第 i 条取第 i 把，超过七条循环），于是初始列表天然带着
 /// [`MIN_ENTRIES`] 个不同运营者，`Chain::offer` 的两条路径从一开始就都是通的。
@@ -101,6 +105,8 @@ pub fn create(request: &Request) -> Result<Created, CeremonyError> {
     prepare_parents(&request.public, &request.secret)?;
     refuse_symlink(&request.public, "the public artifact")?;
     refuse_symlink(&request.secret, "the secret file")?;
+    refuse_directory(&request.public, "the public artifact")?;
+    refuse_directory(&request.secret, "the secret file")?;
     if same_destination(&request.public, &request.secret) {
         return Err(CeremonyError::SameDestination {
             path: request.public.display().to_string(),
@@ -134,18 +140,18 @@ pub fn create(request: &Request) -> Result<Created, CeremonyError> {
     // 启动才发现。
     artifact.chain()?;
 
-    secret::write(
+    let staged = public::stage(&request.public, public::render(&artifact))?;
+    if let Err(error) = secret::write(
         &request.secret,
         &seeds,
         &artifact.genesis_keys,
         request.issued_at,
         request.force,
-    )?;
-    public::write(
-        &request.public,
-        "the public genesis artifact",
-        public::render(&artifact),
-    )?;
+    ) {
+        let _ = fs::remove_file(&staged);
+        return Err(error);
+    }
+    public::publish(&staged, &request.public)?;
     Ok(Created {
         public: request.public.clone(),
         secret: request.secret.clone(),

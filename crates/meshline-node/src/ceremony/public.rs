@@ -4,7 +4,7 @@
 //! 它要被复制到每一台节点上。
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::CeremonyError;
 use crate::node::genesis::Artifact;
@@ -29,18 +29,33 @@ pub(super) fn render(artifact: &Artifact) -> String {
     )
 }
 
-/// 写一份不是秘密的文件（父目录不存在就建出来）。
-pub(super) fn write(path: &Path, what: &'static str, text: String) -> Result<(), CeremonyError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|source| CeremonyError::Io {
-            what,
+/// 把构件写到目标旁边的一份临时文件，返回它的路径。
+///
+/// 先暂存再落位，是为了让「构件写不出去」在**私钥落盘之前**就发生：`--public` 指向一个目录或一份
+/// 只读文件时，仪式应当在那之前失败，而不是先把七把密钥写进磁盘、再回来报错。
+pub(super) fn stage(path: &Path, text: String) -> Result<PathBuf, CeremonyError> {
+    let staged = temporary(path);
+    fs::write(&staged, text).map_err(|source| CeremonyError::Io {
+        what: "the public genesis artifact",
+        path: staged.display().to_string(),
+        source,
+    })?;
+    Ok(staged)
+}
+
+/// 把暂存的构件原子地放到目标位置。
+pub(super) fn publish(staged: &Path, path: &Path) -> Result<(), CeremonyError> {
+    fs::rename(staged, path).map_err(|source| {
+        let _ = fs::remove_file(staged);
+        CeremonyError::Io {
+            what: "the public genesis artifact",
             path: path.display().to_string(),
             source,
-        })?;
-    }
-    fs::write(path, text).map_err(|source| CeremonyError::Io {
-        what,
-        path: path.display().to_string(),
-        source,
+        }
     })
+}
+
+fn temporary(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.{}.tmp", std::process::id()))
 }

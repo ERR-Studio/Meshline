@@ -31,7 +31,25 @@ impl RequestPolicy {
     pub const fn budget(&self) -> Duration {
         self.timeout.saturating_mul(self.attempts as u32)
     }
+
+    /// 一次尝试的预算，按载荷长度放宽。
+    ///
+    /// `timeout` 是「对端该在多久之内开口」；把整帧字节推上链路还要时间，这段不该被算成
+    /// 不可达。按 [`ASSUMED_MIN_BYTES_PER_SEC`] 换算出一份保守的传输时间加上去——慢链路只是
+    /// 用满自己的时间，不会因为慢被判为失联。
+    #[must_use]
+    pub fn budget_for(&self, payload_len: usize) -> Duration {
+        let seconds = payload_len as f64 / ASSUMED_MIN_BYTES_PER_SEC as f64;
+        self.timeout
+            .saturating_add(Duration::from_secs_f64(seconds))
+    }
 }
+
+/// 换算传输预算时假设的最低吞吐：64 KiB/s。
+///
+/// 这是「一条还能用」的链路的下限，不是对任何真实链路的性能声明；LoRa 这类低速链路的分片本来
+/// 就小，byte-level 的换算对它们同样成立。数值只影响超时预算，不影响重试次数与任何策略。
+pub const ASSUMED_MIN_BYTES_PER_SEC: u64 = 64 * 1024;
 
 impl Default for RequestPolicy {
     fn default() -> Self {
@@ -92,5 +110,36 @@ impl Counters {
             untrusted: read(&self.untrusted),
             stray_replies: read(&self.stray_replies),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_attempt_budget_grows_with_the_shard() {
+        let policy = RequestPolicy::BOUNDED;
+        let tiny = policy.budget_for(64 * 1024);
+        let largest = policy.budget_for(crate::stripe::MAX_SHARD_BYTES);
+        assert_eq!(tiny, policy.timeout + Duration::from_secs(1));
+        assert!(
+            largest > Duration::from_secs(250),
+            "a 16 MiB shard gets minutes, not the 2 s meant for a reply: {largest:?}"
+        );
+        assert!(largest > tiny);
+    }
+
+    #[test]
+    fn an_empty_payload_costs_only_the_base_timeout() {
+        assert_eq!(
+            RequestPolicy::BOUNDED.budget_for(0),
+            RequestPolicy::BOUNDED.timeout
+        );
+    }
+
+    #[test]
+    fn the_full_budget_covers_every_attempt() {
+        assert_eq!(RequestPolicy::BOUNDED.budget(), Duration::from_secs(6));
     }
 }

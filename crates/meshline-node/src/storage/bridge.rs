@@ -67,6 +67,26 @@ impl AsyncBridge {
         T: Send + 'static,
         F: Future<Output = T> + Send + 'static,
     {
+        // 多线程运行时上把当前工作线程让出来：调用方往往就是某个 async 任务的线程，按住它不放，
+        // 服务循环可能排在同一根线程后面收不到回执。让出之后别的任务会在别的线程上继续跑。
+        // 单线程运行时没有第二根线程可去，`block_in_place` 在那里会 panic，所以先看运行时的形状。
+        if let Ok(handle) = tokio::runtime::Handle::try_current()
+            && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        {
+            return tokio::task::block_in_place(|| self.dispatch(budget, future));
+        }
+        self.dispatch(budget, future)
+    }
+
+    fn dispatch<T, F>(
+        &self,
+        budget: Duration,
+        future: F,
+    ) -> Result<T, meshline_storage::StorageError>
+    where
+        T: Send + 'static,
+        F: Future<Output = T> + Send + 'static,
+    {
         let (answer, wait) = mpsc::channel();
         let job: Job = Box::new(move |runtime| {
             let value = runtime.block_on(future);

@@ -59,27 +59,36 @@ impl Node {
         inbound: Inbound,
     ) -> Result<(), NodeError> {
         self.inbox.push(inbound)?;
-        if self.message.try_lock().is_err() {
-            let node = Arc::clone(self);
-            tokio::spawn(async move {
-                if let Err(error) = node.drain_inbox().await {
-                    node.log(
-                        crate::config::LogLevel::Warn,
-                        &format!("dropped a queued message: {error}"),
-                    );
-                }
-            });
-            return Ok(());
-        }
-        self.drain_inbox().await
+        // 检查与取用必须是一件事：先试锁、放开、再等锁，中间那一刻别人就能把锁拿走，循环又卡回去。
+        let guard = match self.message.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                let node = Arc::clone(self);
+                tokio::spawn(async move {
+                    if let Err(error) = node.drain_inbox().await {
+                        node.log(
+                            crate::config::LogLevel::Warn,
+                            &format!("dropped a queued message: {error}"),
+                        );
+                    }
+                });
+                return Ok(());
+            }
+        };
+        self.drain_inbox_from(guard).await
     }
 
     /// 把队列里的下一条交给消息服务，并按结果回确认。
     async fn drain_inbox(&self) -> Result<(), NodeError> {
-        let outcome = {
-            let mut service = self.message.lock().await;
-            service.receive(self.inbox.as_ref(), now_ms()).await?
-        };
+        let guard = self.message.lock().await;
+        self.drain_inbox_from(guard).await
+    }
+
+    async fn drain_inbox_from(
+        &self,
+        mut service: tokio::sync::MutexGuard<'_, meshline_message::MessageService>,
+    ) -> Result<(), NodeError> {
+        let outcome = service.receive(self.inbox.as_ref(), now_ms()).await?;
         let acknowledgement = match &outcome {
             meshline_message::Received::Message {
                 message,

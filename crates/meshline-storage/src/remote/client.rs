@@ -130,7 +130,8 @@ impl RemoteShardStore {
                     Err(_) => Round::Fatal,
                 }
             };
-            match tokio::time::timeout(self.policy.timeout, round).await {
+            let budget = self.policy.budget_for(payload.len());
+            match tokio::time::timeout(budget, round).await {
                 Ok(Round::Waited(Some(reply))) => return Ok(reply),
                 Ok(Round::Fatal) => {
                     self.pending.close(request.nonce());

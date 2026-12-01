@@ -71,6 +71,7 @@ impl StoragePlane {
             local: None,
             shards: Arc::new(InMemoryShardStore::new()),
             remote: None,
+            // 注入的存储面没有通道，也就不可能有入站分片请求。
             endpoint: None,
             bridge: AsyncBridge::new("meshline-storage")?,
             durable: AtomicBool::new(false),
@@ -101,8 +102,13 @@ impl StoragePlane {
         let remote =
             RemoteShardStore::new(local, channel, Arc::clone(&auth), RequestPolicy::BOUNDED);
         // 只有在配置里真的启用了存储角色，才对外承接别人的分片（`C-ROLE-3`、`C-STO-1`）。
-        // 客户端仍然把自己的分片送出去，只是不接受陌生人的。
-        let endpoint = serving.then(|| Arc::new(ShardService::new(Arc::clone(&here), auth, quota)));
+        // 客户端仍然把自己的分片送出去，只是不接受陌生人的——并且明确回一条拒绝，不装死。
+        let endpoint = Some(Arc::new(ShardService::new(
+            Arc::clone(&here),
+            auth,
+            quota,
+            serving,
+        )));
         let afar: Arc<dyn meshline_storage::ShardStore> = remote.clone();
         let routed = Arc::new(RoutedStore::new(local, here, afar));
         let service = Arc::new(StorageService::with_peers(
@@ -138,7 +144,9 @@ impl StoragePlane {
     /// 这个存储面是否对外承接别人的分片。
     #[must_use]
     pub fn serves_shards(&self) -> bool {
-        self.endpoint.is_some()
+        self.endpoint
+            .as_ref()
+            .is_some_and(|endpoint| endpoint.is_serving())
     }
 
     /// 本端分片仓库（对端推来的分片也落在这里）。

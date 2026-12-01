@@ -20,12 +20,23 @@ pub struct Own {
 }
 
 impl Own {
+    /// 起两个客户端角色的节点（都不承接分片），并交换联系人。
+    ///
+    /// 用来验证一件本来就该失败、但要**快速且说清楚**地失败的事：落点里没有会收分片的对端。
+    pub async fn start_clients() -> Self {
+        Self::start_with_roles(&[RoleName::Client], &[RoleName::Client]).await
+    }
+
     /// 起两个客户端角色、各带真实分片后端的节点，并交换联系人。
     pub async fn start() -> Self {
+        Self::start_with_roles(&[RoleName::Client], &[RoleName::Storage]).await
+    }
+
+    async fn start_with_roles(a_roles: &[RoleName], b_roles: &[RoleName]) -> Self {
         let slot = tokio::sync::Mutex::lock_owned(swarm_slot().clone()).await;
         let workspace = Workspace::new();
-        let config_a = workspace.config("a", &[RoleName::Client], false, false);
-        let config_b = workspace.config("b", &[RoleName::Storage], false, true);
+        let config_a = workspace.config("a", a_roles, false, false);
+        let config_b = workspace.config("b", b_roles, false, b_roles.contains(&RoleName::Storage));
         let _ = workspace.keystore("a");
         let _ = workspace.keystore("b");
         let a = Node::start_with_plane(&config_a, None)

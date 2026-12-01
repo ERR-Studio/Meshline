@@ -60,6 +60,41 @@ impl Wire {
     }
 }
 
+/// 一条慢链路：发送耗时与载荷成正比，用来验证超时预算跟着分片大小走。
+pub struct Slow {
+    inner: Arc<Endpoint>,
+    per_byte: std::time::Duration,
+}
+
+impl Slow {
+    /// 包住一个端点，每字节加上给定延迟。
+    #[must_use]
+    pub fn new(inner: Arc<Endpoint>, per_byte: std::time::Duration) -> Arc<Self> {
+        Arc::new(Self { inner, per_byte })
+    }
+}
+
+#[async_trait]
+impl Channel for Slow {
+    fn kind(&self) -> ChannelKind {
+        self.inner.kind()
+    }
+
+    fn capability(&self) -> Capability {
+        self.inner.capability()
+    }
+
+    async fn send(&self, peer: &NodeId, payload: &[u8]) -> Result<Receipt, ChannelError> {
+        let delay = self.per_byte.saturating_mul(payload.len() as u32);
+        tokio::time::sleep(delay).await;
+        self.inner.send(peer, payload).await
+    }
+
+    async fn recv(&self) -> Result<Inbound, ChannelError> {
+        self.inner.recv().await
+    }
+}
+
 /// 一个端点。
 pub struct Endpoint {
     local: NodeId,

@@ -94,7 +94,7 @@ pub async fn cluster(quota: QuotaConfig, mtu: usize) -> Cluster {
     let a = wire.attach(a_node);
     let b = wire.attach(b_node);
     let store = Arc::new(meshline_storage::InMemoryShardStore::new());
-    let service = Arc::new(ShardService::new(store, b_auth.clone(), quota));
+    let service = Arc::new(ShardService::new(store, b_auth.clone(), quota, true));
     let serving = serve(Arc::clone(&b), Arc::clone(&service));
     Cluster {
         wire,
@@ -113,13 +113,17 @@ pub fn client(
     policy: RequestPolicy,
 ) -> Arc<RemoteShardStore> {
     let store = RemoteShardStore::new(auth.node(), endpoint.clone(), auth, policy);
-    let pumping = Arc::clone(&store);
+    pump_replies(endpoint, Arc::clone(&store));
+    store
+}
+
+/// 把入站回执交给等它的那次请求——节点里这件事由服务循环做。
+fn pump_replies(endpoint: Arc<Endpoint>, store: Arc<RemoteShardStore>) {
     tokio::spawn(async move {
         while let Ok(inbound) = endpoint.recv().await {
-            pumping.accept_reply(&inbound.from, &inbound.payload);
+            store.accept_reply(&inbound.from, &inbound.payload);
         }
     });
-    store
 }
 
 /// 另一台对端（用同一张信任表再登记一次），用来验证名字空间按所有者分开。
@@ -129,6 +133,34 @@ pub fn second_peer(cluster: &Cluster) -> (Arc<Endpoint>, Arc<Auth>) {
     cluster.a_auth.directory().add(node, device, 0x33);
     let auth = Auth::new(node, device, 0x33, Arc::clone(cluster.a_auth.directory()));
     (cluster.wire.attach(node), auth)
+}
+
+/// 一条慢链路上的客户端仓库：发送耗时与载荷成正比。
+pub fn slow_client(
+    endpoint: Arc<Endpoint>,
+    auth: Arc<Auth>,
+    per_byte: Duration,
+) -> Arc<RemoteShardStore> {
+    let slow: Arc<dyn meshline_transport::Channel> =
+        crate::common::wire::Slow::new(Arc::clone(&endpoint), per_byte);
+    let policy = RequestPolicy {
+        timeout: Duration::from_millis(100),
+        attempts: 3,
+    };
+    let store = RemoteShardStore::new(auth.node(), slow, auth, policy);
+    pump_replies(endpoint, Arc::clone(&store));
+    store
+}
+
+/// 一条测试的硬预算。
+pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// 在预算内收场，否则失败而不是挂住。
+pub async fn with_timeout<F: std::future::Future>(what: &str, future: F) -> F::Output {
+    match tokio::time::timeout(BUDGET, future).await {
+        Ok(value) => value,
+        Err(_) => panic!("{what} did not finish within {BUDGET:?}"),
+    }
 }
 
 /// 一个短超时的策略：测试要能在预算内跑完。

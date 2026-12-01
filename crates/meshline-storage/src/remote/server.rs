@@ -17,10 +17,9 @@ use meshline_core::NodeId;
 
 use super::{
     auth::PeerAuth,
-    frame::{
-        self, KIND_ABSENT, KIND_BYTES, KIND_CORRUPT, KIND_REFUSED, KIND_STORED, Refusal, ShardFrame,
-    },
+    frame::{self, Refusal, ShardFrame},
     quota::{QuotaConfig, QuotaLedger},
+    reply::Reply,
 };
 use crate::{
     StorageError,
@@ -28,43 +27,38 @@ use crate::{
     store::{ShardKey, ShardStore},
 };
 
-/// 一条回执的内容；签名与编码在 [`ShardService::sign_reply`] 一处完成。
-enum Reply {
-    Stored,
-    Bytes { digest: ShardDigest, body: Vec<u8> },
-    Absent,
-    Corrupt,
-    Refused(Refusal),
-}
-
-impl Reply {
-    const fn kind(&self) -> u8 {
-        match self {
-            Self::Stored => KIND_STORED,
-            Self::Bytes { .. } => KIND_BYTES,
-            Self::Absent => KIND_ABSENT,
-            Self::Corrupt => KIND_CORRUPT,
-            Self::Refused(_) => KIND_REFUSED,
-        }
-    }
-}
-
 /// 一台节点对外提供分片承接的那一面。
 pub struct ShardService {
     store: Arc<dyn ShardStore>,
-    auth: Arc<dyn PeerAuth>,
+    pub(super) auth: Arc<dyn PeerAuth>,
     quota: QuotaLedger,
+    serving: bool,
 }
 
 impl ShardService {
-    /// 用本端分片仓库、身份关与配额装配。
+    /// 用本端分片仓库、身份关与配额装配；`serving` 取自配置里的存储角色。
+    ///
+    /// 不承接分片的节点也回话，只是回一条明确的拒绝：沉默会被对端当成「这个节点连不上」，
+    /// 而这里的事实是「这个节点没有这项职责」。
     #[must_use]
-    pub fn new(store: Arc<dyn ShardStore>, auth: Arc<dyn PeerAuth>, quota: QuotaConfig) -> Self {
+    pub fn new(
+        store: Arc<dyn ShardStore>,
+        auth: Arc<dyn PeerAuth>,
+        quota: QuotaConfig,
+        serving: bool,
+    ) -> Self {
         Self {
             store,
             auth,
             quota: QuotaLedger::new(quota),
+            serving,
         }
+    }
+
+    /// 这个服务是否对外承接分片。
+    #[must_use]
+    pub const fn is_serving(&self) -> bool {
+        self.serving
     }
 
     /// 某个对端在本端已经占了多少字节。
@@ -80,6 +74,10 @@ impl ShardService {
         let request = ShardFrame::decode(payload).ok()?;
         if request.is_reply() {
             return None;
+        }
+        if !self.serving {
+            let digest = request.digest().unwrap_or_else(frame::no_digest);
+            return self.sign_reply(&request, &digest, Reply::Refused(Refusal::Unavailable));
         }
         let digest = request.digest().unwrap_or_else(frame::no_digest);
         let signed = frame::transcript(request.kind(), request.key(), request.nonce(), &digest);
@@ -138,44 +136,5 @@ impl ShardService {
             Err(StorageError::DigestMismatch { .. }) => Reply::Corrupt,
             Err(_) => Reply::Refused(Refusal::Unavailable),
         }
-    }
-
-    /// 用自己的设备钥匙给回执签名；签不出来就不回（对端会按超时当成不可达）。
-    fn sign_reply(
-        &self,
-        request: &ShardFrame,
-        digest: &ShardDigest,
-        reply: Reply,
-    ) -> Option<Vec<u8>> {
-        let proof = self
-            .auth
-            .prove(&frame::transcript(
-                reply.kind(),
-                request.key(),
-                request.nonce(),
-                digest,
-            ))
-            .ok()?;
-        let key = *request.key();
-        let nonce = *request.nonce();
-        let frame = match reply {
-            Reply::Stored => ShardFrame::Stored { key, nonce, proof },
-            Reply::Bytes { digest, body } => ShardFrame::Bytes {
-                key,
-                nonce,
-                digest,
-                body,
-                proof,
-            },
-            Reply::Absent => ShardFrame::Absent { key, nonce, proof },
-            Reply::Corrupt => ShardFrame::Corrupt { key, nonce, proof },
-            Reply::Refused(refusal) => ShardFrame::Refused {
-                key,
-                nonce,
-                refusal,
-                proof,
-            },
-        };
-        frame.encode().ok()
     }
 }

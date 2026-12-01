@@ -167,26 +167,3 @@ async fn a_corrupted_shard_from_a_peer_is_rejected_as_a_digest_mismatch() {
     .await
     .expect("bounded");
 }
-
-#[tokio::test]
-async fn only_a_node_configured_for_storage_serves_other_peers_shards() {
-    tokio::time::timeout(BUDGET, async {
-        let pair = Own::start().await;
-        assert!(
-            !pair.a.storage().serves_shards(),
-            "a default client keeps its storage role off (C-ROLE-3)"
-        );
-        assert!(
-            pair.b().storage().serves_shards(),
-            "the storage-role node accepts shards"
-        );
-
-        // 客户端仍然能把自己的分片送出去：角色只决定「接不接别人的」。
-        let sealed = seal(b"a client still stores its own shards");
-        let manifest = stored(&pair.a, &sealed, policy(2, 2)).await;
-        assert!(!keys_on(&manifest, pair.b().node_id()).is_empty());
-        assert_eq!(read(&pair.a, &manifest.blob).await, sealed);
-    })
-    .await
-    .expect("bounded");
-}

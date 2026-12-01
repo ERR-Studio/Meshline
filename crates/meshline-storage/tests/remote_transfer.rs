@@ -7,7 +7,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::cluster::{self, Cluster};
+use common::cluster::{self, Cluster, with_timeout};
 use meshline_core::{BlobId, NodeId};
 use meshline_storage::{QuotaConfig, ShardDigest, ShardKey, ShardStore, StorageError};
 
@@ -20,13 +20,6 @@ fn key(index: u16) -> ShardKey {
 
 fn peer_b(_cluster: &Cluster) -> NodeId {
     NodeId::from_bytes([0xb2; NodeId::LEN])
-}
-
-async fn with_timeout<F: std::future::Future>(what: &str, future: F) -> F::Output {
-    match tokio::time::timeout(BUDGET, future).await {
-        Ok(value) => value,
-        Err(_) => panic!("{what} did not finish within {BUDGET:?}"),
-    }
 }
 
 fn generous() -> QuotaConfig {

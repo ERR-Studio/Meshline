@@ -18,12 +18,13 @@ ignore = [
   # zstd-safe is a build-dependency of substrate-wasm-builder only: it is never linked into the
   # runtime or the node, so the affected decompression path is not in a shipped binary.
   { id = "RUSTSEC-2026-0403", reason = "build-time wasm compression only, not linked into the chain" },
-  # The advisory gates curve25519-dalek 4.0.0-4.1.3 on a *nightly* compile that also selects the
-  # avx512ifma/avx512vl backend at run time. The workspace pins stable 1.99.0 (rust-toolchain.toml),
-  # and neither this job nor the root one uses nightly, so the affected backend is not compiled in.
-  # Re-review this ignore if the toolchain moves to nightly or the target flags change: the exposure
-  # is not absent in general, it is absent under this pin.
-  { id = "RUSTSEC-2026-0620", reason = "requires a nightly toolchain with runtime AVX-512 selection; the workspace pins stable 1.99.0" },
+  # curve25519-dalek 4.1.3 is the only version in Cargo.lock. For 4.0.0-4.1.3 the advisory needs a
+  # *nightly* compile that also selects the avx512ifma/avx512vl backend at run time, and the workspace
+  # pins stable 1.99.0 (rust-toolchain.toml at the repo root), so the backend is not compiled in.
+  # This is a statement about the lockfile and the toolchain, not about the crate in general: 5.0.0 is
+  # reachable on stable when built with the avx512 cfg or the matching target features. Re-review this
+  # ignore on any curve25519-dalek version change or toolchain change, not only on nightly.
+  { id = "RUSTSEC-2026-0620", reason = "locked 4.1.3 needs nightly with runtime AVX-512 selection and the workspace pins stable; re-review on any version or toolchain change" },
   # crypto-bigint arrives with frame-support's ecdsa/k256 support, which this chain does not use for
   # any settlement path; the constant-time issue needs secret scalars in that backend.
   { id = "RUSTSEC-2026-0387", reason = "ecdsa support from frame-support is unused by this chain's settlement" },

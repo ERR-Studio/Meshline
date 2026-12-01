@@ -58,6 +58,13 @@ pub fn plan(
     })?;
     let mut stripes = Vec::with_capacity(usize::from(stripe_count));
     for stripe in 0..stripe_count {
+        // 预算在条带之间是共享的，前面几条可能把一批小节点耗尽；只剩一个节点有地方时，
+        // 这条条带会整个落在它身上，而丢一个节点就是丢失整条条带。
+        if remaining.values().filter(|left| **left > 0).count() < 2 {
+            return Err(StorageError::Placement {
+                reason: "fewer than two nodes have room left for this stripe",
+            });
+        }
         stripes.push(plan_stripe(
             total,
             &mut remaining,

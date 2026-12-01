@@ -122,6 +122,24 @@ fn a_three_stripe_object_cannot_pretend_each_stripe_has_its_own_budget() {
 }
 
 #[test]
+fn a_drained_pool_never_collapses_a_later_stripe_onto_one_node() {
+    let shard_bytes = 1024;
+    // A 装得下 100 片，另外六个各装 1 片：第一条条带正好把这六个各用一次，
+    // 之后只剩 A 有地方——第二条条带如果整组落在 A 上，丢 A 就丢整条条带。
+    let mut lopsided = vec![NodeCapacity::new(node(1), 100 * shard_bytes as u64)];
+    lopsided.extend((2..=7).map(|index| NodeCapacity::new(node(index), shard_bytes as u64)));
+
+    let error = placement::plan(policy(4, 3), shard_bytes, 2, &lopsided, 11).err();
+    assert!(
+        matches!(error, Some(StorageError::Placement { .. })),
+        "a stripe with one node left must be refused, got {error:?}"
+    );
+
+    // 结论不变：单条条带在同样的节点上正常分布。
+    assert!(placement::plan(policy(4, 3), shard_bytes, 1, &lopsided, 11).is_ok());
+}
+
+#[test]
 fn exhausted_capacity_fails_instead_of_overloading() {
     let tight: Vec<NodeCapacity> = (1..=2)
         .map(|index| NodeCapacity::new(node(index), 1024))

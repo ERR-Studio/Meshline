@@ -12,7 +12,6 @@ default = ["std"]
 std = [
     "blake3/std",
     "chacha20poly1305/std",
-    "ed25519-dalek/std",
     "getrandom",
     "thiserror/std",
 ]
@@ -22,13 +21,13 @@ std = [
 # 与官方 BLAKE3 实现。算法由 ADR-0006 定案，这里不自制任何密码学。
 blake3 = { version = "1", default-features = false }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "fast", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "fast", "zeroize"] }
 getrandom = { version = "0.3", optional = true }
 hkdf = "0.12"
 ml-kem = { version = "0.3", features = ["zeroize"] }
 subtle = { version = "2", default-features = false }
 thiserror = { version = "2", default-features = false }
-x25519-dalek = { version = "2", default-features = false, features = ["alloc", "static_secrets", "zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
 zeroize = { version = "1", default-features = false, features = ["alloc", "zeroize_derive"] }
 
 [dependencies.meshline-core]

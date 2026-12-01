@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 密钥文件的格式、错误与读写辅助。
 //!
-//! 文件是 TOML：人能读、能备份、能对比。里面只有种子，没有任何可直接使用的签名密钥。
+//! 封盘之后，盘上那份是密文；解出来的明文是 TOML：人能读、能备份、能对比。里面只有种子，没有
+//! 任何可直接使用的签名密钥。
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 
 use meshline_crypto::Seed;
 use serde::{Deserialize, Serialize};
 
 use crate::hex;
+use crate::vault::VaultError;
 
 /// 密钥文件的失败原因。
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +39,9 @@ pub enum KeystoreError {
         /// 具体原因。
         reason: String,
     },
+    /// 封盘/解盘失败：钥匙不对、文件被改过，或文件还是明文。
+    #[error(transparent)]
+    Vault(#[from] VaultError),
     /// 读写失败。
     #[error("cannot use keystore {path}: {source}")]
     Io {
@@ -47,9 +52,6 @@ pub enum KeystoreError {
         source: std::io::Error,
     },
 }
-
-/// 使用者可读写的权限位。
-const SECRET_MODE: u32 = 0o600;
 
 /// 密钥文件的格式版本。
 pub(super) const KEYSTORE_VERSION: u32 = 1;
@@ -104,14 +106,5 @@ pub(super) fn permissions_mode(metadata: &fs::Metadata) -> u32 {
 #[cfg(not(unix))]
 pub(super) fn permissions_mode(_metadata: &fs::Metadata) -> u32 {
     // Windows 没有 POSIX 权限位；ACL 校验需要平台绑定，尚未接入（报告里已记这条欠账）。
-    SECRET_MODE
+    0o600
 }
-
-#[cfg(unix)]
-pub(super) fn set_secret_mode(options: &mut OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt;
-    options.mode(SECRET_MODE);
-}
-
-#[cfg(not(unix))]
-pub(super) fn set_secret_mode(_options: &mut OpenOptions) {}

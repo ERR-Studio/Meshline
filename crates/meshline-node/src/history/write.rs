@@ -33,7 +33,11 @@ impl History {
             } else {
                 // 上一次没落盘：先把整份日志原子重写一遍（含那条只在页缓存里的记录），再往下走。
                 // 失败就继续待在这里，这次追加照样报错。
-                log::rewrite(&history.path_of(conversation), &log.records)?;
+                log::rewrite(
+                    history.vault.key(),
+                    &history.path_of(conversation),
+                    &log.records,
+                )?;
                 log.unsynced = false;
                 // 重发来的正是那条没落盘的：它现在已经在盘上了，再追加一条就是同一句话记两次。
                 if let Some(seq) = log.records.iter().find_map(|record| match record {
@@ -53,7 +57,9 @@ impl History {
                 state: draft.state,
                 body: draft.body,
             };
-            if let Err(error) = log::append(&history.path_of(conversation), &record) {
+            if let Err(error) =
+                log::append(history.vault.key(), &history.path_of(conversation), &record)
+            {
                 // 帧可能已经写进文件了（失败的是 fsync）：留一条内存记录免得记成两条，但打上
                 // 「没落盘」的标记——重试要重新落盘一次才算数。调用方这次拿到错误，所以没有回确认。
                 log.records.push(record);
@@ -92,7 +98,7 @@ impl History {
                 id,
                 state,
             };
-            log::append(&history.path_of(conversation), &record)?;
+            log::append(history.vault.key(), &history.path_of(conversation), &record)?;
             log.records.push(record);
             log.next_seq += 1;
             Ok(())
@@ -123,7 +129,7 @@ impl History {
                 seq: log.next_seq,
                 id,
             };
-            log::append(&history.path_of(conversation), &record)?;
+            log::append(history.vault.key(), &history.path_of(conversation), &record)?;
             log.records.push(record);
             log.next_seq += 1;
             Ok(true)

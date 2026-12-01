@@ -23,7 +23,7 @@ impl Node {
             let Some(held) = groups.get(&id) else {
                 return Ok(());
             };
-            crate::node::group_store::save(&self.groups_dir, held)?;
+            crate::node::group_store::save(&self.vault, &self.groups_dir, held)?;
             held.group
                 .conversation()
                 .members()

@@ -11,9 +11,9 @@
 
 mod support;
 
+use meshline_app::client::Provenance;
 use meshline_app::client::api::ClientApi;
 use meshline_app::client::types::{ExchangeMode, MessageState};
-use meshline_app::client::{NodeClientApi, Provenance};
 use support::{NodeDir, eventually};
 
 const SECRET: &str = "潮水六点转向";
@@ -29,8 +29,8 @@ fn a_sent_message_reaches_delivered_and_the_other_client_surfaces_it() {
     let _slot = support::slot();
     let dir_a = NodeDir::new("a");
     let dir_b = NodeDir::new("b");
-    let a = NodeClientApi::with_config(dir_a.prepare());
-    let b = NodeClientApi::with_config(dir_b.prepare());
+    let a = support::api(dir_a.prepare());
+    let b = support::api(dir_b.prepare());
 
     assert_eq!(
         a.startup().expect("a starts").provenance,

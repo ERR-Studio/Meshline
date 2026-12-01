@@ -130,7 +130,12 @@ impl Node {
             role: crate::node::channel_store::ChannelRole::Subscriber,
             epoch: grant.epoch(),
         };
-        crate::node::channel_store::save(&self.channels_dir, grant.channel(), &record)?;
+        crate::node::channel_store::save(
+            &self.vault,
+            &self.channels_dir,
+            grant.channel(),
+            &record,
+        )?;
         self.channel_records
             .lock()
             .await

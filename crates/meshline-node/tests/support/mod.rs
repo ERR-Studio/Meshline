@@ -83,7 +83,9 @@ pub async fn start_one(
 ) -> Arc<Node> {
     let config = workspace.config(name, roles, relay, storage);
     let _ = workspace.keystore(name);
-    Node::start(&config).await.expect("the node starts")
+    Node::start_with_vault(&config, workspace.vault(name), None)
+        .await
+        .expect("the node starts")
 }
 
 /// 起两个节点，共用一个进程内集群存储面（两个节点都是它的候选节点）。
@@ -98,7 +100,8 @@ pub async fn pair_in(
         .iter()
         .map(|name| {
             let key_path = workspace.keystore(name);
-            let keystore = Keystore::open(&key_path).expect("the keystore we just wrote opens");
+            let keystore = Keystore::open(&workspace.vault(name), &key_path)
+                .expect("the keystore we just wrote opens");
             meshline_node::transport::node_id(&keystore).expect("transport identity")
         })
         .collect();
@@ -113,10 +116,10 @@ pub async fn pair_in(
         .collect::<Vec<_>>();
     let service = StorageService::in_memory(nodes, 7);
     let plane = Arc::new(StoragePlane::new(Arc::new(service), None).expect("the storage worker"));
-    let a = Node::start_with_plane(&config_a, Some(Arc::clone(&plane)))
+    let a = Node::start_with_vault(&config_a, workspace.vault("a"), Some(Arc::clone(&plane)))
         .await
         .expect("node a starts");
-    let b = Node::start_with_plane(&config_b, Some(plane))
+    let b = Node::start_with_vault(&config_b, workspace.vault("b"), Some(plane))
         .await
         .expect("node b starts");
     (a, b)

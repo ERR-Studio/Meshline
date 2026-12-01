@@ -5,6 +5,7 @@
 
 ```
 meshline --config <file>             # 启动；角色全部来自配置文件
+meshline --config <file> --passphrase-fd 3   # 无人值守：口令从 fd 3 读，不进 argv 也不进环境
 meshline check-config --config <file>  # 离线校验
 meshline init-keystore --config <file> # 首次生成身份（0600）
 meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  # 创世仪式（≥3 条 --entry）
@@ -29,8 +30,12 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
 - **Channel 的钥匙不落盘**：`meshline-crypto` 没有给 `Channel`/`ChannelKey` 任何序列化入口，所以频道
   订阅只在进程存活期间有效——重启之后订阅者要重新订阅（即重新走一次 `Subscribe` 与所有者的分发信封）。
   频道历史文件还在盘上，但没有钥匙就打不开它。
-- 历史日志是**本端明文**。落盘加密（历史、联系人设备簿、频道钥匙）是独立的一项决定，不按 crate 各自
-  发明：本仓库目前没有任何 at-rest 加密，单给某个 crate 加一层会把密钥管理与备份语义拆散。
+- 历史日志、群记录、频道记录、联系人簿与身份密钥文件**全部密文**（`crates/meshline-node/src/vault`）。
+  设备密钥来自 OS 密钥库（Linux Secret Service / macOS Keychain / Windows Credential Manager），没有
+  密钥库时由用户口令经 Argon2id 派生；两条都没有就拒绝启动，不会明文落盘、也不会用一份写死的钥匙。
+  旧版本的明文状态在升级后第一次启动时逐份封盘（临时名 → fsync → rename），失败即停且原文件保持可读。
+  威胁模型（防什么、不防什么、什么故意保持明文）、盘上格式与迁移行为写在
+  `docs/at-rest-encryption.md`。
 
 ## 已知欠账（接手的人先看这里）
 
@@ -51,4 +56,12 @@ meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  
 - **发现层已接线，但还没有对端来源**：入网（`join`）走的是签名 bootstrap 链 + DHT，`joined == false`
   不是启动失败（`C-DISC-3`）。测试网构件里只有一个不可达的条目，所以测试运行的节点入不了网；等
   discovery 侧给出「带容量的 peer」之后，存储候选节点才有第二个来源。
-- **没有 OS 密钥库绑定**：`keystore = "os"` 启动即失败并说明原因；非 Unix 平台的 0600 语义待补。
+- **非 Unix 平台的 0600 语义待补**：Windows 上封盘文件用默认 ACL，没有显式的「只有本人可读」。
+- **无人值守的凭据放在哪**：`--passphrase-fd <n>` 只保证口令不进 argv 与环境变量。凭据文件本身的
+  权限、它所在的卷被谁读得到，这一层不管；见 `docs/at-rest-encryption.md` 与 ADR-0015 §1.5。
+- **三个平台的密钥库成功路径没有在真机上跑过**：Linux Secret Service、macOS Keychain、Windows
+  Credential Manager 的「存进去、取回来、删掉」都只在本机编过、调用过；测试覆盖的是**另一条分支**
+  ——密钥库不可用（没有会话总线）时退回口令。真正的验证需要一台有登录会话的机器：在
+  `#[cfg(test)]` 里存一条一次性的 throwaway 条目、读回来、删掉，用环境变量开关（例如
+  `MESHLINE_KEYRING_IT=1`）守卫，没有会话总线时跳过——这种用例必须跑在 macOS / Windows 的 CI runner
+  上，不能跑在容器里。本轮不建这个测试，只记录它需要什么。

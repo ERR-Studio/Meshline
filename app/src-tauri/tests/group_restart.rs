@@ -5,7 +5,6 @@
 
 mod support;
 
-use meshline_app::client::NodeClientApi;
 use meshline_app::client::api::ClientApi;
 use meshline_app::client::types::{ExchangeMode, SelfRole};
 use support::{NodeDir, eventually};
@@ -15,9 +14,9 @@ fn a_group_keeps_working_after_a_member_restarts() {
     let _slot = support::slot();
     let dir_a = NodeDir::new("a");
     let dir_b = NodeDir::new("b");
-    let a = NodeClientApi::with_config(dir_a.prepare());
+    let a = support::api(dir_a.prepare());
     let config_b = dir_b.prepare();
-    let b = NodeClientApi::with_config(&config_b);
+    let b = support::api(&config_b);
 
     let card_b = b.contact_card().expect("b's contact card");
     let card_a = a.contact_card().expect("a's contact card");
@@ -44,7 +43,7 @@ fn a_group_keeps_working_after_a_member_restarts() {
 
     // B 整个丢掉再起一个新的：进程内的会话、棘轮与发送链都没了，盘上的群与历史还在。
     drop(b);
-    let restarted = NodeClientApi::with_config(&config_b);
+    let restarted = support::api(&config_b);
     let fresh_card = restarted.contact_card().expect("the restarted b's card");
     let same = a
         .add_contact(ExchangeMode::Qr, &fresh_card)

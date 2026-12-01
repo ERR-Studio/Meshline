@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use meshline_node::config::RoleName;
 use meshline_node::keystore::Keystore;
 use meshline_node::node::now_ms;
+use meshline_node::vault::Vault;
+
+/// 测试专用口令：明显是合成的，不是任何人可能在用的口令。
+pub const PASSPHRASE: &str = "meshline-test-only-passphrase-1";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -84,13 +88,24 @@ impl Workspace {
         path
     }
 
+    /// 这个节点目录的钥匙包：第一次调用时用测试口令建好，之后每次解锁拿到同一把钥匙。
+    ///
+    /// 测试不走 OS 密钥库也不问终端：口令直接给，节点因此可以在一个没有会话总线的 CI 机器上起。
+    #[must_use]
+    pub fn vault(&self, name: &str) -> Vault {
+        let dir = self.dir.join(name);
+        std::fs::create_dir_all(&dir).expect("create the node directory");
+        if dir.join("vault.toml").exists() {
+            return Vault::unlock_with_passphrase(&dir, PASSPHRASE).expect("the test vault opens");
+        }
+        Vault::provision_with_passphrase(&dir, PASSPHRASE).expect("the test vault is provisioned")
+    }
+
     /// 建一份密钥文件并返回它的路径。
     #[must_use]
     pub fn keystore(&self, name: &str) -> PathBuf {
-        let dir = self.dir.join(name);
-        std::fs::create_dir_all(&dir).expect("create the node directory");
-        let path = dir.join("identity.key");
-        Keystore::create(&path, name, now_ms()).expect("create the keystore");
+        let path = self.dir.join(name).join("identity.key");
+        Keystore::create(&self.vault(name), &path, name, now_ms()).expect("create the keystore");
         path
     }
 }

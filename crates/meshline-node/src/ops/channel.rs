@@ -52,7 +52,7 @@ impl Node {
                 role: crate::node::channel_store::ChannelRole::Owner,
                 epoch: channel.epoch(),
             };
-            crate::node::channel_store::save(&self.channels_dir, id, &record)?;
+            crate::node::channel_store::save(&self.vault, &self.channels_dir, id, &record)?;
             records.insert(id, record);
             channel
         };

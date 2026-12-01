@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! ClientApi：外壳与 UI 之间的唯一接缝。
 //!
-//! 数据形状在 [`crate::client::types`]，失败形状在 [`crate::client::errors`]。这里只有 trait：
-//! 真实实现在 [`crate::client::node`]（`NodeClientApi`，由一个真的 `meshline_node::Node` 支撑），
-//! 测试用的替身在 [`crate::client::standin`]。选哪一个由 `lib.rs` 一处决定，命令层与 UI 都不动。
+//! 数据形状在 [`crate::client::types`]，失败形状在 [`crate::client::errors`]。这里只有 trait：真实实现在
+//! [`crate::client::node`]（背后是一个真的 `meshline_node::Node`），替身在 [`crate::client::standin`]。
 
 pub use crate::client::errors::{ClientApiError, ClientApiErrorKind};
 pub use crate::client::types::ExchangeMode;
@@ -29,6 +28,11 @@ pub trait ClientApi: Send + Sync {
     ///
     /// [`ClientApiErrorKind::ConfigInvalid`]: crate::client::errors::ClientApiErrorKind::ConfigInvalid
     fn startup(&self) -> Result<Startup, ClientApiError>;
+
+    /// 用一次口令解锁本端状态库（没有 OS 密钥库的机器上才用到；口令错了返回 `VaultLocked`）。
+    fn unlock(&self, _passphrase: &str) -> Result<(), ClientApiError> {
+        Err(ClientApiError::not_wired("unlock", "本端状态落盘加密"))
+    }
 
     /// 会话列表。顺序即界面顺序。
     ///

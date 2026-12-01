@@ -2,6 +2,7 @@
 //! 节点的失败 → 外壳的失败。类别只按「界面该怎么说明」分，不吞掉节点给的原文。
 
 use meshline_node::NodeError;
+use meshline_node::vault::VaultError;
 
 use crate::client::errors::ClientApiError;
 
@@ -24,8 +25,24 @@ pub(super) fn node_failure(operation: &str, error: &NodeError) -> ClientApiError
     }
 }
 
+/// 本端状态库没有解锁。`WrongPassphrase` 必须和「文件坏了」分开：前者要再问一次口令。
+pub(super) fn vault_failure(operation: &str, error: &VaultError) -> ClientApiError {
+    match error {
+        VaultError::PassphraseRequired { .. }
+        | VaultError::WrongPassphrase { .. }
+        | VaultError::KeyMissing { .. } => {
+            ClientApiError::vault_locked(operation, error.to_string())
+        }
+        other => ClientApiError::internal(operation, other.to_string()),
+    }
+}
+
 /// 节点起不来。这条错误必须点名欠的是什么：缺密钥时要直接告诉界面去跑 `init-keystore`。
 pub(super) fn start_failure(error: &NodeError) -> ClientApiError {
+    // 锁着的状态库不是「节点坏了」：界面要问一次口令，而这两件事在界面上是两种不同的提示。
+    if let NodeError::Vault(vault_error) = error {
+        return vault_failure("startup", vault_error);
+    }
     let hint = match error {
         NodeError::Keystore(_) => {
             "（密钥文件缺失或不安全；先用 `meshline init-keystore --config <file>` 建一份）"

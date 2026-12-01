@@ -69,8 +69,12 @@ jobs:
 
       - name: runners are GitHub-hosted images only
         # 公开仓库 + 自家机器上的 runner = fork PR 的代码在别人机器上执行。这条规则在
-        # scripts/check-runners.sh 里（白名单，不是拼写检查），本机也能直接跑。
-        run: bash scripts/check-runners.sh
+        # scripts/check-runners.py 里：它按 YAML 解析每个 job 的 runs-on 与矩阵，不是文本匹配，
+        # 本机也能直接跑。
+        run: |
+          python3 -c "import yaml" 2>/dev/null ||
+            python3 -m pip install --quiet --user --break-system-packages pyyaml
+          python3 scripts/check-runners.py
 
       - name: cargo fmt --all --check
         run: cargo fmt --all --check

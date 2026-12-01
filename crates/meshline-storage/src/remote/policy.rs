@@ -7,6 +7,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::{ErasurePolicy, MAX_SHARD_BYTES, stripe};
+
 /// 一次远端分片搬运的重试预算。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RequestPolicy {
@@ -52,23 +54,32 @@ impl RequestPolicy {
 /// 不能独立算成某个常数，只能由子加出来。
 ///
 /// 它只在搬运线程卡死时才会用上：正常路径在最后一片落位时就返回了。
+///
+/// 分片大小与片数都取**条带划分**的真实值（[`crate::stripe::plan`]），不是「密文长度 ÷ 片数」：
+/// 一个对象是 `条带数 × (k+m)` 片，每片 `ceil(len / (k × 条带数))` 字节，用错模型会让父期限比子
+/// 期限之和还小，正是这个函数要防的那件事。
 #[must_use]
-pub fn object_budget(policy: RequestPolicy, ciphertext_len: u64, shards: u32) -> Duration {
-    let shards = shards.max(1);
-    let per_shard = ciphertext_len / u64::from(shards);
-    let one = policy.budget_for(u64_to_usize(per_shard));
+pub fn object_budget(
+    policy: RequestPolicy,
+    erasure: ErasurePolicy,
+    ciphertext_len: u64,
+) -> Duration {
+    let slots = u32::from(erasure.data_shards()) + u32::from(erasure.parity_shards());
     let attempts = u32::from(policy.attempts.max(1));
-    one.saturating_mul(attempts)
-        .saturating_mul(shards)
+    // 切不出条带的对象（大到超出 u16 条带号）本来就会在写入时报错；这里的期限按单片算，够它走到那一步。
+    let (shard_bytes, shards) = stripe::plan(ciphertext_len, erasure)
+        .map_or((MAX_SHARD_BYTES, slots), |plan| {
+            (plan.shard_size, slots.saturating_mul(u32::from(plan.count)))
+        });
+    policy
+        .budget_for(shard_bytes)
+        .saturating_mul(attempts)
+        .saturating_mul(shards.max(1))
         .saturating_add(OBJECT_OVERHEAD)
 }
 
 /// 搬运线程本身的固定开销：一次拨号、一次锁、一次清单写入。
 const OBJECT_OVERHEAD: Duration = Duration::from_secs(5);
-
-fn u64_to_usize(value: u64) -> usize {
-    usize::try_from(value).unwrap_or(usize::MAX)
-}
 
 /// 换算传输预算时假设的最低吞吐：64 KiB/s。
 ///

@@ -18,8 +18,7 @@ impl BlobPort for StoragePlane {
             stored.push(bytes.clone());
         }
         let policy = self.policy_for(bytes.len());
-        let shards = shard_count(policy);
-        let budget = object_budget(self.remote_policy, bytes.len() as u64, shards);
+        let budget = object_budget(self.remote_policy, policy, bytes.len() as u64);
         let sealed = Ciphertext::from_sealed_bytes(bytes);
         let service = Arc::clone(&self.service);
         let manifest = self
@@ -36,8 +35,8 @@ impl BlobPort for StoragePlane {
     fn get(&self, id: &BlobId) -> Result<Option<SealedBytes>, BlobError> {
         let service = Arc::clone(&self.service);
         let id = *id;
-        let (len, shards) = self.extent(&id);
-        let budget = object_budget(self.remote_policy, len, shards);
+        let manifest = self.manifest_of(&id);
+        let budget = object_budget(self.remote_policy, manifest.policy, manifest.ciphertext_len);
         let ciphertext = self
             .bridge
             .run(
@@ -48,10 +47,6 @@ impl BlobPort for StoragePlane {
             .map_err(storage_error)?;
         Ok(ciphertext.map(|ciphertext| SealedBytes::from_sealed(ciphertext.as_bytes().to_vec())))
     }
-}
-
-fn shard_count(policy: meshline_storage::ErasurePolicy) -> u32 {
-    u32::from(policy.data_shards()) + u32::from(policy.parity_shards())
 }
 
 fn storage_error(error: StorageError) -> BlobError {

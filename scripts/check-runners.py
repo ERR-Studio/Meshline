@@ -74,8 +74,12 @@ def check_labels(where, labels):
 
 def check_job(path, name, job):
     where = f"{path}:{name}"
-    # 调用可复用工作流的 job 自己没有 runs-on，被调用的文件会单独扫到。
+    # 调用可复用工作流的 job 自己没有 runs-on。只放行仓库内 .github/workflows/ 下的文件——那里
+    # 会被单独扫到；外部仓库或别处的文件用哪台机器，这个检查看不见，所以判红。
     if "uses" in job:
+        target = job.get("uses")
+        if not isinstance(target, str) or not target.startswith("./.github/workflows/"):
+            fail(where, f"reusable workflow {target!r} is outside .github/workflows/")
         return
     labels = job.get("runs-on")
     if labels is None:
@@ -101,7 +105,10 @@ def check_job(path, name, job):
 
 def main(argv):
     root = pathlib.Path(argv[1] if len(argv) > 1 else ".github/workflows")
-    files = sorted(p for p in root.rglob("*.yml") if p.is_file())
+    # GitHub 同时加载 .yml 与 .yaml；只扫一种等于给另一种留了一扇没人看着的门。
+    files = sorted(
+        p for p in root.rglob("*") if p.suffix in (".yml", ".yaml") and p.is_file()
+    )
     if not files:
         print(f"check-runners: no workflows under {root}", file=sys.stderr)
         return 2

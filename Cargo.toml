@@ -23,6 +23,22 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 async-trait = "0.1"
+futures = "0.3"
+libp2p = { version = "0.57", default-features = false, features = [
+    "tokio",
+    "tcp",
+    "quic",
+    "noise",
+    "yamux",
+    "ed25519",
+    "identify",
+    "ping",
+    "dcutr",
+    "relay",
+    "macros",
+] }
+libp2p-stream = "0.5.0-alpha"
+proptest = "1"
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 

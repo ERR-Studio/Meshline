@@ -1,0 +1,109 @@
+//! 分布计划：确定性、种子、容量提示，以及「绝不能整份对象只在一个节点上」。
+
+mod common;
+
+use common::{node, nodes, policy};
+use meshline_storage::{NodeCapacity, StorageError, placement};
+
+#[test]
+fn the_same_inputs_produce_the_same_plan() {
+    let candidates = nodes(7);
+    let first = placement::plan(policy(10, 4), 4096, &candidates, 99).expect("plan");
+    let second = placement::plan(policy(10, 4), 4096, &candidates, 99).expect("plan");
+    assert_eq!(first, second);
+    assert_eq!(first.placements().len(), 14);
+}
+
+#[test]
+fn the_seed_selects_a_different_plan() {
+    let candidates = nodes(7);
+    let first = placement::plan(policy(10, 4), 4096, &candidates, 1).expect("plan");
+    let second = placement::plan(policy(10, 4), 4096, &candidates, 2).expect("plan");
+    assert_ne!(first, second);
+}
+
+/// 从 `start` 起的若干个不设上限的节点，用来避开 `nodes()` 里想单独控制的那几个。
+fn other_nodes(start: u8, count: u8) -> Vec<NodeCapacity> {
+    (start..start + count)
+        .map(|index| NodeCapacity::unlimited(node(index)))
+        .collect()
+}
+
+#[test]
+fn shards_of_one_object_never_share_a_node_while_nodes_last() {
+    for total in [(4_u16, 2_u16), (10, 4), (16, 6)] {
+        let plan = placement::plan(policy(total.0, total.1), 1024, &nodes(24), 21).expect("plan");
+        assert_eq!(
+            plan.distinct_nodes(),
+            usize::from(total.0 + total.1),
+            "each shard should get its own node"
+        );
+    }
+}
+
+#[test]
+fn a_single_node_can_never_host_an_object() {
+    let error = placement::plan(policy(4, 2), 1024, &nodes(1), 3).err();
+    assert!(
+        matches!(error, Some(StorageError::Placement { .. })),
+        "one node must be refused, got {error:?}"
+    );
+}
+
+#[test]
+fn fewer_nodes_than_shards_still_spreads_the_object() {
+    let plan = placement::plan(policy(10, 4), 1024, &nodes(3), 8).expect("plan");
+    assert_eq!(plan.distinct_nodes(), 3);
+    for candidate in nodes(3) {
+        let held = plan
+            .placements()
+            .iter()
+            .filter(|placement| placement.node == candidate.node)
+            .count();
+        assert!(held >= 1, "every usable node should carry a shard");
+        assert!(held < 14, "no node may hold the whole object");
+    }
+}
+
+#[test]
+fn capacity_hints_bound_how_many_shards_a_node_takes() {
+    let shard_bytes = 4096;
+    let crowded = NodeCapacity::new(node(1), (shard_bytes * 2) as u64);
+    let mut candidates = vec![crowded];
+    candidates.extend(other_nodes(2, 6));
+
+    let plan = placement::plan(policy(4, 4), shard_bytes, &candidates, 4).expect("plan");
+    let held = plan
+        .placements()
+        .iter()
+        .filter(|placement| placement.node == node(1))
+        .count();
+    assert!(held <= 2, "node 1 has room for 2 shards, got {held}");
+}
+
+#[test]
+fn a_full_node_is_skipped_entirely() {
+    let full = NodeCapacity::new(node(1), 0);
+    let mut candidates = vec![full];
+    candidates.extend(other_nodes(2, 4));
+
+    let plan = placement::plan(policy(4, 2), 1024, &candidates, 5).expect("plan");
+    assert!(
+        plan.placements()
+            .iter()
+            .all(|placement| placement.node != node(1)),
+        "a node with no room must not receive a shard"
+    );
+}
+
+#[test]
+fn exhausted_capacity_fails_instead_of_overloading() {
+    let tight: Vec<NodeCapacity> = (1..=2)
+        .map(|index| NodeCapacity::new(node(index), 1024))
+        .collect();
+    let error = placement::plan(policy(10, 4), 1024, &tight, 6).err();
+    assert!(
+        matches!(error, Some(StorageError::Placement { .. })),
+        "two nodes with one shard of room cannot host 14 shards, got {error:?}"
+    );
+}

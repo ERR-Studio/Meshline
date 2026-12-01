@@ -15,4 +15,5 @@ meshline-core = { path = "../meshline-core" }
 workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+proptest.workspace = true

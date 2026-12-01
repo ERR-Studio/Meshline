@@ -33,10 +33,27 @@ impl Node {
     ) -> Result<ChannelId, NodeError> {
         let owner = self.keystore.identity();
         let id = ChannelId::derive(owner.public(), name);
-        let previous = self.previous_channel_epoch(id).await;
-        let channel = match previous {
-            Some(epoch) => PublisherChannel::recreate(owner.public(), name, epoch)?,
-            None => PublisherChannel::create(owner.public(), name)?,
+        // 分配一代钥匙与把这一代记进盘上**都在分发之前**：发给订阅者的那一代，即使没发全也算用掉了。
+        // 否则一次半路失败的重建会再用同一个纪元换一把新钥匙，而拿到上一把的订阅者会把重试的那把
+        // 当成「同纪元的另一把」拒绝掉，重订也救不回来——它换回来的还是那把被拒的钥匙。
+        //
+        // 记录锁覆盖分配：两个并发的同名建频道因此不会拿到同一代。记录里记的就是本端用过的最高
+        // 一代（每次分配都同时写记录，而且写在这里），所以只读记录就够，不必再去碰 `channels`。
+        let channel = {
+            let mut records = self.channel_records.lock().await;
+            let channel = match records.get(&id).map(|record| record.epoch) {
+                Some(epoch) => PublisherChannel::recreate(owner.public(), name, epoch)?,
+                None => PublisherChannel::create(owner.public(), name)?,
+            };
+            let record = crate::node::channel_store::ChannelRecord {
+                owner: owner.id(),
+                name: Some(name.to_owned()),
+                role: crate::node::channel_store::ChannelRole::Owner,
+                epoch: channel.epoch(),
+            };
+            crate::node::channel_store::save(&self.channels_dir, id, &record)?;
+            records.insert(id, record);
+            channel
         };
         let conversation = Conversation::channel(owner.id(), subscribers.iter().copied());
         for subscriber in &subscribers {
@@ -54,7 +71,6 @@ impl Node {
             self.send_frame(contact.node, NodeFrame::Grant(grant.to_bytes()?))
                 .await?;
         }
-        let epoch = channel.epoch();
         self.channels.lock().await.insert(
             id,
             HeldChannel {
@@ -63,34 +79,7 @@ impl Node {
                 name: name.to_owned(),
             },
         );
-        // 记下「本端有这个频道」：重启之后钥匙没有了，但频道与它名下的历史还得在列表里。
-        let record = crate::node::channel_store::ChannelRecord {
-            owner: owner.id(),
-            name: Some(name.to_owned()),
-            role: crate::node::channel_store::ChannelRole::Owner,
-            epoch,
-        };
-        crate::node::channel_store::save(&self.channels_dir, id, &record)?;
-        self.channel_records.lock().await.insert(id, record);
         Ok(id)
-    }
-
-    /// 这个频道在本端停在第几代钥匙上：进程里握着的频道优先，其次才是盘上的记录。
-    async fn previous_channel_epoch(&self, id: ChannelId) -> Option<u32> {
-        let held = self
-            .channels
-            .lock()
-            .await
-            .get(&id)
-            .map(|held| held.channel.epoch());
-        if held.is_some() {
-            return held;
-        }
-        self.channel_records
-            .lock()
-            .await
-            .get(&id)
-            .map(|record| record.epoch)
     }
 
     /// 以所有者身份在一个频道上发布一条消息。

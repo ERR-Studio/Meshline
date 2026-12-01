@@ -85,6 +85,8 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 // each pallet, and `missing_docs` is allowed only for the generated runtime surface.
 #[allow(missing_docs)]
 mod composed {
+    use alloc::vec::Vec;
+
     use super::*;
 
     frame_support::construct_runtime!(

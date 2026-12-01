@@ -140,9 +140,9 @@ fn kademlia(local: libp2p::PeerId, config: &DhtConfig) -> kad::Behaviour<MemoryS
         .set_parallelism(config.alpha())
         .set_query_timeout(config.query_timeout)
         .set_replication_interval(Some(config.replication_interval))
-        // 记录是自签名的，合法性在读取侧由 `meshline-discovery` 验；这里不拦，否则别人投来的
-        // 记录一条也存不下来，DHT 就成了只读本地缓存。
-        .set_record_filtering(kad::StoreInserts::Unfiltered);
+        // 入站记录先交给发现层的准入判断（验签 + 配额）再落盘：Kademlia 服务端会收到任何对端投来
+        // 的记录，不过一道门就等于把本地记录池的容量交给陌生人。
+        .set_record_filtering(kad::StoreInserts::FilterBoth);
     let mut behaviour = kad::Behaviour::with_config(local, store, kad_config);
     // `None` 是 libp2p 的 Auto：确认外部地址之后才转为服务端（`C-ROLE-3`：默认角色是客户端）。
     behaviour.set_mode(match config.mode {

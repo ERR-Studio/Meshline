@@ -162,17 +162,9 @@ impl Driver {
 
 /// 把一个多地址变成一次显式拨号：本地端口由内核挑，地址里带 `/p2p/` 时钉住对端身份。
 fn dial_opts(address: Multiaddr) -> libp2p::swarm::dial_opts::DialOpts {
-    use libp2p::multiaddr::Protocol;
     use libp2p::swarm::dial_opts::DialOpts;
 
-    // 取最后一个 `/p2p/`：电路地址里它前面还有一个中继的 `/p2p/`，目的地才是最后那个。
-    let mut peer = None;
-    for protocol in address.iter() {
-        if let Protocol::P2p(found) = protocol {
-            peer = Some(found);
-        }
-    }
-    match peer {
+    match crate::dht::terminal_peer(&address) {
         Some(peer) => DialOpts::peer_id(peer)
             .addresses(vec![address])
             .allocate_new_port()

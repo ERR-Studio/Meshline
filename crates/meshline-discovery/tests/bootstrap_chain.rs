@@ -100,10 +100,10 @@ fn a_version_that_skips_known_history_is_rejected() {
 }
 
 #[test]
-fn an_equal_version_never_replaces_a_newer_one() {
+fn an_equal_version_never_replaces_the_accepted_one() {
     let keys = Keys::new();
     let (mut chain, genesis_digest) = genesis_chain(&keys, &peers(1..=12), ADDED_AT);
-    let newer = Publication::new(
+    let accepted = Publication::new(
         2,
         genesis_digest,
         entries(&peers(3..=14), &support::distinct_operators, ADDED_AT),
@@ -112,26 +112,70 @@ fn an_equal_version_never_replaces_a_newer_one() {
     .expect("a version")
     .seal(&keys.signers(GENESIS_THRESHOLD))
     .expect("signed");
-    assert!(chain.offer(newer, ADDED_AT + 60).is_ok());
+    assert!(chain.offer(accepted.clone(), ADDED_AT + 60).is_ok());
 
-    let stale = Publication::new(
+    // 同一份内容再来一次：已知，忽略。
+    assert!(matches!(
+        chain.offer(accepted, ADDED_AT + 60),
+        Ok(Verdict::Ignored { .. })
+    ));
+
+    // 同号、不同内容（对称差 2，仍在预算内）、签名数不多：忽略，链不变。
+    let rival = Publication::new(
         2,
         genesis_digest,
-        entries(&peers(4..=15), &support::distinct_operators, ADDED_AT),
+        entries(&peers(2..=13), &support::distinct_operators, ADDED_AT),
         ADDED_AT + 90,
     )
     .expect("a version")
     .seal(&keys.signers(GENESIS_THRESHOLD))
     .expect("signed");
+    assert!(matches!(
+        chain.offer(rival, ADDED_AT + 90),
+        Ok(Verdict::Ignored { .. })
+    ));
+    assert_eq!(chain.latest().entries().len(), 12, "the chain did not move");
+}
+
+#[test]
+fn an_equal_version_does_not_get_a_cheaper_path_around_the_budget() {
+    // 同号替换同样能换掉整张列表，所以它必须过与升版本一样的检查：版本链、预算、门槛。
+    let keys = Keys::new();
+    let (mut chain, genesis_digest) = genesis_chain(&keys, &peers(1..=12), ADDED_AT);
+    let accepted = Publication::new(
+        2,
+        genesis_digest,
+        entries(&peers(3..=14), &support::distinct_operators, ADDED_AT),
+        ADDED_AT + 60,
+    )
+    .expect("a version")
+    .seal(&keys.signers(GENESIS_THRESHOLD))
+    .expect("signed");
+    let accepted_digest = accepted.digest().expect("digest");
+    assert!(chain.offer(accepted, ADDED_AT + 60).is_ok());
+
+    // 同号、整张换掉、签名更多（五把）：按「只数签名」的写法会被接受。
+    let replacement = Publication::new(
+        2,
+        accepted_digest,
+        entries(&peers(60..=71), &support::distinct_operators, ADDED_AT),
+        ADDED_AT + 90,
+    )
+    .expect("a version")
+    .seal(&keys.signers(GENESIS_THRESHOLD + 1))
+    .expect("signed by five keys");
     assert!(
         matches!(
-            chain.offer(stale, ADDED_AT + 90),
-            Err(Rejection::Stale {
-                known: 2,
-                offered: 2
-            }) | Ok(Verdict::Ignored { .. })
+            chain.offer(replacement, ADDED_AT + 90),
+            Err(Rejection::OverBudget { .. })
         ),
-        "an equal version may be ignored, never accepted as a new one"
+        "an equal version must not launder a full replacement with one extra signature"
+    );
+    assert_eq!(chain.latest().version(), 2);
+    assert_eq!(
+        chain.latest().entries().len(),
+        12,
+        "the accepted version is untouched"
     );
 }
 

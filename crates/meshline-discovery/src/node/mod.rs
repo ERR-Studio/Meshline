@@ -13,12 +13,14 @@ mod join;
 
 pub use join::JoinReport;
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use meshline_core::NodeId;
 use meshline_internet::{DhtHandle, InternetChannel, InternetConfig};
 
 use crate::DiscoveryError;
+use crate::admission::RecordAdmission;
 use crate::bootstrap::Chain;
 use crate::privacy::LookupPolicy;
 use crate::quota::Quota;
@@ -36,7 +38,7 @@ pub struct Discovery {
     dht: DhtHandle,
     chain: Chain,
     seeds: SeedRoster,
-    quota: Quota,
+    quota: Arc<Mutex<Quota>>,
     policy: LookupPolicy,
 }
 
@@ -83,12 +85,16 @@ impl Discovery {
         let dht = channel.dht().ok_or(DiscoveryError::Malformed {
             reason: "the channel did not expose a DHT handle",
         })?;
+        // 入站记录与自己的发布共用同一本配额账，并先过一遍验签：别人投来的记录只有合格且没超额
+        // 的才会占本地记录池的容量。
+        let quota = Arc::new(Mutex::new(Quota::new()));
+        dht.set_admission(Arc::new(RecordAdmission::new(Arc::clone(&quota))));
         Ok(Self {
             channel,
             dht,
             chain,
             seeds: SeedRoster::new(),
-            quota: Quota::new(),
+            quota,
             policy,
         })
     }
@@ -163,7 +169,8 @@ impl Discovery {
         self.policy
     }
 
-    pub(crate) fn quota_mut(&mut self) -> &mut Quota {
-        &mut self.quota
+    pub(crate) fn quota(&self) -> std::sync::MutexGuard<'_, Quota> {
+        // 配额只在短临界区里用，任何持锁路径都不跨 await。
+        self.quota.lock().expect("quota lock")
     }
 }

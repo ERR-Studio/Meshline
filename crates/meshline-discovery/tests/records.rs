@@ -65,6 +65,21 @@ fn a_tampered_payload_fails_verification() {
 }
 
 #[test]
+fn a_record_issued_in_the_future_is_not_accepted() {
+    let key = Key::generate().expect("randomness");
+    let now = now_seconds();
+    let later = now + meshline_discovery::record::MAX_CLOCK_SKEW + 60;
+    let record = Record::seal(peer_payload(), later, &key).expect("seals");
+    assert!(matches!(
+        record.verify(now),
+        Err(DiscoveryError::Expired { .. })
+    ));
+    // 时钟小幅前偏仍然接受：两台机器的时钟不可能完全一致。
+    let slightly = Record::seal(peer_payload(), now + 30, &key).expect("seals");
+    slightly.verify(now).expect("within the skew tolerance");
+}
+
+#[test]
 fn a_record_past_its_expiry_is_not_live() {
     let key = Key::generate().expect("randomness");
     let issued = now_seconds();

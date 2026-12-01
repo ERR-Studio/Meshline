@@ -41,7 +41,7 @@ impl Discovery {
         record.verify(now)?;
         let signer = *record.signer();
         let kind = record.kind();
-        if !self.quota_mut().admit(&signer, kind, now) {
+        if !self.quota().admit(&signer, kind, now) {
             return Err(DiscoveryError::QuotaExceeded { kind });
         }
         let body = record.encode()?;
@@ -81,19 +81,27 @@ impl Discovery {
         }
         if policy.proxy {
             for peer in self.dht().connected_peers() {
-                let answer = self
+                match self
                     .dht()
                     .get_via(peer, *key.as_bytes(), policy.value_limit, policy.budget)
-                    .await;
-                if let Ok(found) = answer {
-                    let record = match found {
-                        Some(found) => Some(accept(&found.value, key, now)?),
-                        None => None,
-                    };
-                    return Ok(Resolution {
-                        record,
-                        route: LookupRoute::Proxy { peer },
-                    });
+                    .await
+                {
+                    // 代理明确回答「没有」：这是一个可信的否定，不必再问别人。
+                    Ok(None) => {
+                        return Ok(Resolution {
+                            record: None,
+                            route: LookupRoute::Proxy { peer },
+                        });
+                    }
+                    Ok(Some(found)) => {
+                        return Ok(Resolution {
+                            record: Some(accept(&found.value, key, now)?),
+                            route: LookupRoute::Proxy { peer },
+                        });
+                    }
+                    // 代理没能查成（超时、协议不通、它自己的查询失败）：换下一个代理，全部失败
+                    // 之后才退回直接查询。一次失败的代理不能变成「这条记录不存在」。
+                    Err(_) => continue,
                 }
             }
         }

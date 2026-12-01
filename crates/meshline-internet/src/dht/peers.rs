@@ -4,9 +4,12 @@
 //! 别人给了一条坏地址，不算错误。
 
 use libp2p::Multiaddr;
+use meshline_core::NodeId;
 
 use super::handle::DhtHandle;
+use super::switch::terminal_peer;
 use super::types::DhtCommand;
+use crate::identity::peer_id_of;
 
 impl DhtHandle {
     /// 把一批地址登记进路由表，返回真正被接受的条数。
@@ -23,6 +26,31 @@ impl DhtHandle {
             let _ = self.commands.send(DhtCommand::Add(parsed));
         }
         accepted
+    }
+
+    /// 直接拨一批**属于某个对端**的地址，返回真正发起拨号的条数。
+    ///
+    /// 只拨地址里最后一个 `/p2p/` 与 `node` 一致的那些：bootstrap 条目把「这个条目是谁」与「它的
+    /// 地址」分开存，如果不在这里对上，一条条目就能用别人的身份把你引到它自己的节点上——
+    /// 版本链比对的是条目身份，不比对地址里的身份。
+    pub fn dial_for(&self, node: &[u8; 32], addresses: &[String]) -> usize {
+        let expected = NodeId::from_bytes(*node);
+        let Ok(expected_peer) = peer_id_of(expected) else {
+            return 0;
+        };
+        let mut started = 0;
+        for address in addresses {
+            let Ok(parsed) = address.parse::<Multiaddr>() else {
+                continue;
+            };
+            if terminal_peer(&parsed) != Some(expected_peer) {
+                continue;
+            }
+            if self.shared.dial(parsed) {
+                started += 1;
+            }
+        }
+        started
     }
 
     /// 直接拨一批地址，返回真正发起拨号的条数。

@@ -139,6 +139,11 @@ impl DhtHandle {
         }
     }
 
+    /// 安装入站记录的准入判断。没装时服务端什么入站记录都不存。
+    pub fn set_admission(&self, admission: std::sync::Arc<dyn super::types::Admission>) {
+        let _ = self.commands.send(DhtCommand::Admission(admission));
+    }
+
     /// 读路由表快照。
     ///
     /// # Errors

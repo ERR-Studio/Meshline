@@ -8,19 +8,23 @@ use std::time::{Duration, Instant};
 use libp2p::kad::{self, Quorum, Record, RecordKey, store::MemoryStore, store::RecordStore};
 use libp2p::{Multiaddr, PeerId, multiaddr::Protocol};
 
+use std::sync::Arc;
+
 use super::queries::Queries;
-use super::types::{DhtCommand, DhtError, DhtRecord, RoutingView};
+use super::types::{Admission, DhtCommand, DhtError, DhtRecord, RoutingView};
 use crate::identity::node_id_of;
 
 /// kad 事件与命令的适配器。
 pub(crate) struct DhtSwitch {
     queries: Queries,
+    admission: Option<Arc<dyn Admission>>,
 }
 
 impl DhtSwitch {
     pub(crate) fn new() -> Self {
         Self {
             queries: Queries::new(),
+            admission: None,
         }
     }
 
@@ -57,6 +61,7 @@ impl DhtSwitch {
                     });
                 let _ = reply.send(local);
             }
+            DhtCommand::Admission(policy) => self.admission = Some(policy),
             DhtCommand::Peers { reply } => {
                 let _ = reply.send(known_peers(kad));
             }
@@ -67,7 +72,34 @@ impl DhtSwitch {
     }
 
     /// 处理一条 kad 事件。返回需要交给通道状态的（对端，地址）更新。
-    pub(crate) fn event(&mut self, event: kad::Event) -> Option<(PeerId, Vec<Multiaddr>)> {
+    pub(crate) fn event(
+        &mut self,
+        event: kad::Event,
+        kad: &mut kad::Behaviour<MemoryStore>,
+    ) -> Option<(PeerId, Vec<Multiaddr>)> {
+        // 记录过滤开着：入站 PUT 只有在准入判断点头之后才进本地记录池。
+        if let kad::Event::InboundRequest {
+            request:
+                kad::InboundRequest::PutRecord {
+                    record: Some(record),
+                    ..
+                },
+        } = event
+        {
+            let key: [u8; 32] = record
+                .key
+                .as_ref()
+                .try_into()
+                .expect("a Kademlia key is a fixed-width byte string");
+            let admitted = self
+                .admission
+                .as_ref()
+                .is_some_and(|admission| admission.admit(&key, &record.value));
+            if admitted {
+                let _ = kad.store_mut().put(record);
+            }
+            return None;
+        }
         self.queries.event(event)
     }
 
@@ -97,14 +129,24 @@ impl DhtSwitch {
 
 fn add_addresses(kad: &mut kad::Behaviour<MemoryStore>, addresses: Vec<Multiaddr>) {
     for address in addresses {
-        let peer = address.iter().find_map(|protocol| match protocol {
-            Protocol::P2p(peer) => Some(peer),
-            _ => None,
-        });
-        if let Some(peer) = peer {
+        if let Some(peer) = terminal_peer(&address) {
             kad.add_address(&peer, address);
         }
     }
+}
+
+/// 一个多地址指向的**目的地**身份：最后那个 `/p2p/`。
+///
+/// 电路地址形如 `/ip4/…/p2p/<relay>/p2p-circuit/p2p/<destination>`，第一个 `/p2p/` 是中继而不是
+/// 目的地。把中继的身份当成目的地登记，会让「经电路地址发现某个对端」永远登记错人。
+pub(crate) fn terminal_peer(address: &Multiaddr) -> Option<PeerId> {
+    let mut peer = None;
+    for protocol in address.iter() {
+        if let Protocol::P2p(found) = protocol {
+            peer = Some(found);
+        }
+    }
+    peer
 }
 
 fn known_peers(kad: &mut kad::Behaviour<MemoryStore>) -> Vec<(meshline_core::NodeId, Vec<String>)> {

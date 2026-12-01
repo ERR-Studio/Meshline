@@ -7,10 +7,12 @@
 //!
 //! ```text
 //! request  := key: 32 bytes
-//! response := len: u32 BE | value: len bytes        (len = 0 表示不存在)
+//! response := status: u8 (0 = 没有, 1 = 有, 2 = 查询失败) | len: u32 BE | value: len bytes
 //! ```
 //!
-//! 本模块只做帧读写，不判断记录是否合法：签名与键归属由 `meshline-discovery` 验证。
+//! **失败必须有自己的一格**：把「代理没查到」与「代理没能查」都回成空答复，会让请求方把一次失败的
+//! 查询当成权威的「不存在」，从而放弃换代理或退回直查。这里只做帧读写，记录合法性由
+//! `meshline-discovery` 验证。
 
 use std::time::Duration;
 
@@ -18,6 +20,7 @@ use futures::io::{AsyncReadExt, AsyncWriteExt};
 use libp2p::{PeerId, StreamProtocol, swarm::Stream};
 use libp2p_stream::{Control, OpenStreamError};
 
+use super::frame;
 use super::types::DhtError;
 
 /// 协议名。
@@ -25,9 +28,6 @@ pub(crate) const LOOKUP_PROTOCOL: &str = "/meshline/discovery-lookup/1.0.0";
 
 /// 键宽度。
 const KEY_LEN: usize = 32;
-
-/// 长度前缀宽度。
-const LEN_PREFIX: usize = 4;
 
 pub(crate) fn lookup_protocol() -> StreamProtocol {
     StreamProtocol::new(LOOKUP_PROTOCOL)
@@ -37,7 +37,8 @@ pub(crate) fn lookup_protocol() -> StreamProtocol {
 ///
 /// # Errors
 ///
-/// 协议未打通、连接中断、预算用完或数据超限时返回错误。
+/// 协议未打通、连接中断、预算用完、数据超限，或代理报告自己的查询失败时返回错误。**确定不存在**
+/// 返回 `Ok(None)`。
 pub(crate) async fn ask(
     control: &mut Control,
     peer: PeerId,
@@ -91,39 +92,44 @@ pub(crate) async fn read_request(stream: &mut Stream) -> Option<[u8; KEY_LEN]> {
     Some(key)
 }
 
-/// 回写一条答复。`value` 为 `None` 或空表示不存在。
-pub(crate) async fn write_reply(stream: &mut Stream, value: Option<&[u8]>) {
-    let body = value.unwrap_or_default();
-    let len = u32::try_from(body.len()).unwrap_or(u32::MAX);
-    if stream.write_all(&len.to_be_bytes()).await.is_err() {
+/// 回写答复。
+pub(crate) async fn write_reply(stream: &mut Stream, reply: Reply<'_>) {
+    let frame = frame::encode(reply);
+    if stream.write_all(&frame).await.is_err() {
         return;
     }
-    if !body.is_empty() {
-        let _ = stream.write_all(body).await;
-    }
     let _ = stream.flush().await;
+}
+
+/// 一条答复。
+pub(crate) enum Reply<'a> {
+    /// 代理查过，确定没有。
+    Miss,
+    /// 找到了记录。
+    Found(&'a [u8]),
+    /// 代理自己没能完成查询。
+    Failed,
 }
 
 async fn read_reply(
     stream: &mut Stream,
     max_value_bytes: usize,
 ) -> Result<Option<Vec<u8>>, &'static str> {
-    let mut header = [0u8; LEN_PREFIX];
+    let mut header = [0u8; frame::HEADER_LEN];
     stream
         .read_exact(&mut header)
         .await
         .map_err(|_| "the proxy closed before answering")?;
-    let len = u32::from_be_bytes(header) as usize;
-    if len == 0 {
-        return Ok(None);
-    }
+    let len = frame::body_len(&header);
     if len > max_value_bytes {
         return Err("the proxy answered with an oversized record");
     }
-    let mut value = vec![0u8; len];
-    stream
-        .read_exact(&mut value)
-        .await
-        .map_err(|_| "the proxy closed mid-record")?;
-    Ok(Some(value))
+    let mut body = vec![0u8; len];
+    if len > 0 {
+        stream
+            .read_exact(&mut body)
+            .await
+            .map_err(|_| "the proxy closed mid-record")?;
+    }
+    frame::decode(&header, &body)
 }

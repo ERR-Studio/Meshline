@@ -4,13 +4,17 @@
 //! 分片再在各节点上加密，也不得把明文完整副本交给任何存储节点。[`seal_and_encode`] 是这条顺序
 //! 的唯一入口，而且编码器的入参类型是 [`Ciphertext`]——明文在类型上就进不去。
 
-use meshline_core::NodeId;
+use meshline_core::{BlobId, NodeId};
 use meshline_incentive::{ContributionEvent, ContributionKind, ContributionSink, IncentiveError};
 
 use crate::{
     ErasurePolicy, StorageError,
     ciphertext::{Ciphertext, Sealed},
     codec::{EncodedObject, ErasureCoder},
+    ledger::ManagedObject,
+    manifest::{FIRST_GENERATION, ObjectManifest},
+    placement,
+    service::StorageService,
 };
 
 /// 本地加密接缝。真实实现归 `meshline-crypto`（规格 §9#5 的密码算法 ADR 落地后接入）。
@@ -67,4 +71,83 @@ pub fn report_local_shards(
         node,
         units,
     ))
+}
+
+impl StorageService {
+    /// 存放一份已经封好的密文。
+    ///
+    /// # Errors
+    ///
+    /// 编码、分布或分片搬运失败时返回错误；此时不会留下清单。
+    pub fn store_ciphertext(
+        &self,
+        ciphertext: &Ciphertext,
+        policy: ErasurePolicy,
+    ) -> Result<ObjectManifest, StorageError> {
+        let blob = self.ids.mint(ciphertext);
+        let encoded = self.coder.encode(ciphertext, policy)?;
+        self.publish(blob, encoded)
+    }
+
+    /// 存放一份明文：先本地加密，再对密文分片与纠删编码（C-STO-2 的顺序）。
+    ///
+    /// # Errors
+    ///
+    /// 加密、编码、分布或分片搬运失败时返回错误；明文不会以任何形式离开本端。
+    pub fn store_plaintext(
+        &self,
+        sealer: &dyn ContentSealer,
+        plaintext: &[u8],
+        policy: ErasurePolicy,
+    ) -> Result<ObjectManifest, StorageError> {
+        let sealed = sealer.seal(plaintext)?;
+        let ciphertext = sealed.ciphertext();
+        let blob = self.ids.mint(ciphertext);
+        let encoded = self.coder.encode(ciphertext, policy)?;
+        self.publish(blob, encoded)
+    }
+
+    fn publish(
+        &self,
+        blob: BlobId,
+        encoded: EncodedObject,
+    ) -> Result<ObjectManifest, StorageError> {
+        let stripe_count = encoded.stripe_count()?;
+        let shard_bytes = encoded
+            .stripes
+            .first()
+            .ok_or(StorageError::Internal {
+                reason: "the encoder produced no stripes",
+            })?
+            .shard_bytes;
+        let plan = placement::plan(
+            encoded.policy,
+            shard_bytes,
+            stripe_count,
+            &self.nodes,
+            self.seed,
+        )?;
+        let manifest = ObjectManifest::new(blob, FIRST_GENERATION, &encoded, &plan)?;
+        for stripe in &encoded.stripes {
+            for shard in &stripe.shards {
+                let node =
+                    plan.node_for(stripe.index, shard.index)
+                        .ok_or(StorageError::Internal {
+                            reason: "the placement plan is missing a shard index",
+                        })?;
+                let key = manifest.key(stripe.index, shard.index);
+                self.store.put(&node, &key, &shard.bytes)?;
+            }
+        }
+        self.objects.insert(
+            blob,
+            ManagedObject {
+                current: manifest.clone(),
+                superseded: Vec::new(),
+                deleted: None,
+                next_generation: FIRST_GENERATION.saturating_add(1),
+            },
+        )?;
+        Ok(manifest)
+    }
 }

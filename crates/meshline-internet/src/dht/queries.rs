@@ -118,9 +118,15 @@ impl Queries {
                 }
             }
             Ok(kad::GetRecordOk::FinishedWithNoAdditionalRecord { .. }) => self.finish_get(id),
-            Err(_) => {
+            Err(error) => {
+                // 「确实没有」与「没查成」是两件事：前者交 `Ok(None)`，后者必须把错误带回去，
+                // 否则调用方会把一次失败的查询当成权威结论。
+                let answer = match error {
+                    kad::GetRecordError::NotFound { .. } => Ok(None),
+                    kad::GetRecordError::Timeout { .. } => Err(DhtError::Timeout),
+                };
                 if let Some(Pending::Get { reply, .. }) = self.pending.remove(&id) {
-                    let _ = reply.send(Ok(None));
+                    let _ = reply.send(answer);
                 }
             }
         }

@@ -10,7 +10,7 @@
 //!
 //! - [`write_path`]：明文 → 密文 → 分片，顺序的唯一入口；[`ContentSealer`] 是需要 `meshline-crypto`
 //!   实现的接缝（规格 §9#5 的密码算法 ADR 落地后接入）。
-//! - [`codec`] / [`reed_solomon`]：GF(256) Reed-Solomon 接缝与实现，用 `reed-solomon-simd`
+//! - [`codec`] / [`reed_solomon`]：GF(2^16) Reed-Solomon 接缝与实现，用 `reed-solomon-simd`
 //!   而不是手写场运算。
 //! - [`placement`]：rendezvous hashing 的分片落点，只看节点集合、种子与分片序号。
 //! - [`read_path`]：取片、核摘要、重建、解密；任何不足都失败关闭。
@@ -33,31 +33,39 @@ pub mod lifecycle;
 pub mod manifest;
 pub mod migration;
 pub mod placement;
+pub mod planner;
 pub mod policy;
 pub mod read_path;
 pub mod reed_solomon;
+pub mod rendezvous;
 pub mod repair;
+pub(crate) mod repair_targets;
+pub mod rs_decode;
 pub mod service;
 pub mod shard;
 pub mod store;
+pub mod stripe;
+pub mod supersede;
 pub mod tuning;
 pub mod write_path;
 
 pub use ciphertext::{Ciphertext, Sealed};
-pub use codec::{EncodedObject, ErasureCoder, ObjectShape};
+pub use codec::{EncodedObject, ErasureCoder, Stripe, StripeShape};
 pub use delete::{SoftDelete, Visibility};
 pub use error::StorageError;
 pub use ids::{BlobIdSource, CountingBlobIds};
 pub use ledger::ManagedObject;
-pub use manifest::{FIRST_GENERATION, ObjectManifest, ShardSlot, SupersededManifest};
+pub use manifest::{FIRST_GENERATION, ObjectManifest, ShardSlot, StripeLayout};
 pub use migration::{MigrationPlan, SUPERSEDE_GRACE_MS};
 pub use placement::{NodeCapacity, PlacementPlan, ShardPlacement};
 pub use policy::{ErasurePolicy, MAX_TOTAL_SHARDS};
 pub use reed_solomon::ReedSolomon;
-pub use repair::RepairPlan;
+pub use repair::{RepairPlan, RepairTarget};
 pub use service::StorageService;
 pub use shard::{Shard, ShardDigest};
 pub use store::{InMemoryShardStore, ShardKey, ShardStore};
+pub use stripe::{MAX_SHARD_BYTES, MIN_SHARD_BYTES, StripePlan};
+pub use supersede::SupersededManifest;
 pub use tuning::{
     DEFAULT_POLICY, SIZE_TIERS, SizeTier, default_policy, policy_for_size, validate_tiers,
 };

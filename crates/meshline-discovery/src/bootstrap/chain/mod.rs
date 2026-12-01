@@ -100,22 +100,16 @@ impl Chain {
                 offered: candidate.version(),
             });
         }
-        if candidate.version() == latest {
-            return self.tie_break(candidate);
-        }
-        if !self.versions.values().any(|known| {
-            known
-                .digest()
-                .map(|digest| &digest == candidate.prev_hash())
-                .unwrap_or(false)
-        }) {
+        // 每一条候选版本都要先过完整性检查，**包括与已知版本同号的那条**：同级替换同样能换掉整张
+        // 列表，所以它不能走一条只数签名的捷径。
+        if !self.chains_from_known(&candidate) {
             return Err(Rejection::UnknownPredecessor);
         }
 
         let (drift, anchor_len) = budget::drift(self.anchor(), &candidate);
         let genesis = candidate.valid_signers(self.keyring.keys())?.len();
         let operators = candidate
-            .valid_signers(&budget::operators(self.anchor()))?
+            .valid_signers(&budget::operators(self.latest()))?
             .len();
         let over_budget = drift * DRIFT_DENOMINATOR > anchor_len;
         let escalated = genesis >= ESCALATED_THRESHOLD && operators >= OPERATOR_THRESHOLD;
@@ -133,6 +127,10 @@ impl Chain {
             return Err(Rejection::UnderSigned { genesis, operators });
         }
 
+        if candidate.version() == latest {
+            return self.tie_break(candidate, genesis.max(operators));
+        }
+
         let anchor_advanced = escalated;
         self.versions.insert(candidate.version(), candidate.clone());
         if anchor_advanced {
@@ -141,23 +139,33 @@ impl Chain {
         Ok(Verdict::Accepted { anchor_advanced })
     }
 
-    fn tie_break(&mut self, candidate: Publication) -> Result<Verdict, Rejection> {
-        let existing = self
+    /// `prev_hash` 是否指向本端已知的某一版。
+    fn chains_from_known(&self, candidate: &Publication) -> bool {
+        self.versions.values().any(|known| {
+            known
+                .digest()
+                .map(|digest| &digest == candidate.prev_hash())
+                .unwrap_or(false)
+        })
+    }
+
+    /// 同号版本之间只比签名数——内容合法性已经在 [`Chain::offer`] 里判过了。
+    fn tie_break(
+        &mut self,
+        candidate: Publication,
+        new_signers: usize,
+    ) -> Result<Verdict, Rejection> {
+        if self
             .latest_digest()
-            .map(|digest| digest == candidate.digest().unwrap_or(digest));
-        if existing.unwrap_or(false) {
+            .is_some_and(|digest| candidate.digest().map(|own| own == digest).unwrap_or(false))
+        {
             return Ok(Verdict::Ignored {
                 reason: "this version is already known",
             });
         }
-        let new_signers = candidate.valid_signers(self.keyring.keys())?.len().max(
-            candidate
-                .valid_signers(&budget::operators(self.anchor()))?
-                .len(),
-        );
         let old_signers = self.latest().valid_signers(self.keyring.keys())?.len().max(
             self.latest()
-                .valid_signers(&budget::operators(self.anchor()))?
+                .valid_signers(&budget::operators(self.latest()))?
                 .len(),
         );
         if new_signers > old_signers {

@@ -39,9 +39,10 @@ impl Driver {
         }
     }
 
-    /// 把一条 kad 事件交给等待者，并把新学到的对端地址交给通道状态。
+    /// 把一条 kad 事件交给等待者与准入判断，并把新学到的对端地址交给通道状态。
     pub(crate) fn dht_event(&mut self, event: libp2p::kad::Event) {
-        if let Some((peer, addresses)) = self.dht.event(event) {
+        let kad = &mut self.swarm.behaviour_mut().kad;
+        if let Some((peer, addresses)) = self.dht.event(event, kad) {
             self.shared.learn_addrs(peer, addresses);
         }
     }
@@ -64,9 +65,15 @@ async fn answer(commands: mpsc::UnboundedSender<DhtCommand>, mut stream: Stream)
     if commands.send(DhtCommand::Get { key, reply }).is_err() {
         return;
     }
-    let value = match tokio::time::timeout(ANSWER_BUDGET, pending).await {
-        Ok(Ok(Ok(Some(record)))) => Some(record.value),
-        _ => None,
+    let found = match tokio::time::timeout(ANSWER_BUDGET, pending).await {
+        Ok(Ok(Ok(record))) => Ok(record.map(|record| record.value)),
+        // 代理自己的查询失败必须如实回报：回成「没有这条记录」会让请求方放弃换代理与直查。
+        _ => Err(()),
     };
-    proxy::write_reply(&mut stream, value.as_deref()).await;
+    let reply = match &found {
+        Ok(Some(value)) => proxy::Reply::Found(value),
+        Ok(None) => proxy::Reply::Miss,
+        Err(()) => proxy::Reply::Failed,
+    };
+    proxy::write_reply(&mut stream, reply).await;
 }

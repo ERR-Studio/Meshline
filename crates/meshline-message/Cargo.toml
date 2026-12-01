@@ -8,11 +8,13 @@ publish = false
 [dependencies]
 thiserror.workspace = true
 meshline-core = { path = "../meshline-core" }
-meshline-incentive = { path = "../meshline-incentive" }
+meshline-crypto = { path = "../meshline-crypto" }
 meshline-transport = { path = "../meshline-transport" }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
+proptest = "1"
 tokio = { workspace = true, features = ["macros", "rt"] }

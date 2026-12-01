@@ -14,6 +14,7 @@
 
 mod config;
 mod driver;
+mod frame;
 mod handle;
 mod lookup;
 mod peers;
@@ -25,7 +26,8 @@ mod types;
 pub use config::{DhtConfig, DhtMode};
 pub use handle::DhtHandle;
 pub(crate) use switch::DhtSwitch;
-pub use types::{DhtError, DhtRecord, Publish, RoutingView};
+pub use types::{Admission, DhtError, DhtRecord, Publish, RoutingView};
 
 pub(crate) use proxy::lookup_protocol;
+pub(crate) use switch::terminal_peer;
 pub(crate) use types::DhtCommand;

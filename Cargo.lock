@@ -2192,9 +2192,11 @@ dependencies = [
 name = "meshline-message"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "meshline-core",
- "meshline-incentive",
+ "meshline-crypto",
  "meshline-transport",
+ "proptest",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -2218,6 +2220,7 @@ dependencies = [
 name = "meshline-storage"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "meshline-core",
  "meshline-incentive",
  "proptest",

@@ -4,8 +4,9 @@
 
 mod support;
 
+use meshline_discovery::bootstrap::BootstrapEntry;
 use meshline_discovery::{LookupPolicy, Payload, Record, RecordKey};
-use support::{Keys, chain_with_no_live_entries};
+use support::{Keys, chain_with, chain_with_no_live_entries, node};
 
 #[tokio::test]
 async fn one_seed_gives_one_node_identity_for_the_swarm_and_for_its_peer_record() {
@@ -52,6 +53,43 @@ async fn one_seed_gives_one_node_identity_for_the_swarm_and_for_its_peer_record(
             .publish(&record, support::now_seconds())
             .await
             .expect("the node publishes its own peer record");
+    })
+    .await
+    .expect("the test finishes inside its budget");
+}
+
+#[tokio::test]
+async fn an_entry_whose_address_names_another_identity_is_not_dialled() {
+    tokio::time::timeout(support::TEST_TIMEOUT, async {
+        let keys = Keys::new();
+        let impostor_target = node(chain_with_no_live_entries(&keys)).await;
+
+        // 条目身份是 A，地址却指向另一台活着的节点 B：版本链只比条目身份，不比对地址里的身份，
+        // 所以绑定必须发生在拨号这一步。
+        let entry = BootstrapEntry::new(
+            support::identity(3),
+            impostor_target.addresses.clone(),
+            support::now_seconds(),
+            keys.keys[0].public(),
+        )
+        .expect("valid entry");
+        let mut joiner = node(chain_with(&keys, vec![entry])).await;
+        let report = joiner
+            .discovery
+            .join(support::now_seconds(), support::JOIN_BUDGET)
+            .await
+            .expect("join runs");
+
+        assert_eq!(
+            report.bootstrap_peers, 0,
+            "an address whose identity is not the entry's was not dialled"
+        );
+        assert!(!report.joined());
+        assert_eq!(
+            impostor_target.discovery.connected(),
+            0,
+            "the node behind the mismatched address was never contacted"
+        );
     })
     .await
     .expect("the test finishes inside its budget");

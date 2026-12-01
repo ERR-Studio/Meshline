@@ -76,12 +76,37 @@ pub fn free_port() -> u16 {
     listener.local_addr().expect("local addr").port()
 }
 
-/// 一个肯定没人监听的地址串，模拟「这条 bootstrap 条目已经死了」。
+/// 一个由种子确定的、合法的 32 字节节点标识（ed25519 公钥的字节形态）。
+///
+/// bootstrap 条目里的 `peer_id` 必须恰好是公钥字节：发现层会把它当公钥解析出 libp2p 身份，
+/// 用来核对地址里的 `/p2p/`，所以测试不能随便填 32 个字节。
+pub fn identity(seed: u8) -> [u8; 32] {
+    Key::from_seed(&[seed; 32]).public()
+}
+
+/// 某个 32 字节标识对应的 libp2p 地址串片段。
+pub fn peer_of(node: &[u8; 32]) -> String {
+    let key = libp2p::identity::ed25519::PublicKey::try_from_bytes(node)
+        .expect("a 32-byte ed25519 public key");
+    libp2p::PeerId::from_public_key(&libp2p::identity::PublicKey::from(key)).to_string()
+}
+
+/// 一条**身份对得上、端口没人听**的地址串：模拟「这条 bootstrap 条目已经下线」。
+///
+/// 身份必须与条目里写的 `peer_id` 一致，否则它连拨号阶段都进不去（见 `dial_for`），
+/// 那样测的就不是「节点死了」，而是「条目写错了」。
+pub fn dead_address_for(node: &[u8; 32]) -> String {
+    format!("/ip4/127.0.0.1/tcp/{}/p2p/{}", free_port(), peer_of(node))
+}
+
+/// 一个随机的、肯定没人监听的地址。
 pub fn dead_address() -> String {
-    let peer = libp2p::identity::Keypair::generate_ed25519()
-        .public()
-        .to_peer_id();
-    format!("/ip4/127.0.0.1/tcp/{}/p2p/{peer}", free_port())
+    let key = libp2p::identity::Keypair::generate_ed25519();
+    format!(
+        "/ip4/127.0.0.1/tcp/{}/p2p/{}",
+        free_port(),
+        key.public().to_peer_id()
+    )
 }
 
 /// 起一个监听在 127.0.0.1 上的发现节点。
@@ -127,9 +152,10 @@ pub fn chain_with(keys: &Keys, entries: Vec<BootstrapEntry>) -> Chain {
 /// ADR-0012 不允许真正"空"的版本，所以这里用一条已经超过 180 天没被重签的条目——它在使用时
 /// 自动失效，等价于"列表已经没有任何活条目"。拿它当"不需要 bootstrap 数据的节点"的默认链。
 pub fn chain_with_no_live_entries(keys: &Keys) -> Chain {
+    let stale_id = identity(9);
     let stale = BootstrapEntry::new(
-        [9u8; 32],
-        vec![dead_address()],
+        stale_id,
+        vec![dead_address_for(&stale_id)],
         1_700_000_000 - 200 * 86_400,
         keys.keys[0].public(),
     )

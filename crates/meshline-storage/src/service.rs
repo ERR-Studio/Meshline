@@ -11,13 +11,13 @@ use std::sync::Arc;
 use meshline_core::BlobId;
 
 use crate::{
-    ErasurePolicy, FIRST_GENERATION, StorageError,
+    StorageError,
     ciphertext::Ciphertext,
-    codec::{EncodedObject, ErasureCoder},
+    codec::ErasureCoder,
     ids::{BlobIdSource, CountingBlobIds},
     ledger::{ManagedObject, ObjectLedger},
     manifest::ObjectManifest,
-    placement::{self, NodeCapacity},
+    placement::NodeCapacity,
     read_path,
     reed_solomon::ReedSolomon,
     store::{InMemoryShardStore, ShardStore},
@@ -60,7 +60,7 @@ impl StorageService {
     #[must_use]
     pub fn in_memory(nodes: Vec<NodeCapacity>, seed: u64) -> Self {
         Self::new(
-            Arc::new(ReedSolomon),
+            Arc::new(ReedSolomon::new()),
             Arc::new(InMemoryShardStore::new()),
             Arc::new(CountingBlobIds::new()),
             nodes,
@@ -84,65 +84,6 @@ impl StorageService {
     /// 账本锁被毒化时返回错误。
     pub fn manifest(&self, blob: &BlobId) -> Result<Option<ObjectManifest>, StorageError> {
         self.objects.visible_manifest(blob)
-    }
-
-    /// 存放一份已经封好的密文。
-    ///
-    /// # Errors
-    ///
-    /// 编码、分布或分片搬运失败时返回错误；此时不会留下清单。
-    pub fn store_ciphertext(
-        &self,
-        ciphertext: &Ciphertext,
-        policy: ErasurePolicy,
-    ) -> Result<ObjectManifest, StorageError> {
-        let blob = self.ids.mint(ciphertext);
-        let encoded = self.coder.encode(ciphertext, policy)?;
-        self.publish(blob, encoded)
-    }
-
-    /// 存放一份明文：先本地加密，再对密文分片与纠删编码（C-STO-2 的顺序）。
-    ///
-    /// # Errors
-    ///
-    /// 加密、编码、分布或分片搬运失败时返回错误；明文不会以任何形式离开本端。
-    pub fn store_plaintext(
-        &self,
-        sealer: &dyn ContentSealer,
-        plaintext: &[u8],
-        policy: ErasurePolicy,
-    ) -> Result<ObjectManifest, StorageError> {
-        let sealed = sealer.seal(plaintext)?;
-        let ciphertext = sealed.ciphertext();
-        let blob = self.ids.mint(ciphertext);
-        let encoded = self.coder.encode(ciphertext, policy)?;
-        self.publish(blob, encoded)
-    }
-
-    fn publish(
-        &self,
-        blob: BlobId,
-        encoded: EncodedObject,
-    ) -> Result<ObjectManifest, StorageError> {
-        let plan = placement::plan(encoded.policy, encoded.shard_bytes, &self.nodes, self.seed)?;
-        let manifest = ObjectManifest::new(blob, FIRST_GENERATION, &encoded, &plan)?;
-        for shard in &encoded.shards {
-            let node = plan.node_for(shard.index).ok_or(StorageError::Internal {
-                reason: "the placement plan is missing a shard index",
-            })?;
-            self.store
-                .put(&node, &manifest.key(shard.index), &shard.bytes)?;
-        }
-        self.objects.insert(
-            blob,
-            ManagedObject {
-                current: manifest.clone(),
-                superseded: Vec::new(),
-                deleted: None,
-                next_generation: FIRST_GENERATION.saturating_add(1),
-            },
-        )?;
-        Ok(manifest)
     }
 
     /// 取回密文；对象不存在或已软删除时返回 `Ok(None)`。

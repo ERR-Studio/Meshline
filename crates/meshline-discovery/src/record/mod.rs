@@ -27,6 +27,12 @@ use crate::sign::{self, Key};
 /// 线格式版本。
 pub const RECORD_VERSION: u8 = 1;
 
+/// 允许的时钟前偏（秒）。签发时间比本端时钟更晚超过这个幅度，记录就算无效。
+///
+/// 没有这条，一条 `issued_at` 写在一周之后的记录今天就能通过校验，而发布方还会拿到「还有一周 +
+/// TTL」的有效期——等于让签发者自己决定记录能活多久。
+pub const MAX_CLOCK_SKEW: u64 = 120;
+
 /// 一条已签名的记录。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Record {
@@ -144,6 +150,12 @@ impl Record {
             return Err(DiscoveryError::Expired {
                 kind: self.kind,
                 reason: "ttl is zero or above the type's ceiling",
+            });
+        }
+        if self.issued_at > now.saturating_add(MAX_CLOCK_SKEW) {
+            return Err(DiscoveryError::Expired {
+                kind: self.kind,
+                reason: "the record is issued in the future",
             });
         }
         if !self.is_live(now) {

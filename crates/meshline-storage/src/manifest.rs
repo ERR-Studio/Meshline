@@ -1,31 +1,59 @@
 //! 对象清单（本端账本里的记录）。
 //!
-//! 清单元数据是**不可变**的：它记录一次编码的参数、密文长度与每个分片的落点和摘要。改参不
-//! 修改清单，而是生成一份取代它的新清单（见 [`crate::migration`]），旧清单进入宽限期。
+//! 清单元数据是**不可变**的：它记录一次编码的参数、条带划分、密文长度，以及每条条带里每个分片
+//! 的落点和摘要。改参不修改清单，而是生成一份取代它的新清单（见 [`crate::migration`]）。
 //!
-//! 重建只需要清单加任意 k 个分片：存储节点不需要理解内容，也不需要知道对象是什么。
+//! 重建只需要清单加每条条带任意 k 个分片：存储节点不需要理解内容，也不需要知道对象是什么。
 
 use meshline_core::{BlobId, NodeId};
 
 use crate::{
     ErasurePolicy, ShardDigest, StorageError,
-    codec::{EncodedObject, ObjectShape},
-    placement::PlacementPlan,
+    codec::{EncodedObject, StripeShape},
+    placement::{PlacementPlan, ShardPlacement},
     store::ShardKey,
 };
 
 /// 一份对象清单的第一个世代。
 pub const FIRST_GENERATION: u32 = 0;
 
-/// 一个分片的落点与摘要。
+/// 一个分片的落点与摘要（序号是条带内的序号）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ShardSlot {
-    /// 分片序号。
+    /// 分片在条带内的序号。
     pub index: u16,
     /// 清单写入时该分片所在的节点。
     pub node: NodeId,
     /// 该分片字节的摘要。
     pub digest: ShardDigest,
+}
+
+/// 一条条带的布局：分片尺寸与每个分片的落点。
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct StripeLayout {
+    /// 条带序号。
+    pub index: u16,
+    /// 这条条带里每个分片的字节数。
+    pub shard_bytes: u64,
+    /// 分片的落点与摘要，按序号排列。
+    pub slots: Vec<ShardSlot>,
+}
+
+impl StripeLayout {
+    /// 这条条带的形状。
+    #[must_use]
+    pub fn shape(&self) -> StripeShape {
+        StripeShape {
+            index: self.index,
+            shard_bytes: self.shard_bytes as usize,
+        }
+    }
+
+    /// 某个序号的分片槽位。
+    #[must_use]
+    pub fn slot(&self, index: u16) -> Option<&ShardSlot> {
+        self.slots.iter().find(|slot| slot.index == index)
+    }
 }
 
 /// 一个已存放对象的清单。
@@ -41,10 +69,10 @@ pub struct ObjectManifest {
     pub policy: ErasurePolicy,
     /// 密文长度。
     pub ciphertext_len: u64,
-    /// 每个分片的固定长度。
-    pub shard_bytes: u64,
-    /// 分片的落点与摘要。
-    pub shards: Vec<ShardSlot>,
+    /// 条带数（ADR-0005：重建必需，缺了无法判断一片属于哪条条带）。
+    pub stripe_count: u16,
+    /// 每条条带的布局，按序号排列。
+    pub stripes: Vec<StripeLayout>,
 }
 
 impl ObjectManifest {
@@ -52,27 +80,42 @@ impl ObjectManifest {
     ///
     /// # Errors
     ///
-    /// 分片数量与分布计划不一致时返回错误：宁可拒绝写入，也不留下描述不全的清单。
+    /// 条带数或分片数与分布计划不一致时返回错误：宁可拒绝写入，也不留下描述不全的清单。
     pub fn new(
         blob: BlobId,
         generation: u32,
         encoded: &EncodedObject,
         plan: &PlacementPlan,
     ) -> Result<Self, StorageError> {
-        if encoded.shards.len() != plan.placements().len() {
+        if encoded.stripes.len() != plan.stripes().len() {
             return Err(StorageError::Internal {
-                reason: "encoded shard count does not match the placement plan",
+                reason: "encoded stripe count does not match the placement plan",
             });
         }
-        let mut shards = Vec::with_capacity(encoded.shards.len());
-        for shard in &encoded.shards {
-            let node = plan.node_for(shard.index).ok_or(StorageError::Internal {
-                reason: "the placement plan is missing a shard index",
-            })?;
-            shards.push(ShardSlot {
-                index: shard.index,
-                node,
-                digest: shard.digest,
+        let mut stripes = Vec::with_capacity(encoded.stripes.len());
+        for stripe in &encoded.stripes {
+            if stripe.shards.len() != plan.stripe(stripe.index).map_or(0, <[ShardPlacement]>::len) {
+                return Err(StorageError::Internal {
+                    reason: "encoded shard count does not match the placement plan",
+                });
+            }
+            let mut slots = Vec::with_capacity(stripe.shards.len());
+            for shard in &stripe.shards {
+                let node =
+                    plan.node_for(stripe.index, shard.index)
+                        .ok_or(StorageError::Internal {
+                            reason: "the placement plan is missing a shard index",
+                        })?;
+                slots.push(ShardSlot {
+                    index: shard.index,
+                    node,
+                    digest: shard.digest,
+                });
+            }
+            stripes.push(StripeLayout {
+                index: stripe.index,
+                shard_bytes: stripe.shard_bytes as u64,
+                slots,
             });
         }
         Ok(Self {
@@ -80,35 +123,61 @@ impl ObjectManifest {
             generation,
             policy: encoded.policy,
             ciphertext_len: encoded.ciphertext_len as u64,
-            shard_bytes: encoded.shard_bytes as u64,
-            shards,
+            stripe_count: encoded.stripe_count()?,
+            stripes,
         })
     }
 
-    /// 重建门槛：至少这么多分片才能还原密文。
+    /// 重建一条条带所需的最少分片数。
     #[must_use]
     pub fn threshold(&self) -> u16 {
         self.policy.min_shards_to_reconstruct()
     }
 
-    /// 清单记录的分片总数。
+    /// 某条条带的布局。
     #[must_use]
-    pub fn total(&self) -> u16 {
-        self.policy.total_shards()
+    pub fn stripe(&self, index: u16) -> Option<&StripeLayout> {
+        self.stripes.iter().find(|stripe| stripe.index == index)
     }
 
-    /// 把若干分片的落点改到别的节点。
+    /// 某条条带的形状。
+    ///
+    /// # Errors
+    ///
+    /// 条带不存在时返回错误。
+    pub fn shape(&self, stripe: u16) -> Result<crate::codec::StripeShape, StorageError> {
+        self.stripe(stripe)
+            .map(StripeLayout::shape)
+            .ok_or(StorageError::Internal {
+                reason: "the manifest has no such stripe",
+            })
+    }
+
+    /// 某个分片的寻址键。
+    #[must_use]
+    pub fn key(&self, stripe: u16, index: u16) -> ShardKey {
+        ShardKey::new(self.blob, self.generation, stripe, index)
+    }
+
+    /// 把若干分片搬到别的节点；参数是 `(条带, 分片序号, 新节点)`。
     ///
     /// 清单的内容（参数、世代、摘要、长度）不可变，变的只是「这一片住在哪」：修复把分片搬到新
     /// 节点之后必须记账，否则清单指向的还是空位置。
     ///
     /// # Errors
     ///
-    /// 某个序号在清单里不存在时返回错误。
-    pub fn relocate(&mut self, moves: &[(u16, NodeId)]) -> Result<(), StorageError> {
-        for (index, node) in moves {
-            let slot = self
-                .shards
+    /// 某个槽位在清单里不存在时返回错误。
+    pub fn relocate(&mut self, moves: &[(u16, u16, NodeId)]) -> Result<(), StorageError> {
+        for (stripe, index, node) in moves {
+            let layout = self
+                .stripes
+                .iter_mut()
+                .find(|layout| layout.index == *stripe)
+                .ok_or(StorageError::Internal {
+                    reason: "the manifest has no such stripe",
+                })?;
+            let slot = layout
+                .slots
                 .iter_mut()
                 .find(|slot| slot.index == *index)
                 .ok_or(StorageError::Internal {
@@ -119,66 +188,12 @@ impl ObjectManifest {
         Ok(())
     }
 
-    /// 某个分片的寻址键。
-    #[must_use]
-    pub fn key(&self, index: u16) -> ShardKey {
-        ShardKey::new(self.blob, self.generation, index)
-    }
-
-    /// 某个分片序号的槽位。
-    #[must_use]
-    pub fn slot(&self, index: u16) -> Option<&ShardSlot> {
-        self.shards.iter().find(|slot| slot.index == index)
-    }
-
-    /// 编码形状，转成编码器使用的宽度。
-    ///
-    /// # Errors
-    ///
-    /// 清单里的长度超出本机 `usize` 时返回错误。
-    pub fn shape(&self) -> Result<ObjectShape, StorageError> {
-        Ok(ObjectShape {
-            shard_bytes: usize::try_from(self.shard_bytes).map_err(|_| StorageError::Internal {
-                reason: "shard size does not fit in this machine's usize",
-            })?,
-            ciphertext_len: usize::try_from(self.ciphertext_len).map_err(|_| {
-                StorageError::Internal {
-                    reason: "ciphertext length does not fit in this machine's usize",
-                }
-            })?,
-        })
-    }
-
-    /// 这些分片占用的总字节数（含填充与冗余），用于容量与贡献估算。
+    /// 全部分片的字节总数（含填充与冗余），用于容量与贡献估算。
     #[must_use]
     pub fn stored_bytes(&self) -> u64 {
-        self.shard_bytes * self.shards.len() as u64
-    }
-}
-
-/// 一份已经被取代的清单，连同它可以被回收的时刻。
-///
-/// 改参之后旧分片不立刻消失：清单不可变，新清单取代旧的，旧集合按 ADR-0005 保留一个宽限期，
-/// 期内仍然可以按旧清单读回内容。
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct SupersededManifest {
-    /// 被取代的清单。
-    pub manifest: ObjectManifest,
-    /// 取代发生的时刻，毫秒。
-    pub superseded_at_ms: u64,
-}
-
-impl SupersededManifest {
-    /// 这份旧集合最早可以被回收的时刻。
-    #[must_use]
-    pub fn collectible_at_ms(&self) -> u64 {
-        self.superseded_at_ms
-            .saturating_add(crate::migration::SUPERSEDE_GRACE_MS)
-    }
-
-    /// 到了 `now_ms` 是否已过宽限期，可以回收。
-    #[must_use]
-    pub fn is_collectible(&self, now_ms: u64) -> bool {
-        now_ms >= self.collectible_at_ms()
+        self.stripes
+            .iter()
+            .map(|stripe| stripe.shard_bytes * stripe.slots.len() as u64)
+            .sum()
     }
 }

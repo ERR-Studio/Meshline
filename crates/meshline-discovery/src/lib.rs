@@ -34,6 +34,7 @@
 //! 没有消息路由、没有分片传输、没有链、没有 UI；bootstrap 列表的分发介质（DNS、IPFS、HTTP 镜像）
 //! 也不在这里——只实现格式与校验。
 
+mod admission;
 pub mod bootstrap;
 mod digest;
 pub mod error;

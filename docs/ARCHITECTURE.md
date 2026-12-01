@@ -89,7 +89,7 @@ flowchart BT
     local --> transport
     message["meshline-message"] --> core
     message --> transport
-    message --> incentive
+    message --> crypto
     storage["meshline-storage"] --> core
     storage --> incentive
     node["meshline-node"]
@@ -115,7 +115,11 @@ flowchart BT
   「发现挂在互联网通道之上」，而不是让 internet 反向依赖 discovery（那会形成环），也不是各建一条
   swarm（那会让节点出现两套身份）。记录语义、bootstrap 版本链、查询策略仍在 discovery，
   internet 只提供 `kad` 行为与记录存取句柄。
-- `meshline-message` 依赖 core + transport + incentive，`meshline-storage` 依赖 core + incentive；两者互为平级。
+- `meshline-message` 依赖 core + transport + crypto，`meshline-storage` 依赖 core + incentive；两者互为平级。
+  message 依赖 crypto 是因为它必须**先封装再上路**：正文与信封字段都由 `meshline_crypto` 的
+  `Sealer` 封好之后才交给账本与通道，封装不能挪到别的 crate 里做。
+- 消息服务与激励链之间没有编译期依赖：上链与墓碑走 `meshline-message` 公开的 `LedgerPort` 接缝，
+  由 `meshline-node` 在装配时注入链客户端的实现。少了这条边，替换链客户端不会牵动消息层。
 - `meshline-node` 依赖其余全部 crate，且没有任何 crate 依赖 `meshline-node`。
 
 两条不可回退的规则：

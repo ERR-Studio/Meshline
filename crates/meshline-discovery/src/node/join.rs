@@ -49,16 +49,12 @@ impl Discovery {
     pub async fn join(&mut self, now: u64, budget: Duration) -> Result<JoinReport, DiscoveryError> {
         let live = self.chain.entries(now);
         let bootstrap_entries = live.len();
-        let bootstrap: Vec<String> = live
-            .iter()
-            .flat_map(|entry| entry.addresses().iter().cloned())
-            .collect();
-        let bootstrap_peers = self.boot(&bootstrap, budget).await;
+        let bootstrap_peers = self.boot_entries(&live, budget).await;
 
         let seed_peers = if bootstrap_peers > 0 {
             bootstrap_peers
         } else {
-            self.boot(&self.seeds.addresses(), budget).await
+            self.boot_addresses(&self.seeds.addresses(), budget).await
         };
 
         self.absorb(now).await?;
@@ -71,12 +67,35 @@ impl Discovery {
         })
     }
 
-    /// 先拨这批地址，连上之后再让 Kademlia 拿它做一次 bootstrap 查询。
+    /// 拨 bootstrap 条目：**每条条目只拨它自己身份对应的地址**。
+    ///
+    /// 版本链比对的是条目身份，不比对地址里的 `/p2p/`。如果这里不把两者对上，一条签名合法的
+    /// 条目就能把地址指向别人的节点；因此 [`DhtHandle::dial_for`] 只接受最后一个 `/p2p/` 与条目
+    /// 身份一致的地址，其余直接跳过。
+    async fn boot_entries(
+        &self,
+        entries: &[&crate::bootstrap::BootstrapEntry],
+        budget: Duration,
+    ) -> usize {
+        let dialled: usize = entries
+            .iter()
+            .map(|entry| self.dht.dial_for(entry.peer_id(), entry.addresses()))
+            .sum();
+        self.after_dial(dialled, budget).await
+    }
+
+    /// 拨一批「已经认识的对端」地址（名册里的地址自带身份，没有单独的条目可比对）。
+    async fn boot_addresses(&self, addresses: &[String], budget: Duration) -> usize {
+        let dialled = self.dht.dial(addresses);
+        self.after_dial(dialled, budget).await
+    }
+
+    /// 拨号已经发出之后：等连接，连上了再让 Kademlia 拿它做一次 bootstrap 查询。
     ///
     /// 顺序是有意的：拨号失败只是失败，不会变成一条「已知对端」躺在路由表里；路由表只装真的
     /// 连通过的对端（它们的地址来自 identify）。
-    async fn boot(&self, addresses: &[String], budget: Duration) -> usize {
-        if self.dht.dial(addresses) == 0 {
+    async fn after_dial(&self, dialled: usize, budget: Duration) -> usize {
+        if dialled == 0 {
             return 0;
         }
         let connected = self.wait_for_peer(budget).await;

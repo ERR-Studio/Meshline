@@ -13,7 +13,7 @@ use meshline_core::{BlobId, NodeId};
 
 use crate::StorageError;
 
-/// 一个分片的寻址键：对象标识 + 清单世代 + 分片序号。
+/// 一个分片的寻址键：对象标识 + 清单世代 + 条带 + 条带内序号。
 ///
 /// 世代是改参的必需品：新清单若沿用旧键，就会原地覆盖旧清单引用的分片，ADR-0005 要求的
 /// 保留期也就成了空话。有了世代，旧分片集合在宽限期内始终可按旧清单原样读回。
@@ -23,17 +23,20 @@ pub struct ShardKey {
     pub blob: BlobId,
     /// 清单世代；第一次写入是 0，每改参一次加一。
     pub generation: u32,
-    /// 分片序号。
+    /// 条带序号。
+    pub stripe: u16,
+    /// 条带内的分片序号。
     pub index: u16,
 }
 
 impl ShardKey {
     /// 构造一个寻址键。
     #[must_use]
-    pub const fn new(blob: BlobId, generation: u32, index: u16) -> Self {
+    pub const fn new(blob: BlobId, generation: u32, stripe: u16, index: u16) -> Self {
         Self {
             blob,
             generation,
+            stripe,
             index,
         }
     }

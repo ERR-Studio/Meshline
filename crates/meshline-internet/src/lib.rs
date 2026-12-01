@@ -30,7 +30,9 @@ mod wait;
 pub use addr::{endpoint_of, is_circuit};
 pub use channel::InternetChannel;
 pub use config::{DEFAULT_MAX_FRAME, InternetConfig, RelayMode};
-pub use dht::{DhtConfig, DhtError, DhtHandle, DhtMode, DhtRecord, Publish, RoutingView};
+pub use dht::{
+    Admission, DhtConfig, DhtError, DhtHandle, DhtMode, DhtRecord, Publish, RoutingView,
+};
 pub use error::InternetError;
 pub use plan::{DialPlan, Path, RelayAvailability};
 pub use policy::{DIRECT_TRANSPORTS, DialPolicy, DirectTransport, Route, Trigger};

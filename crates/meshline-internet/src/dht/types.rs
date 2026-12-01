@@ -46,6 +46,16 @@ pub struct DhtRecord {
     pub publisher: Option<NodeId>,
 }
 
+/// 入站记录的准入判断。
+///
+/// Kademlia 服务端会收到任何对端投来的记录。本 crate 不解析记录语义，所以由发现层提供这一格：
+/// 返回 `false` 的记录不会进本地记录池——否则「谁都能往我的池子里灌」就成立了，而读取侧的验证
+/// 保护不了容量。
+pub trait Admission: Send + Sync {
+    /// 是否接受一条入站记录。
+    fn admit(&self, key: &[u8; 32], value: &[u8]) -> bool;
+}
+
 /// 一次保存的结果。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Publish {
@@ -104,6 +114,8 @@ pub(crate) enum DhtCommand {
         /// 结果。
         reply: oneshot::Sender<Vec<(NodeId, Vec<String>)>>,
     },
+    /// 安装入站记录的准入判断。
+    Admission(std::sync::Arc<dyn Admission>),
     /// 读路由表快照。
     View {
         /// 结果。

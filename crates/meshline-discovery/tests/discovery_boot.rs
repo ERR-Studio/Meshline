@@ -41,9 +41,10 @@ async fn an_unreachable_list_does_not_stop_the_node_and_the_dht_stage_still_runs
     tokio::time::timeout(support::TEST_TIMEOUT, async {
         let keys = Keys::new();
         // 列表里唯一一条条目指向一个没人监听的端口。
+        let dead_id = support::identity(1);
         let dead = BootstrapEntry::new(
-            [1u8; 32],
-            vec![support::dead_address()],
+            dead_id,
+            vec![support::dead_address_for(&dead_id)],
             support::now_seconds(),
             keys.keys[0].public(),
         )
@@ -79,8 +80,8 @@ async fn one_dead_entry_beside_a_live_one_changes_nothing() {
         let bootstrap = node(chain_with_no_live_entries(&keys)).await;
         let entries = vec![
             BootstrapEntry::new(
-                [2u8; 32],
-                vec![support::dead_address()],
+                support::identity(2),
+                vec![support::dead_address_for(&support::identity(2))],
                 support::now_seconds(),
                 keys.keys[0].public(),
             )
@@ -108,8 +109,10 @@ async fn every_list_entry_dead_still_joins_from_a_known_peer() {
         let dead: Vec<_> = (0..3)
             .map(|index| {
                 BootstrapEntry::new(
-                    [(10 + index) as u8; 32],
-                    vec![support::dead_address()],
+                    support::identity(10 + index as u8),
+                    vec![support::dead_address_for(&support::identity(
+                        10 + index as u8,
+                    ))],
                     support::now_seconds(),
                     keys.keys[0].public(),
                 )

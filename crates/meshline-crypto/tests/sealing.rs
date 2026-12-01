@@ -12,7 +12,7 @@ mod common;
 
 use common::{Fixture, stranger};
 use meshline_crypto::seal::bucket::{BUCKETS, spills_to_storage};
-use meshline_crypto::seal::envelope::HEADER_LEN;
+use meshline_crypto::seal::envelope::{HEADER_LEN, MAX_PAYLOAD_OFFSET};
 use meshline_crypto::seal::{MetadataOpener, MetadataSealer, payload_capacity};
 use meshline_crypto::session::PeerTrust;
 use meshline_crypto::{EnvelopeFields, Opener, PrekeyBundle, Sealer, SessionHello, SharedSecret};
@@ -118,11 +118,13 @@ fn length_depends_only_on_the_bucket_index() {
     let pair = pair();
     for (class, size) in BUCKETS.iter().enumerate() {
         let capacity = payload_capacity(class).expect("class exists");
-        // 该档的下界是上一档容量 + 1，上界正好是容量；中间再取一半。
+        // 上一档的容量按「最坏偏移」算，所以稳定的下界要再加上最大偏移量。
         let floor = if class == 0 {
             1
         } else {
-            payload_capacity(class - 1).expect("previous class exists") + 1
+            payload_capacity(class - 1).expect("previous class exists")
+                + 1
+                + usize::from(MAX_PAYLOAD_OFFSET)
         };
         for payload_len in [floor, (floor + capacity) / 2, capacity] {
             let sealed = seal(&pair, NOW, &vec![0x5a; payload_len]);
@@ -160,7 +162,7 @@ fn the_eighth_class_is_the_storage_path() {
     let pair = pair();
     let capacity = payload_capacity(BUCKETS.len() - 1).expect("class exists");
     assert!(spills_to_storage(*BUCKETS.last().expect("non-empty") + 1));
-    let oversized = vec![0u8; capacity + 1];
+    let oversized = vec![0u8; capacity + 1 + usize::from(MAX_PAYLOAD_OFFSET)];
     assert!(
         Sealer::new(
             pair.alice.identity.public(),
@@ -263,4 +265,38 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack
         .windows(needle.len())
         .any(|window| window == needle)
+}
+
+#[test]
+fn the_payload_offset_and_padding_span_the_whole_bucket() {
+    let pair = pair();
+    let capacity = payload_capacity(0).expect("smallest bucket exists");
+
+    // 同一档内正文长度从 1 到容量，外层长度必须恒为 1 KiB：差额全部由填充吸收。
+    let mut sampled = 0;
+    for step in 0..=24 {
+        let payload_len = 1 + capacity * step / 24;
+        let sealed = seal(&pair, NOW, &vec![0x33; payload_len]);
+        assert_eq!(sealed.len(), 1024, "正文 {} 字节", payload_len);
+        let opened = opener(&pair).open(&sealed).expect("open");
+        assert_eq!(opened.payload().len(), payload_len);
+        sampled += 1;
+    }
+    assert_eq!(sampled, 25);
+
+    // 偏移必须真的在 0–64 之间取值，而不是恒为零；空的正文字节全是填充。
+    let mut offsets = std::collections::BTreeSet::new();
+    for _ in 0..160 {
+        let sealed = seal(&pair, NOW, b"x");
+        let opened = opener(&pair).open(&sealed).expect("open");
+        assert!(opened.padding_offset() <= MAX_PAYLOAD_OFFSET);
+        offsets.insert(opened.padding_offset());
+    }
+    assert!(
+        offsets.len() > 20,
+        "偏移应当随机分布，实际只有 {} 种取值",
+        offsets.len()
+    );
+    assert!(*offsets.iter().next().expect("non-empty") <= 4);
+    assert!(*offsets.iter().next_back().expect("non-empty") >= 60);
 }

@@ -72,8 +72,13 @@ impl MetadataOpener for Opener<'_> {
                 },
             )
             .map_err(|_| CryptoError::DecryptionFailed)?;
-        let (fields, device, payload, signature) =
-            envelope::decode_inner(&plaintext, self.identity.id())?;
-        Ok(SealedEnvelope::new(fields, device, payload, signature))
+        let inner = envelope::decode_inner(&plaintext, self.identity.id())?;
+        Ok(SealedEnvelope::new(
+            inner.fields,
+            inner.device,
+            inner.payload,
+            inner.signature,
+            inner.offset,
+        ))
     }
 }

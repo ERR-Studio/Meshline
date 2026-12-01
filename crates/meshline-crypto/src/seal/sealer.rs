@@ -64,12 +64,17 @@ impl MetadataSealer for Sealer<'_> {
             fields.sent_at_ms,
             payload,
         ));
+        // ADR-0009 §2：正文在填充区内随机偏移 0–64 B，偏移长度写在内层。
+        let offset = random::<1>()?[0] % (envelope::MAX_PAYLOAD_OFFSET + 1);
+        let gap: [u8; envelope::MAX_PAYLOAD_OFFSET as usize] = random()?;
         let inner = envelope::encode_inner(
             fields.sender,
             self.device.id(),
             fields.sent_at_ms,
             payload,
             &signature,
+            offset,
+            &gap[..usize::from(offset)],
         )?;
         let (bucket_class, total) = bucket::bucket_for(envelope::HEADER_LEN + inner.len() + 16)?;
         let tag = recipient_tag(self.secret, self.recipient.id());

@@ -26,8 +26,11 @@ pub struct EnvelopeFields {
     pub sent_at_ms: u64,
 }
 
-/// 外层头长度（字节）：版本 + 档位 + 标签 + 封装 + 包裹密钥 + 时间桶。
-pub const HEADER_LEN: usize = 1 + 1 + 8 + 4 + super::WRAP_NONCE_LEN + super::WRAPPED_KEY_LEN;
+/// 内层正文允许的最大前置偏移（字节），ADR-0009 §2。
+pub const MAX_PAYLOAD_OFFSET: u8 = 64;
+
+/// 外层头长度（字节），见 [`crate::seal::header::Header`]。
+pub const HEADER_LEN: usize = crate::seal::header::HEADER_LEN;
 
 /// 解密后的完整信封。
 pub struct SealedEnvelope {
@@ -35,6 +38,7 @@ pub struct SealedEnvelope {
     device: DeviceId,
     payload: Vec<u8>,
     signature: [u8; 64],
+    offset: u8,
 }
 
 impl SealedEnvelope {
@@ -44,13 +48,21 @@ impl SealedEnvelope {
         device: DeviceId,
         payload: Vec<u8>,
         signature: [u8; 64],
+        offset: u8,
     ) -> Self {
         Self {
             fields,
             device,
             payload,
             signature,
+            offset,
         }
+    }
+
+    /// 正文在填充区里的随机偏移量（ADR-0009 §2），只对收件人可见。
+    #[must_use]
+    pub const fn padding_offset(&self) -> u8 {
+        self.offset
     }
 
     /// 信封字段。
@@ -121,15 +133,22 @@ pub(crate) fn inner_signing_input(
     hash::joined(&[b"meshline.seal.inner.v1", &writer.finish()])
 }
 
-/// 内层明文：身份、设备、精确时间、正文。
+/// 内层明文：`[偏移长度][随机前置填充][身份][设备][精确时间][正文][签名]`。
+///
+/// 前置填充就是 ADR-0009 §2 的「正文在填充区内随机偏移 0–64 B」。偏移长度写在内层，只有
+/// 收件人看得到，因此偏移可以随机、解码仍然确定。
 pub(crate) fn encode_inner(
     sender: IdentityId,
     device: DeviceId,
     sent_at_ms: u64,
     payload: &[u8],
     signature: &[u8; 64],
+    offset: u8,
+    gap: &[u8],
 ) -> Result<Vec<u8>> {
     let mut writer = Writer::new();
+    writer.u8(offset);
+    writer.raw(gap);
     writer.raw(sender.as_bytes());
     writer.raw(device.as_bytes());
     writer.u64(sent_at_ms);
@@ -138,11 +157,22 @@ pub(crate) fn encode_inner(
     Ok(writer.finish())
 }
 
-pub(crate) fn decode_inner(
-    plaintext: &[u8],
-    recipient: IdentityId,
-) -> Result<(EnvelopeFields, DeviceId, Vec<u8>, [u8; 64])> {
+/// 解开内层明文后的全部字段，偏移量随信封一起交回调用方。
+pub(crate) struct InnerEnvelope {
+    pub(crate) fields: EnvelopeFields,
+    pub(crate) device: DeviceId,
+    pub(crate) payload: Vec<u8>,
+    pub(crate) signature: [u8; 64],
+    pub(crate) offset: u8,
+}
+
+pub(crate) fn decode_inner(plaintext: &[u8], recipient: IdentityId) -> Result<InnerEnvelope> {
     let mut reader = Reader::new(plaintext);
+    let offset = reader.u8("payload offset")?;
+    if offset > MAX_PAYLOAD_OFFSET {
+        return Err(CryptoError::malformed("payload offset exceeds 64 bytes"));
+    }
+    reader.bytes(usize::from(offset), "payload offset gap")?;
     let sender = IdentityId::from_bytes(reader.array("sender")?);
     let device = DeviceId::from_bytes(reader.array("sender device")?);
     let sent_at_ms = reader.u64("sent at")?;
@@ -150,8 +180,8 @@ pub(crate) fn decode_inner(
     let signature = reader.array("inner signature")?;
     // 尾部是 CSPRNG 填充（ADR-0009 §2），内容不可预测因此不做任何校验；真实长度由上面的
     // 长度前缀给定，多余字节一律忽略。
-    Ok((
-        EnvelopeFields {
+    Ok(InnerEnvelope {
+        fields: EnvelopeFields {
             sender,
             recipient,
             sent_at_ms,
@@ -159,14 +189,16 @@ pub(crate) fn decode_inner(
         device,
         payload,
         signature,
-    ))
+        offset,
+    })
 }
 
 /// 计算某个档位下正文能用的最大长度。
 #[must_use]
 pub fn payload_capacity(bucket_class: usize) -> Option<usize> {
     let total = bucket::bucket_size(bucket_class)?;
-    // AEAD 标签 16 + 发送方 32 + 设备 32 + 精确时间 8 + 正文长度前缀 2 + 内层签名 64。
-    let overhead = HEADER_LEN + 16 + 32 + 32 + 8 + 4 + 64;
+    // AEAD 标签 16 + 偏移长度 1 + 最大前置填充 64 + 发送方 32 + 设备 32 + 精确时间 8
+    // + 正文长度前缀 4 + 内层签名 64。
+    let overhead = HEADER_LEN + 16 + 1 + usize::from(MAX_PAYLOAD_OFFSET) + 32 + 32 + 8 + 4 + 64;
     Some(total.saturating_sub(overhead))
 }

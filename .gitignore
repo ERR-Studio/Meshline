@@ -2,3 +2,6 @@
 **/*.rs.bk
 .DS_Store
 /chain/target
+
+# 创世仪式的私钥文件（docs/genesis-ceremony.md）：绝不应落在工作树里
+*.keys

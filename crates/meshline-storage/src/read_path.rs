@@ -3,10 +3,22 @@
 //! 失败一律关闭：少一个分片就报 [`StorageError::ThresholdNotMet`]，摘要不符就报
 //! [`StorageError::DigestMismatch`]，不存在「先返回能读的部分」这种降级。
 
+use meshline_core::NodeId;
+
 use crate::{
     StorageError, ciphertext::Ciphertext, codec::ErasureCoder, manifest::ObjectManifest,
     shard::Shard, store::ShardStore, write_path::ContentSealer,
 };
+
+/// 一次取样的结果。
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Sample {
+    /// 取回并校验通过的存活分片。
+    pub shards: Vec<Shard>,
+    /// 连不上的节点。取样记下它们，是因为修复要避开它们——把重建的分片再放到一个失联节点上等于
+    /// 没修。
+    pub unreachable: Vec<NodeId>,
+}
 
 /// 取回仍然存在的分片，并逐片核对清单里的摘要。
 ///
@@ -15,15 +27,20 @@ use crate::{
 ///
 /// # Errors
 ///
-/// 分片搬运失败，或某一片的字节与摘要不符时返回错误。
-pub fn gather(
-    store: &dyn ShardStore,
-    manifest: &ObjectManifest,
-) -> Result<Vec<Shard>, StorageError> {
+/// 某一片的字节与摘要不符时返回错误。
+pub fn sample(store: &dyn ShardStore, manifest: &ObjectManifest) -> Result<Sample, StorageError> {
     let mut shards = Vec::with_capacity(manifest.shards.len());
+    let mut unreachable = Vec::new();
     for slot in &manifest.shards {
-        let Ok(Some(bytes)) = store.get(&slot.node, &manifest.key(slot.index)) else {
-            continue;
+        let bytes = match store.get(&slot.node, &manifest.key(slot.index)) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => continue,
+            Err(_) => {
+                if !unreachable.contains(&slot.node) {
+                    unreachable.push(slot.node);
+                }
+                continue;
+            }
         };
         let shard = Shard {
             index: slot.index,
@@ -36,7 +53,22 @@ pub fn gather(
         shards.push(shard);
     }
     shards.sort_unstable_by_key(|shard| shard.index);
-    Ok(shards)
+    Ok(Sample {
+        shards,
+        unreachable,
+    })
+}
+
+/// 只要分片、不要失联名单的便捷形式。
+///
+/// # Errors
+///
+/// 某一片的字节与摘要不符时返回错误。
+pub fn gather(
+    store: &dyn ShardStore,
+    manifest: &ObjectManifest,
+) -> Result<Vec<Shard>, StorageError> {
+    Ok(sample(store, manifest)?.shards)
 }
 
 /// 按清单重建密文。

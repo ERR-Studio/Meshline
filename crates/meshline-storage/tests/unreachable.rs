@@ -7,9 +7,7 @@ use std::sync::Arc;
 use common::flaky::UnreachableNodes;
 use common::{XorSealer, nodes, payload, policy};
 use meshline_core::BlobId;
-use meshline_storage::{
-    CountingBlobIds, ReedSolomon, ShardPlacement, StorageError, StorageService,
-};
+use meshline_storage::{CountingBlobIds, ReedSolomon, StorageError, StorageService};
 
 const KEY: u8 = 0xff;
 
@@ -92,7 +90,7 @@ fn losing_more_nodes_than_parity_fails_closed() {
 }
 
 #[test]
-fn a_repair_written_to_another_node_is_recorded_in_the_manifest() {
+fn repair_avoids_the_unreachable_node_instead_of_retrying_it() {
     let case = case(10, 4, 2000);
     let manifest = case.service.manifest(&case.blob).expect("m").expect("v");
     let lost = manifest.shards[2];
@@ -100,36 +98,42 @@ fn a_repair_written_to_another_node_is_recorded_in_the_manifest() {
         .inner()
         .lose(&lost.node, &manifest.key(lost.index))
         .expect("lose");
+    case.store.take_down(lost.node);
 
-    let mut plan = case
+    let plan = case
         .service
         .plan_repair(&case.blob)
         .expect("plan")
         .expect("degraded");
-    assert_eq!(plan.len(), 1);
-
-    // 落点由 planner 决定；这里指定一个与失联节点不同的节点，验证账本跟着写入走。
-    let elsewhere = nodes(10)
-        .into_iter()
-        .map(|candidate| candidate.node)
-        .find(|candidate| *candidate != lost.node)
-        .expect("another node");
-    plan.replacements[0].0 = ShardPlacement {
-        index: lost.index,
-        node: elsewhere,
-    };
+    assert!(!plan.is_empty(), "the lost shard must be rebuilt");
+    for (placement, shard) in &plan.replacements {
+        assert_ne!(
+            placement.node, lost.node,
+            "a node that is unreachable is not a repair target"
+        );
+        assert_eq!(shard.index, placement.index);
+    }
 
     let updated = case.service.apply_repair(&plan).expect("apply repair");
-    assert_eq!(updated.slot(lost.index).expect("slot").node, elsewhere);
+    let target = plan.replacements[0].0;
+    assert_eq!(updated.slot(target.index).expect("slot").node, target.node);
 
-    let current = case.service.manifest(&case.blob).expect("m").expect("v");
-    assert_eq!(current.slot(lost.index).expect("slot").node, elsewhere);
+    assert_ne!(
+        case.service
+            .manifest(&case.blob)
+            .expect("m")
+            .expect("v")
+            .slot(target.index)
+            .expect("slot")
+            .node,
+        lost.node
+    );
     assert!(
         case.service
             .plan_repair(&case.blob)
             .expect("plan")
             .is_none(),
-        "the relocated copy counts as healthy redundancy"
+        "repair restored redundancy on live nodes"
     );
     assert_eq!(
         case.service

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use meshline_core::BlobId;
+use meshline_core::{BlobId, NodeId};
 
 use crate::{
     ErasurePolicy, StorageError,
@@ -72,7 +72,8 @@ pub fn plan(
     nodes: &[NodeCapacity],
     seed: u64,
 ) -> Result<Option<RepairPlan>, StorageError> {
-    let live = read_path::gather(store, manifest)?;
+    let sample = read_path::sample(store, manifest)?;
+    let live = sample.shards;
     let have = u16::try_from(live.len()).map_err(|_| StorageError::Internal {
         reason: "live shard count does not fit in a 16-bit index",
     })?;
@@ -96,7 +97,27 @@ pub fn plan(
         .copied()
         .collect::<Vec<_>>();
 
-    let placements = placement::plan(manifest.policy, encoded.shard_bytes, nodes, seed)?;
+    // 分布是确定性的：拿同一批节点重算一遍，必然给丢失的分片选回原来那个节点——如果它正是刚
+    // 失联的，重建就等于往一个连不上的节点上写。所以候选里先去掉不可达节点，再优先选没有存活
+    // 副本的空节点；空节点不够时退回「所有可达节点」，宁可共置也不把分片写进黑洞。
+    let holding: BTreeSet<NodeId> = manifest
+        .shards
+        .iter()
+        .filter(|slot| alive.contains(&slot.index))
+        .map(|slot| slot.node)
+        .collect();
+    let reachable: Vec<NodeCapacity> = nodes
+        .iter()
+        .filter(|capacity| !sample.unreachable.contains(&capacity.node))
+        .copied()
+        .collect();
+    let spare: Vec<NodeCapacity> = reachable
+        .iter()
+        .filter(|capacity| !holding.contains(&capacity.node))
+        .copied()
+        .collect();
+    let candidates = if spare.len() >= 2 { spare } else { reachable };
+    let placements = placement::plan(manifest.policy, encoded.shard_bytes, &candidates, seed)?;
     let mut replacements = Vec::with_capacity(lost.len());
     for slot in &lost {
         let node = placements

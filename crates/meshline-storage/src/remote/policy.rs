@@ -71,8 +71,9 @@ pub fn object_budget(
         .map_or((MAX_SHARD_BYTES, slots), |plan| {
             (plan.shard_size, slots.saturating_mul(u32::from(plan.count)))
         });
+    // 每次尝试搬的是一整帧，不是一片：分片大小之外还有帧头，子期限按帧算，父期限就得按帧算。
     policy
-        .budget_for(shard_bytes)
+        .budget_for(shard_bytes.saturating_add(super::frame::OVERHEAD))
         .saturating_mul(attempts)
         .saturating_mul(shards.max(1))
         .saturating_add(OBJECT_OVERHEAD)

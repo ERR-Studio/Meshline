@@ -9,6 +9,7 @@
 
 use std::time::Duration;
 
+use meshline_storage::remote::frame::OVERHEAD;
 use meshline_storage::{ErasurePolicy, RequestPolicy, object_budget, stripe::plan};
 
 fn slots(policy: ErasurePolicy) -> u64 {
@@ -18,8 +19,9 @@ fn slots(policy: ErasurePolicy) -> u64 {
 /// 所有分片各自的完整预算之和，按清单里真实的片数与单片大小算。
 fn children(policy: RequestPolicy, erasure: ErasurePolicy, ciphertext_len: u64) -> Duration {
     let plan = plan(ciphertext_len, erasure).expect("a plannable object");
+    // 子期限按**帧**算：分片字节加上帧头，这才是每次尝试真的推上链路的量。
     let one = policy
-        .budget_for(plan.shard_size)
+        .budget_for(plan.shard_size + OVERHEAD)
         .saturating_mul(u32::from(policy.attempts.max(1)));
     one.saturating_mul(u32::try_from(slots(erasure) * u64::from(plan.count)).expect("fits"))
 }
@@ -31,7 +33,17 @@ fn the_object_deadline_covers_every_shard() {
         ErasurePolicy::new(6, 3).expect("tier 2"),
         ErasurePolicy::new(10, 4).expect("tier 3"),
     ];
-    let sizes = [0_u64, 64, 4 * 1024, 1 << 20, 32 << 20, 200 << 20];
+    // 8 GiB 以上才把「帧头也要算进子期限」这条拉出来：小对象上那点字节被固定开销盖住了。
+    let sizes = [
+        0_u64,
+        64,
+        4 * 1024,
+        1 << 20,
+        32 << 20,
+        200 << 20,
+        12 << 30,
+        64 << 30,
+    ];
     let policies = [
         RequestPolicy::BOUNDED,
         RequestPolicy {

@@ -26,6 +26,7 @@ impl<T: crate::Config> Pallet<T> {
         if now.saturating_sub(start) >= DAYS_PER_MONTH * SECONDS_PER_DAY {
             WindowStart::<T>::put(now);
             ReleasedThisWindow::<T>::put(0u128);
+            crate::QuotaRedeemedThisWindow::<T>::put(0u128);
         }
     }
 

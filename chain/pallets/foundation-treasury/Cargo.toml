@@ -13,7 +13,7 @@ frame-system.workspace = true
 sp-runtime.workspace = true
 sp-io.workspace = true
 meshline-chain-primitives.workspace = true
-pallet-contribution.workspace = true
+pallet-meshline-ledger.workspace = true
 
 [dev-dependencies]
 pallet-balances = { workspace = true, features = ["std"] }
@@ -29,7 +29,7 @@ std = [
     "sp-runtime/std",
     "sp-io/std",
     "meshline-chain-primitives/std",
-    "pallet-contribution/std",
+    "pallet-meshline-ledger/std",
 ]
 
 [lints]

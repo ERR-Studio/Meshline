@@ -51,10 +51,17 @@ pub struct EconomyConfig {
     pub bond_relay_slot: u128,
     /// Bond per declared GiB of storage capacity (ADR-0002: 1 Coin).
     pub bond_storage_gib: u128,
-    /// Bond a new identity must post before claiming the activation subsidy (ADR-0002: 1 Coin).
+    /// Bond a new identity must lock to become eligible for the activation quota (ADR-0002: 1 Coin).
     pub bond_activation: u128,
-    /// Activation subsidy paid from the treasury to an eligible new identity (ADR-0002: 0.5 Coin).
-    pub activation_subsidy: u128,
+    /// Fee quota granted to a new identity (ADR-0002 §4 rule 4: 0.5 Coin).
+    ///
+    /// It is a quota, not a balance: it pays the holder's own message fees and storage rent, flows
+    /// from the treasury's quota pool straight to the operators, cannot be transferred, and lapses.
+    pub activation_quota: u128,
+    /// How long the activation bond stays locked (ADR-0002 §4 rule 4: 90 days).
+    pub activation_lock_secs: u64,
+    /// How long a granted quota stays spendable before the remainder lapses (ADR-0002: 90 days).
+    pub quota_validity_secs: u64,
     /// Length of a settlement epoch in seconds (ADR-0002 §6: one day).
     pub epoch_secs: u64,
     /// Window in which a signed offline receipt must reach the chain (ADR-0002 §5: 72 hours).
@@ -101,7 +108,9 @@ impl EconomyConfig {
             bond_relay_slot: 10 * NANO_PER_COIN,
             bond_storage_gib: NANO_PER_COIN,
             bond_activation: NANO_PER_COIN,
-            activation_subsidy: NANO_PER_COIN / 2,
+            activation_quota: NANO_PER_COIN / 2,
+            activation_lock_secs: 90 * SECONDS_PER_DAY,
+            quota_validity_secs: 90 * SECONDS_PER_DAY,
             epoch_secs: SECONDS_PER_DAY,
             receipt_window_secs: 72 * 3_600,
             receipt_void_secs: 30 * SECONDS_PER_DAY,

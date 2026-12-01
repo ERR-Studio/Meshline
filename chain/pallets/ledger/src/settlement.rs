@@ -105,7 +105,10 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
         ensure!(due > 0, Error::<T>::NothingToPay);
         let (paid, withheld) = Self::cap_single_source(epoch, provider, &escrow.payer, due);
         if paid > 0 {
+            // Pay before recording: a caller that swallows a settlement error must not leave the
+            // single-source accrual charged for money that never moved.
             Self::transfer_between(&Self::escrow_account(), provider, paid)?;
+            Self::record_single_source(epoch, provider, &escrow.payer, paid);
             escrow.relay_budget -= paid;
             escrow.closed = escrow.is_spent();
             Messages::<T>::insert(envelope, &escrow);
@@ -200,13 +203,17 @@ impl<T: crate::Config> Pallet<T> {
             let headroom = (relay_total * share_bp / 10_000).saturating_sub(payer_so_far);
             due.min(headroom * 10_000 / (10_000 - share_bp))
         };
-        if paid > 0 {
-            RelayAccrual::<T>::insert((epoch, provider.clone()), relay_total + paid);
-            PayerAccrual::<T>::insert(
-                (epoch, provider.clone(), payer.clone()),
-                payer_so_far + paid,
-            );
-        }
         (paid, due - paid)
+    }
+
+    /// Charge `paid` against the relay's epoch income and the payer's share of it.
+    fn record_single_source(epoch: u32, provider: &T::AccountId, payer: &T::AccountId, paid: u128) {
+        let relay_total = RelayAccrual::<T>::get((epoch, provider.clone()));
+        let payer_so_far = PayerAccrual::<T>::get((epoch, provider.clone(), payer.clone()));
+        RelayAccrual::<T>::insert((epoch, provider.clone()), relay_total.saturating_add(paid));
+        PayerAccrual::<T>::insert(
+            (epoch, provider.clone(), payer.clone()),
+            payer_so_far.saturating_add(paid),
+        );
     }
 }

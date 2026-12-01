@@ -52,9 +52,6 @@ async fn the_local_share_is_still_on_disk_at_the_same_keys_after_the_node_stops(
         let root = pair.workspace.path().join("a").join("shards");
         let reopened =
             meshline_storage::FileShardStore::open(&root).expect("reopen A's shard directory");
-        // Unix 上这条声明是真的（发布路径以 fsync 目录收尾）。Windows 上没有受支持的目录项刷盘，
-        // 仓库在那里按契约答假，所以只断言 Unix；下面「分片读得回来」那一段两端都跑。
-        #[cfg(unix)]
         assert!(reopened.survives_restart());
         for (key, digest, len) in kept {
             let bytes = reopened

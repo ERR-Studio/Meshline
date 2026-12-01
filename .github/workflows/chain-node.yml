@@ -1,0 +1,109 @@
+name: chain node
+
+# 链节点是本仓库唯一必须**跑起来**才验证得了的东西：它起一条真的 dev 链、出块并执行一次签了名的
+# 托管扣款。单独一个文件是因为它比 `ci.yml` 的其它 job 长得多，而 CI 的 YAML 同样受 200 行目标约束。
+#
+# 由 `ci.yml` 在 `chain/**` 有改动时调用，并且排在 `gates` 与 `chain` 之后：runner 只有一个并发槽，
+# 便宜的判断先失败，昂贵的构建就不必开始。
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    # 硬超时有两处：这个 job 自己（45 分钟）与冒烟脚本自己，这样挂住的节点失败的是这个 job，
+    # 而不是占住那一格并发槽。
+    name: chain node (build, weights compile, smoke)
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
+    # One cold feature graph is left in this job — clippy, then the node build that the smoke needs —
+    # because the benchmark suites moved to the `chain` job, which runs beside this one. 45 minutes
+    # covers a cold runner with room to spare; the smoke run itself is bounded separately.
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_BUILD_JOBS: 2
+      # Full debuginfo for this graph does not fit on a runner: the same debug target is 53 GB on a
+      # development machine (16 GB of it incremental), and this job died with "No space left on
+      # device" during the node build. Nothing here is stepped through a debugger, a smoke run
+      # prints its own evidence, and no crate is compiled twice, so both knobs are off.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ~25 GB of preinstalled toolchains this job never uses. Without this the graph still runs out
+      # of disk on a fresh runner; the step prints the result so a future failure has the number.
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -h /
+
+      # rocksdb (through sc-client-db) builds with bindgen, which needs libclang; litep2p needs
+      # protoc at build time. 自托管 runner 上它们可能已经装好，那就不再动系统包；缺了并且装不上
+      # （没有 sudo）时，preflight 会把缺的名字报出来，而不是留给链接器。
+      - name: install native build deps
+        run: |
+          need=""
+          ldconfig -p 2>/dev/null | grep -q libclang || need="$need libclang-dev"
+          command -v protoc >/dev/null 2>&1 || need="$need protobuf-compiler"
+          if [ -n "$need" ]; then
+            sudo apt-get update && sudo apt-get install -y $need
+          fi
+
+      - name: install pinned toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+          targets: wasm32v1-none
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: chain -> target
+          key: chain-node-${{ hashFiles('chain/Cargo.lock') }}
+          cache-on-failure: true
+
+      - name: preflight (what this runner needs)
+        run: bash scripts/ci-preflight.sh chain-node
+
+      - name: cargo fmt --check
+        working-directory: chain
+        run: cargo fmt --all --check
+
+      - name: cargo clippy -p meshline-chain-node
+        working-directory: chain
+        run: cargo clippy -p meshline-chain-node --all-targets -- -D warnings
+
+      # Builds the runtime wasm blob too: the dev chain spec embeds it, so the node cannot run
+      # without it.
+      - name: build the node
+        working-directory: chain
+        run: cargo build -p meshline-chain-node
+
+      - name: cargo test -p meshline-chain-node
+        working-directory: chain
+        run: cargo test -p meshline-chain-node
+
+      - name: smoke run (bounded)
+        working-directory: chain
+        env:
+          MESHLINE_SMOKE_LOG: target/smoke-node.log
+        run: timeout 600 bash scripts/smoke.sh
+
+      # The measurement tool is its own workspace (chain/bench/Cargo.toml explains why), so it needs
+      # its own format check.
+      - name: cargo fmt --check (bench)
+        working-directory: chain/bench
+        run: cargo fmt --all --check
+
+      - name: publish the node log of a red smoke run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-node-log
+          path: chain/target/smoke-node.log
+          if-no-files-found: ignore

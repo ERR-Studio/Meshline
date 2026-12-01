@@ -132,8 +132,9 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
         // 也会成功；但 MS-FSA 只在文件系统协议层说目录刷写把目录结构落到稳定存储，Win32 侧没有
         // 对应保证，实测也不写那条新目录项。
         //
-        // 所以这里不假装做到了。`FileShardStore::survives_restart` 在非 Unix 上答假，节点就不会
-        // 替这台机器签 durable 声明——宁可少一句「已持久」，也不拿它去换一次丢数据。
+        // 所以这里不假装做到了：分支留着是为了让写入在 Windows 上能走完，不是因为它做到了那一步。
+        // 这条缺口（以及 Windows 节点是否应当签 `durable`）记在 storage README 与本 PR 的报告里，
+        // 是一个要定的问题。
         let _ = dir;
         Ok(())
     }

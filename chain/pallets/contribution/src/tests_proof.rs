@@ -321,3 +321,30 @@ fn withdrawing_a_storage_bond_ends_the_storage_obligation() {
         assert!(crate::Absences::<Test>::get(1).is_empty());
     });
 }
+
+#[test]
+fn commit_and_challenge_agree_on_how_much_capacity_a_dataset_needs() {
+    new_test_ext(&[1, WRITER]).execute_with(|| {
+        // Two shards of 1,048,576 chunks is 8 GiB, past the 4 GiB where a u32 product saturates. The
+        // bond is 4 GiB, so commit must refuse it rather than admit a dataset it will later reject.
+        assert_ok!(crate::Pallet::<Test>::add_storage_bond(&1, 4));
+        let writer = ed25519::Pair::from_seed(&[9u8; 32]);
+        for index in 0..2u32 {
+            let root = [index as u8 + 1; 32];
+            let signature = anchor_with(&writer, 1, index, root, 1_048_576);
+            assert_ok!(crate::Pallet::<Test>::anchor(
+                &1,
+                index,
+                root,
+                1_048_576,
+                &writer.public().0,
+                &signature
+            ));
+            assert_ok!(crate::Pallet::<Test>::confirm(&1, index));
+        }
+        assert_noop!(
+            crate::Pallet::<Test>::commit(&1, 2, 1_048_576),
+            Error::<Test>::BondTooSmall
+        );
+    });
+}

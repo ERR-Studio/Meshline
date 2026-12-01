@@ -42,15 +42,18 @@ pub struct Escrow<AccountId> {
     ///
     /// It is the sender's money and nothing ever pays it out, so the refund returns it too.
     pub floor: u128,
-    /// Closed once both budgets are spent or the escrow was refunded.
+    /// Closed once both budgets and the floor are gone, or the escrow was refunded.
     pub closed: bool,
 }
 
 impl<AccountId> Escrow<AccountId> {
-    /// Nothing left for either kind of provider.
+    /// Nothing left for either kind of provider and no floor to return.
+    ///
+    /// The floor is part of this because a closed escrow can no longer be refunded
+    /// (`settle_refund` refuses one), so closing on the budgets alone would strand it.
     #[must_use]
     pub const fn is_spent(&self) -> bool {
-        self.relay_budget == 0 && self.custody_budget == 0
+        self.relay_budget == 0 && self.custody_budget == 0 && self.floor == 0
     }
 }
 

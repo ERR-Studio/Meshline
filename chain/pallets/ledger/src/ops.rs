@@ -31,10 +31,11 @@ impl<T: crate::Config> Pallet<T> {
         let relay_budget = economy.relay_fee(bytes) * u128::from(hops_max);
         let custody_budget = economy.custody_fee(custody_days_max);
         Self::transfer_between(payer, &T::FeeSink::get(), fee)?;
-        // The floor keeps the escrow account above the existential deposit, so a message too small
-        // to create the account still settles; it is refundable like the rest of the budget.
-        let escrowed = (relay_budget + custody_budget).max(economy.min_escrow);
-        let floor = escrowed - (relay_budget + custody_budget);
+        // The floor sits *on top of* the budgets, not inside them: it keeps the escrow account alive
+        // for a message whose budgets are below the existential deposit, and it makes sure a full
+        // payout cannot leave the account as dust that the currency then burns. It is refundable.
+        let floor = economy.min_escrow;
+        let escrowed = relay_budget + custody_budget + floor;
         Self::transfer_between(payer, &Self::escrow_account(), escrowed)?;
         Messages::<T>::insert(
             envelope,

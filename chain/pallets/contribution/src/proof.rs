@@ -95,11 +95,9 @@ impl<T: crate::Config> Pallet<T> {
             Error::<T>::TooManyShards
         );
         ensure!(chunks > 0, Error::<T>::BondTooSmall);
-        let gib = shards
-            .saturating_mul(chunks)
-            .saturating_mul(4_096)
-            .div_ceil(1 << 30);
-        Self::ensure_storage_capacity(provider, gib)?;
+        // 64-bit on purpose: a u32 product saturates at 4 GiB, which would let a provider commit a
+        // dataset it bonded for and then fail the same check at challenge time.
+        Self::ensure_storage_capacity(provider, Self::gib_for(shards, chunks))?;
         let mut roots = alloc::vec::Vec::with_capacity(shards as usize);
         for index in 0..shards {
             let anchor =
@@ -190,8 +188,13 @@ impl<T: crate::Config> Pallet<T> {
     }
 
     fn dataset_gib(dataset: &crate::types::DatasetCommitment) -> u32 {
-        let bytes = u64::from(dataset.shards)
-            .saturating_mul(u64::from(dataset.chunks))
+        Self::gib_for(dataset.shards, dataset.chunks)
+    }
+
+    /// Storage GiB a shard set occupies, rounded up, saturating at `u32::MAX`.
+    fn gib_for(shards: u32, chunks: u32) -> u32 {
+        let bytes = u64::from(shards)
+            .saturating_mul(u64::from(chunks))
             .saturating_mul(4_096);
         u32::try_from(bytes.div_ceil(1 << 30)).unwrap_or(u32::MAX)
     }

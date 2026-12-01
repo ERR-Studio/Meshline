@@ -46,7 +46,7 @@ fn charging_a_message_moves_the_fee_and_escrows_the_provider_budget() {
             1
         ));
         let fee = economy.message_fee(1024);
-        let escrowed = economy.relay_fee(1024) * 2 + economy.custody_fee(1);
+        let escrowed = economy.relay_fee(1024) * 2 + economy.custody_fee(1) + economy.min_escrow;
         assert_eq!(fee_sink_gained(sink_before), fee);
         assert_eq!(
             payer_before - Pallet::<Test>::balance_of(&1),
@@ -501,6 +501,46 @@ fn the_escrow_records_the_commitment_and_refuses_another_key() {
                 Pallet::<Test>::epoch(),
             ),
             Error::<Test>::RecipientMismatch
+        );
+    });
+}
+
+#[test]
+fn a_drained_escrow_stays_open_so_its_floor_comes_back() {
+    new_test_ext(&[1, 2], 10 * NANO_PER_COIN).execute_with(|| {
+        uncapped();
+        // A tiny message: the floor covers the gap to the existential deposit.
+        assert_ok!(crate::Pallet::<Test>::charge_message(
+            &1,
+            envelope(23),
+            commitment(),
+            1_024,
+            1,
+            0
+        ));
+        let escrow = Messages::<Test>::get(envelope(23)).expect("escrow exists");
+        assert!(escrow.floor > 0);
+        let epoch = Pallet::<Test>::epoch();
+        let paid = <Pallet<Test> as EscrowSettlement<AccountId>>::settle_relay(
+            &envelope(23),
+            &2,
+            &RECIPIENT_KEY,
+            1_024,
+            u128::MAX,
+            epoch,
+        )
+        .expect("the relay claims its budget");
+        assert_eq!(paid.paid, escrow.relay_budget);
+        // Budgets gone, floor left: the escrow must not close, or the floor is stranded.
+        let after = Messages::<Test>::get(envelope(23)).expect("still stored");
+        assert!(!after.closed, "closing would lock the floor away");
+        advance(Economy::<Test>::get().escrow_ttl_secs);
+        assert_ok!(crate::Pallet::<Test>::settle_refund(&envelope(23)));
+        assert_eq!(
+            Messages::<Test>::get(envelope(23))
+                .expect("still stored")
+                .floor,
+            0
         );
     });
 }

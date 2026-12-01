@@ -33,19 +33,35 @@ impl Node {
         Ok(())
     }
 
-    /// 重启之后把每个群重新接回消息服务：成员门、自己的新链、以及成员手上的链。
+    /// 重启之后把每个群重新接回消息服务。
     ///
-    /// 三件事都要做，缺一件这个群就是「看得到、用不了」：
+    /// 两件事分开做，理由不同：
     ///
-    /// - **成员门**：`publish_group_state` 是唯一写成员名单的入口，重启之后不跑它，收件端的成员检查
-    ///   就查不到名单，被移出的人照样能发（门是失败的，不是关着的）。
-    /// - **自己的链**：链不落盘（见 [`crate::node::group_store`]），重启生成一条更高纪元的新链，交给
-    ///   成员是正常换钥路径，不是补丁。
-    /// - **成员的链**：成员手上那条通往本端的链，本端重启之后也没有了。向每个成员要一次——他们还在
-    ///   跑，链也还在；不然本端读不了他们的消息，而且这条消息连确认都回不了。
-    pub(crate) async fn restore_groups(&self) {
-        let groups: Vec<(GroupId, Vec<IdentityId>)> = self
-            .groups
+    /// - **成员门**必须同步做完：节点开始收消息之前门就得在。`publish_group_state` 是唯一写成员
+    ///   名单的入口，重启之后不跑它，收件端的成员检查就查不到名单，被移出的人照样能发——门是失败
+    ///   的，不是关着的。
+    /// - **发送链**要拨号，慢且可能失败，所以交给后台任务：启动不该卡在几个够不着的成员上。链可以
+    ///   晚到（读不了消息时还会再要一次，见 [`Node::ask_group_keys`]），门不行。
+    ///
+    /// 落盘失败的那个群不参与换钥：纪元没写进盘，下一次重启还会再发同一个纪元，成员会当成旧的丢掉。
+    pub(crate) async fn restore_groups(self: &std::sync::Arc<Self>) {
+        let mut ready: Vec<(GroupId, Vec<IdentityId>)> = Vec::new();
+        for (id, members) in self.restored_group_members().await {
+            match self.publish_group_state(id).await {
+                Ok(()) => ready.push((id, members)),
+                Err(error) => self.log(
+                    LogLevel::Warn,
+                    &format!("could not reinstall a restored group: {error}"),
+                ),
+            }
+        }
+        let node = std::sync::Arc::clone(self);
+        tokio::spawn(async move { node.share_restored_chains(ready).await });
+    }
+
+    /// 本端持有的群与它们的成员。
+    async fn restored_group_members(&self) -> Vec<(GroupId, Vec<IdentityId>)> {
+        self.groups
             .lock()
             .await
             .iter()
@@ -59,21 +75,17 @@ impl Node {
                         .collect::<Vec<_>>(),
                 )
             })
-            .collect();
+            .collect()
+    }
+
+    /// 把新的发送链交给每个成员，并问他们各要一次自己的。
+    async fn share_restored_chains(&self, groups: Vec<(GroupId, Vec<IdentityId>)>) {
         for (id, members) in groups {
-            if let Err(error) = self.publish_group_state(id).await {
-                self.log(
-                    LogLevel::Warn,
-                    &format!("could not reinstall a restored group: {error}"),
-                );
-            }
             for member in members.iter().filter(|member| **member != self.identity()) {
                 // 一个成员够不着不该挡住其余成员：这里要的是「尽量都对上」，不是一次全成。
                 let _ = self.share_chain(id, *member).await;
                 if let Ok(contact) = self.contact_or_err(*member).await {
                     let ask = NodeFrame::GroupKeyRequest(id.as_bytes().to_vec());
-                    // 要不到就等下一次：读不了消息时会再要一遍（见 [`Node::ask_group_keys`]），不该
-                    // 在启动这一步卡住。
                     let _ = self.send_frame(contact.node, ask).await;
                 }
             }

@@ -46,12 +46,18 @@ impl Node {
         // 这样广播中途失败（某个成员当时够不着）之后重试能接着走，而不是被 DuplicateGroup 挡住。
         if groups.contains_key(&id) {
             drop(groups);
+            let mut first_error = None;
             for member in members {
+                // 已经在名单里也可能还没收到整串记录（上一次广播没送到）：补记一遍，不是跳过。
                 if !self.is_group_member(id, member).await {
-                    self.add_group_member(id, member).await?;
+                    if let Err(error) = self.add_group_member(id, member).await {
+                        first_error.get_or_insert(error);
+                    }
+                } else if let Err(error) = self.broadcast_log(id, None).await {
+                    first_error.get_or_insert(error);
                 }
             }
-            return Ok(id);
+            return first_error.map_or(Ok(id), Err);
         }
         groups.insert(
             id,

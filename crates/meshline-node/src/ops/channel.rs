@@ -156,15 +156,8 @@ impl Node {
             .ok_or_else(|| NodeError::UnknownContact {
                 identity: from.to_string(),
             })?;
-        // 分发信封可能因为传输层重发而到两次：同一个频道已经装好了就不再装一遍。
-        if self
-            .subscriptions
-            .lock()
-            .await
-            .contains_key(&grant.channel())
-        {
-            return Ok(());
-        }
+        // 分发信封因为传输层重发会到两次，但同一个频道也会**换钥匙**：所有者重新建一次频道时标识
+        // 不变、纪元前进，订阅者要跟上新的那把。所以这里不跳过，交给消息层按纪元取新的。
         let mut service = self.message.lock().await;
         service.install_channel_grant(&owner, &grant)?;
         drop(service);

@@ -116,7 +116,9 @@ async fn group_with_a_removed_member(restart: Restart) {
     })
     .await;
 
-    // 被移出的人不在任何人的名单里，也发不出去。
+    // 被移出的人不在任何人的名单里，也发不出去。注意这里的拒绝来自本端的权限矩阵（被移出的人
+    // 拿不到发布凭证），收件端的成员门由 `meshline-message` 的
+    // `a_group_message_without_an_installed_member_list_is_refused` 直接钉住：名单不在就拒收。
     for member in [&survivor, &fresh] {
         let view = member.group(group).await.expect("the group is still here");
         assert_eq!(view.members.len(), 2, "重启之后成员名单还是两个");

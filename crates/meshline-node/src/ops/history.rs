@@ -93,10 +93,8 @@ impl Node {
         conversation: ConversationRef,
         id: MessageId,
     ) -> Result<Option<Entry>, NodeError> {
-        let page = self
-            .history_page(conversation, None, crate::history::MAX_PAGE)
-            .await?;
-        Ok(page.entries.into_iter().find(|entry| entry.id == id))
+        // 扫全部保留记录，不是只翻第一页：游标是日志序号，老消息的位置可能在几十页之外。
+        self.history.find(conversation, id)
     }
 
     pub(crate) fn remember_sent(&self, id: MessageId, conversation: ConversationRef) {

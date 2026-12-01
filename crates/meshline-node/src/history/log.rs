@@ -9,6 +9,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::record::Record;
@@ -22,6 +23,28 @@ const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
 
 /// 临时名的进程内序号，避免两次重写撞上同一个名字。
 static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// 本进程已经建好、并且目录项已经落盘的日志文件。
+///
+/// 只在内存里：进程重启之后每个文件都要重新确认一次目录项，这正是想要的——重启前的 fsync 结果是
+/// 上一次进程知道的事。
+static CREATED: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+
+/// 这个文件是不是本进程建好并且落过目录项的。
+fn created(path: &Path) -> bool {
+    CREATED
+        .lock()
+        .is_ok_and(|created| created.iter().any(|known| known == path))
+}
+
+/// 记下「这个文件的目录项已经落盘」。
+fn remember_created(path: &Path) {
+    if let Ok(mut created) = CREATED.lock() {
+        if !created.iter().any(|known| known == path) {
+            created.push(path.to_path_buf());
+        }
+    }
+}
 
 /// 读一份日志。文件不存在就是空日志。
 ///
@@ -88,8 +111,9 @@ pub(super) fn append(path: &Path, record: &Record) -> Result<(), NodeError> {
     frame.extend_from_slice(&len.to_be_bytes());
     frame.extend_from_slice(&payload);
     // 新建出来的文件多一步：目录项本身也要 fsync，否则掉电之后文件存在但目录里没有它。
-    // 已经存在的文件不需要——它的目录项早就在盘上了。
-    let fresh = !path.exists();
+    // 「新」按本进程见过没见过来算，不按 `exists()`：上一次追加可能已经建了文件但目录 fsync 失败，
+    // 那一次没报成功——重试时文件已经在了，可它的目录项还没落盘，`exists()` 会让这一步被跳过。
+    let fresh = !created(path);
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -106,6 +130,7 @@ pub(super) fn append(path: &Path, record: &Record) -> Result<(), NodeError> {
         // 目录项没落盘，就等于这条记录随时可能整个消失：fsync 失败要报上去，调用方据此不回确认，
         // 发送方重发。文件里可能已经多了一条，重读按帧边界处理，不会读错。
         sync_dir(dir)?;
+        remember_created(path);
     }
     Ok(())
 }

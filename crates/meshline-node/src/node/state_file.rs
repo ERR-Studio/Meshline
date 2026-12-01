@@ -36,9 +36,14 @@ pub(crate) fn publish(path: &Path, bytes: &[u8]) -> Result<(), NodeError> {
         .and_then(|()| std::fs::rename(&temp, path));
     match published {
         Ok(()) => {
-            // 目录项也要落盘，否则掉电之后文件在、目录里没有它。失败不让一次已经落盘的发布失败。
-            let _ = std::fs::File::open(dir).and_then(|handle| handle.sync_all());
-            Ok(())
+            // 目录项也要落盘，否则掉电之后文件在、目录里没有它。这一步失败就是失败：调用方据此
+            // 知道「记下了」还站不住。
+            std::fs::File::open(dir)
+                .and_then(|handle| handle.sync_all())
+                .map_err(|source| NodeError::Io {
+                    what: "syncing a state directory",
+                    source,
+                })
         }
         Err(source) => {
             let _ = std::fs::remove_file(&temp);

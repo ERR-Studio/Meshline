@@ -38,7 +38,14 @@ impl History {
                 state: draft.state,
                 body: draft.body,
             };
-            log::append(&history.path_of(conversation), &record)?;
+            if let Err(error) = log::append(&history.path_of(conversation), &record) {
+                // 帧可能已经写进文件了（失败的是 fsync）：留一条内存记录，重试时按编号幂等，
+                // 不会把同一句话记成两条。调用方仍然拿到错误，所以没有回确认——「说过的话」与
+                // 「落过盘的话」在这里分开。
+                log.records.push(record);
+                log.next_seq = seq + 1;
+                return Err(error);
+            }
             log.records.push(record);
             log.next_seq = seq + 1;
             history.enforce_cap(key, log)?;

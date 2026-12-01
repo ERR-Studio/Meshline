@@ -81,6 +81,7 @@ flowchart BT
     crypto["meshline-crypto"] --> core
     transport["meshline-transport"] --> core
     discovery["meshline-discovery"] --> core
+    discovery --> internet
     incentive["meshline-incentive"] --> core
     internet["meshline-internet"] --> core
     internet --> transport
@@ -106,9 +107,14 @@ flowchart BT
 规则可以逐条核对：
 
 - `meshline-core` 是唯一的叶子，不依赖工作区内的任何其他 crate。
-- `meshline-crypto`、`meshline-transport`、`meshline-discovery`、`meshline-incentive` 只依赖 core。
+- `meshline-crypto`、`meshline-transport`、`meshline-incentive` 只依赖 core。
 - `meshline-internet` 与 `meshline-local-link` 依赖 core + transport：互联网打洞与本地链路是
   `Channel` 抽象下的两种实现，不是唯二实现。
+- `meshline-discovery` 依赖 core + internet。DHT 行为必须活在同一份 swarm 里：一个节点只有
+  **一个** libp2p 身份、一组连接，发现的键空间与打洞直连的端点因此是同一个节点。为此定位成
+  「发现挂在互联网通道之上」，而不是让 internet 反向依赖 discovery（那会形成环），也不是各建一条
+  swarm（那会让节点出现两套身份）。记录语义、bootstrap 版本链、查询策略仍在 discovery，
+  internet 只提供 `kad` 行为与记录存取句柄。
 - `meshline-message` 依赖 core + transport + incentive，`meshline-storage` 依赖 core + incentive；两者互为平级。
 - `meshline-node` 依赖其余全部 crate，且没有任何 crate 依赖 `meshline-node`。
 
@@ -126,6 +132,7 @@ flowchart BT
 | 接缝 | 所在 crate | 等待的 ADR |
 | --- | --- | --- |
 | `Channel` trait | `meshline-transport` | §9#3 NAT 打洞的可靠性 |
+| bootstrap 版本链与发现记录 | `meshline-discovery` | §9#11 DHT 算法与 bootstrap 列表维护（已由 ADR-0012 定案） |
 | DHT 路由与 bootstrap 维护 | `meshline-discovery` | §9#11 DHT 算法与 bootstrap 列表维护 |
 | 纠删编码参数 | `meshline-storage` | §9#4 纠删编码参数如何选取 |
 | 密钥与元数据封装 | `meshline-crypto` | §9#5 密码算法与吊销传播、§9#8 元数据保护机制 |

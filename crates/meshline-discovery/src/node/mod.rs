@@ -51,7 +51,35 @@ impl Discovery {
         chain: Chain,
         policy: LookupPolicy,
     ) -> Result<Self, DiscoveryError> {
-        let channel = InternetChannel::start(config).await?;
+        Self::from_channel(InternetChannel::start(config).await?, chain, policy)
+    }
+
+    /// 用固定的 32 字节种子起一条通道：同一个种子就是同一个节点标识。
+    ///
+    /// 装配层应当把同一份种子同时交给 [`crate::Key::from_seed`] 与这里，于是本端 `peer`/`relay`/
+    /// `storage` 记录的键正好由本端 libp2p 公钥算出。
+    ///
+    /// # Errors
+    ///
+    /// 通道启动失败时返回错误。
+    pub async fn start_from_seed(
+        seed: &[u8; 32],
+        config: InternetConfig,
+        chain: Chain,
+        policy: LookupPolicy,
+    ) -> Result<Self, DiscoveryError> {
+        Self::from_channel(
+            InternetChannel::start_from_seed(seed, config).await?,
+            chain,
+            policy,
+        )
+    }
+
+    fn from_channel(
+        channel: InternetChannel,
+        chain: Chain,
+        policy: LookupPolicy,
+    ) -> Result<Self, DiscoveryError> {
         let dht = channel.dht().ok_or(DiscoveryError::Malformed {
             reason: "the channel did not expose a DHT handle",
         })?;
@@ -99,6 +127,19 @@ impl Discovery {
     #[must_use]
     pub fn chain(&self) -> &Chain {
         &self.chain
+    }
+
+    /// 收下一份候选 bootstrap 版本（ADR-0012：客户端每 6 小时查一次，只在版本前进时替换）。
+    ///
+    /// # Errors
+    ///
+    /// 见 [`crate::bootstrap::Rejection`]：版本没前进、跳过了已知历史、越预算或签名不够。
+    pub fn offer_publication(
+        &mut self,
+        candidate: crate::bootstrap::Publication,
+        now: u64,
+    ) -> Result<crate::bootstrap::Verdict, crate::bootstrap::Rejection> {
+        self.chain.offer(candidate, now)
     }
 
     /// 本地记住的对端名册。

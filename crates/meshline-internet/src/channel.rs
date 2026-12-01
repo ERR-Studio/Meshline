@@ -74,6 +74,23 @@ impl InternetChannel {
         Self::start_with_identity(Keypair::generate_ed25519(), config).await
     }
 
+    /// 用固定的 32 字节种子启动一条通道：同一个种子永远得到同一个 libp2p 身份。
+    ///
+    /// 装配层用它让「节点标识」跨重启稳定——发现记录（`peer`/`relay`/`storage`）的键由这把钥匙
+    /// 算出来，身份每次启动都换就等于每次换一个 DHT 键空间里的位置。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`InternetChannel::start`]。
+    pub async fn start_from_seed(
+        seed: &[u8; 32],
+        config: InternetConfig,
+    ) -> Result<Self, InternetError> {
+        let key = libp2p::identity::Keypair::ed25519_from_bytes(seed.to_vec())
+            .map_err(InternetError::transport)?;
+        Self::start_with_identity(key, config).await
+    }
+
     /// 按配置启动一条可用通道，使用给定的身份。
     ///
     /// # Errors

@@ -31,6 +31,11 @@
 唯一例外是**升级门槛**：一份越预算的版本若带齐 `6-of-7` 创世签名与 `3` 个运营者签名，它被接受
 ——而这恰好也是 `anchor` 前移的门槛。换掉整张列表因此永远需要绝大多数人同意。
 
+**这条链现在还动不了，原因是组织的，不是代码的。** `GenesisKeyring` 由装配层注入七把公钥，本 crate
+没有硬编码任何一把——那把钥匙由谁保管是 ADR-0012 明确留下的待拍板项。在它定案之前，一个节点能
+拿到的只有创世版本，`Chain::offer` 永远不会接受第二版。这是如实的状态，不是缺陷：写死七把测试钥匙
+会让「谁能更新列表」这个本该由人决定的问题被代码悄悄决定掉。
+
 ## 查询隐私：残余风险（照实写）
 
 `channel` 与 `inbox` 的键是 `H(类型 ‖ channel_id ‖ day)`，不是伪名——`channel_id` 是稳定标识，
@@ -51,11 +56,55 @@
 
 查询不是不可关联的，只是关联成本被抬高了。
 
+## 装配：节点要调用什么，按什么顺序
+
+装配层（`meshline-node`）只需要这一串调用。`seed` 是持久化的 32 字节节点种子——**同一份种子同时
+交给 libp2p 身份与记录签发钥匙**，于是 `peer`/`relay`/`storage` 记录的键正好落在本端节点标识上
+（`one_seed_gives_one_node_identity_for_the_swarm_and_for_its_peer_record` 钉住这条不变量）。
+
+```rust
+let seed: [u8; 32] = node_seed_from_config();          // 持久化，跨重启不变
+let record_key = Key::from_seed(&seed);
+
+// 1. 版本链：静态创世版本 + 注入的七键钥匙环
+let keyring = GenesisKeyring::new(seven_public_keys)?;
+let chain = Chain::genesis(genesis_publication, keyring)?;
+
+// 2. 起节点（同一份 seed 决定 libp2p 身份）
+let mut discovery = Discovery::start_from_seed(&seed, internet_config, chain, policy).await?;
+
+// 3. 上一次会话留下的对端（可 0..n 条），然后入网
+discovery.remember(peer, addresses, now);
+let report = discovery.join(now, JOIN_BUDGET).await?;   // report.joined() 为假不是错误
+
+// 4. 记录：签名 → 发布；按策略解析
+let record = Record::seal(payload, now, &record_key)?;
+let outcome = discovery.publish(&record, now).await?;   // outcome.replicated 为假表示只在本地
+let found = discovery.resolve(record.key(), now).await?; // found.route: Local / Proxy{peer} / Direct
+
+// 5. 维护（每次唤醒/定时）
+discovery.absorb(now).await?;                            // 把路由表对端记进名册
+discovery.offer_publication(candidate, now)?;            // 6 小时一次的列表检查
+```
+
+`internet_config` 里 `DhtConfig::mode` 默认 `Auto`（确认外部地址后才转服务端，符合 `C-ROLE-3`）；
+只有确实对外可达的节点才应显式设成 `Server`。
+
 ## 记录
 
 九种类型（`peer`、`relay`、`storage`、`mailbox`、`inbox`、`channel`、`manifest`、`bootstrap`、
 `revocation`），全部自签名、自校验：签名覆盖类型、键、签发时间、有效期与负载，键由负载与签发者
 算出来。字段里**没有**任何通信关系（没有好友、没有成员、没有订阅者），满足 `C-SEC-8`。
+
+## 实现注记：拨号不要复用监听端口
+
+libp2p 的 `Swarm::dial(multiaddr)` 默认**复用监听端口**发起连接。在「一条 bootstrap 条目已死、另一条
+活着」这种最常见的形态里，先对死地址拨号失败、紧接着拨活地址会直接拿到 `EADDRINUSE`：内核里上一次
+拨号的 socket 还压在同一个本地端口上。症状是「Kademlia 时灵时不灵」，根因却在拨号参数上。
+
+因此 `meshline-internet` 的拨号一律走 `DialOpts` + `allocate_new_port()`，由内核挑空闲端口；解析对端
+身份时取地址里**最后一个** `/p2p/`（电路地址的第一个是中继的 id，不是目的地）。重构拨号路径时请保留
+这两点，否则 `C-DISC-3` 的「部分 bootstrap 不可用」会退化成偶发失败。
 
 ## 这里没有什么
 

@@ -142,7 +142,13 @@ jobs:
 
       - name: pnpm tauri build (deb)
         working-directory: app
-        run: pnpm tauri build --bundles deb
+        # 打包阶段 Tauri 会从 GitHub 拉一个预编译的 GStreamer 插件并校验哈希；这一步偶发下载
+        # 损坏（本地也遇到过一次），重试一次即可。真正的编译错误会连续失败两次，不会被掩盖。
+        run: |
+          pnpm tauri build --bundles deb || {
+            echo "::warning::bundling failed once, retrying (the bundler fetches a prebuilt gst asset)"
+            pnpm tauri build --bundles deb
+          }
 
       - name: record packaged artifact size
         working-directory: .

@@ -1,11 +1,12 @@
-//! 承载一个真的 `meshline_node::Node` 的宿主：一个自己的运行时、一次懒启动、一份本端记录。
+//! 承载一个真的 `meshline_node::Node` 的宿主：自己的运行时、一次懒启动、一份本端记录、一条事件流。
 //!
-//! 三件事只在这样发生：
+//! 四件事只在这里发生：
 //! - **启动**：第一次有人要数据时才起节点。起不来就把失败记下来，之后每一次调用都返回同一条原因，
 //!   而不是先返回空列表让人以为「没有会话」。
 //! - **运行时**：外壳的命令跑在 Tauri 的阻塞线程池里，这里因此自带一个多线程运行时并 `block_on`；
 //!   节点要求自己在运行时上下文里启动（服务循环是 `tokio::spawn` 出去的）。
-//! - **记录**：发出去与收回来的消息都落在 [`Transcript`] 里。
+//! - **记录**：发出去与收进来的消息都落在 [`Transcript`] 里。
+//! - **事件**：节点推来的消息由 [`super::pump`] 接住，记进记录并转给外壳的 sink。
 
 use std::sync::{Arc, Mutex};
 
@@ -17,8 +18,12 @@ use tokio::runtime::Runtime;
 use tokio::sync::Mutex as AsyncMutex;
 
 use super::config::NodeProfile;
+use super::pump::{self, UiEvent};
 use super::transcript::Transcript;
 use crate::client::errors::ClientApiError;
+
+/// 外壳拿一条事件去干什么（推给窗口）。测试里可以是「什么都不做」。
+pub(super) type Sink = Arc<dyn Fn(UiEvent) + Send + Sync>;
 
 /// 节点的启动结果：要么是一个节点，要么是那条起不来的原因。
 #[derive(Default)]
@@ -34,9 +39,11 @@ pub(super) struct NodeHost {
     start: Mutex<StartState>,
     /// 让并发的第一次调用只起一个节点。
     start_lock: AsyncMutex<()>,
-    transcript: Mutex<Transcript>,
+    transcript: Arc<Mutex<Transcript>>,
     /// 已经建立过会话、可以直接发消息的对端。握手失败时这里会被清掉，下一次重新握手。
     sessions: Mutex<Vec<IdentityId>>,
+    /// 事件推给谁。没有 sink 时事件只落进记录。
+    sink: Mutex<Option<Sink>>,
 }
 
 impl NodeHost {
@@ -48,8 +55,24 @@ impl NodeHost {
             runtime,
             start: Mutex::new(StartState::default()),
             start_lock: AsyncMutex::new(()),
-            transcript: Mutex::new(Transcript::default()),
+            transcript: Arc::new(Mutex::new(Transcript::default())),
             sessions: Mutex::new(Vec::new()),
+            sink: Mutex::new(None),
+        }
+    }
+
+    /// 接上事件的去处。节点启动之前接上，启动之后才有事件。
+    pub(super) fn set_sink(&self, sink: Sink) {
+        if let Ok(mut slot) = self.sink.lock() {
+            *slot = Some(sink);
+        }
+    }
+
+    /// 把一条事件交给外壳。
+    pub(super) fn emit(&self, event: UiEvent) {
+        let sink = self.sink.lock().ok().and_then(|slot| slot.clone());
+        if let Some(sink) = sink {
+            sink(event);
         }
     }
 
@@ -70,8 +93,8 @@ impl NodeHost {
         runtime.block_on(work)
     }
 
-    /// 起节点（只起一次），失败之后原样返回同一条原因。
-    pub(super) async fn ensure_node(&self) -> Result<Arc<Node>, ClientApiError> {
+    /// 起节点（只起一次），并接上事件流。失败之后原样返回同一条原因。
+    pub(super) async fn ensure_node(self: &Arc<Self>) -> Result<Arc<Node>, ClientApiError> {
         if let Some(node) = self.recorded_node() {
             return Ok(node);
         }
@@ -91,6 +114,7 @@ impl NodeHost {
                 if let Ok(mut state) = self.start.lock() {
                     state.node = Some(Arc::clone(&node));
                 }
+                pump::spawn(&node, Arc::clone(self));
                 Ok(node)
             }
             Err(error) => {
@@ -104,12 +128,12 @@ impl NodeHost {
     }
 
     /// 起节点，但把失败咽下来（启动画面要的是「在不在跑」和原因，不是一次失败）。
-    pub(super) fn attempt(&self) -> Option<Arc<Node>> {
+    pub(super) fn attempt(self: &Arc<Self>) -> Option<Arc<Node>> {
         self.run(Self::ensure_node(self)).ok()
     }
 
     /// 起节点并按被拒绝的操作名返回同一条原因。
-    pub(super) fn node_for(&self, operation: &str) -> Result<Arc<Node>, ClientApiError> {
+    pub(super) fn node_for(self: &Arc<Self>, operation: &str) -> Result<Arc<Node>, ClientApiError> {
         self.run(Self::ensure_node(self))
             .map_err(|failure| ClientApiError {
                 operation: operation.to_owned(),
@@ -131,7 +155,7 @@ impl NodeHost {
     }
 
     /// 本端记录。
-    pub(super) fn transcript(&self) -> &Mutex<Transcript> {
+    pub(super) fn transcript(&self) -> &Arc<Mutex<Transcript>> {
         &self.transcript
     }
 

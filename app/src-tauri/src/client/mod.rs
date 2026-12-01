@@ -18,3 +18,4 @@ pub use node::NodeClientApi;
 #[cfg(test)]
 pub use standin::StandInClientApi;
 pub use startup::{NodeStatus, Provenance, RoleOrigin, RoleSnapshot, Startup};
+pub use types::MessageStateEvent;

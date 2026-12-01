@@ -83,6 +83,13 @@ export interface Message {
   readonly body: string;
 }
 
+/** 一条消息的状态推进。节点在接收方确认后推来，界面据此把徽标换成「已投递」。 */
+export interface MessageStateEvent {
+  readonly conversationId: string;
+  readonly messageId: string;
+  readonly state: MessageState;
+}
+
 /** Coin 余额。真实数值只有节点能给，替身实现不编造数字。 */
 export interface CoinBalance {
   readonly amount: string;

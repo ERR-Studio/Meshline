@@ -14,6 +14,7 @@ mod client;
 mod config;
 mod error;
 mod host;
+mod pump;
 mod read;
 mod transcript;
 mod view;
@@ -25,6 +26,8 @@ use meshline_node::Capability;
 
 use self::host::NodeHost;
 use crate::client::errors::ClientApiError;
+
+pub(crate) use pump::UiEvent;
 
 /// 由真实节点支撑的客户端。
 pub struct NodeClientApi {
@@ -65,6 +68,14 @@ impl NodeClientApi {
         })
     }
 
+    /// 把节点推过来的事件交给界面。在第一次读数据之前调用（外壳在窗口建好时接上）。
+    pub(crate) fn forward_to<F>(&self, sink: F)
+    where
+        F: Fn(UiEvent) + Send + Sync + 'static,
+    {
+        self.host.set_sink(std::sync::Arc::new(sink));
+    }
+
     /// 本端身份标识（十六进制）。对端看到的会话标识就是它。
     ///
     /// # Errors
@@ -95,3 +106,6 @@ fn capability_key(capability: Capability) -> &'static str {
         Capability::ContributionReporting => "contribution-reporting",
     }
 }
+
+#[cfg(test)]
+mod tests;

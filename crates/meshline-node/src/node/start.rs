@@ -135,6 +135,7 @@ impl Node {
             discovery_plan,
             join: report,
             shutdown,
+            events: Node::event_channel(),
             serving: Mutex::new(None),
             config,
         });

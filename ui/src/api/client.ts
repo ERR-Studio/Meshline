@@ -12,6 +12,7 @@ import type {
   ContactExchange,
   Conversation,
   Message,
+  MessageStateEvent,
   Startup,
 } from './types';
 
@@ -42,6 +43,13 @@ export interface ClientApi {
    * 实现可省略，但真实节点后端一定提供它。
    */
   onIncomingMessage?(handler: (message: Message) => void): Promise<() => void>;
+
+  /**
+   * 订阅本端消息的状态推进（例如接收方的确认把它推到「已投递」）。返回退订函数。
+   *
+   * 和收到的消息一样是推送，不轮询：状态推进是节点的第三个外部事件之外唯一能改状态的东西。
+   */
+  onMessageState?(handler: (event: MessageStateEvent) => void): Promise<() => void>;
 }
 
 /** 判断一次调用是否失败，并收窄成 `ClientApiFailure`。 */

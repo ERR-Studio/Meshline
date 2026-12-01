@@ -1,12 +1,12 @@
-// 会话状态的并发与失败路径。这里的 TestClient 只是测试替身，用于控制响应时机；
-// 产品里唯一的实现仍然在 Rust 侧（StandInClientApi）。
+// 会话状态的并发、失败路径与推送。这里的 TestClient 只是测试替身，用于控制响应时机；
+// 产品里唯一的实现仍然在 Rust 侧（NodeClientApi，背后是一个真的 meshline-node）。
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { ClientApi } from '../api/client';
 import { ClientApiFailureError } from '../api/errors';
 import type { CoinBalance, Contact, Message, Startup } from '../api/types';
-import { attach, openConversation, sendMessage, session } from './session';
+import { applyIncoming, applyState, attach, openConversation, sendMessage, session } from './session';
 
 function deferred<T>(): {
   promise: Promise<T>;
@@ -107,6 +107,47 @@ describe('会话切换', () => {
   it('只保留属于该会话的消息', async () => {
     await openWith('a', [message('a1', 'a'), message('x1', 'other')]);
     expect(session.messages.map((m) => m.id)).toEqual(['a1']);
+  });
+});
+
+describe('推送', () => {
+  it('节点推来的消息直接出现在开着的会话里，不需要刷新', () => {
+    session.selectedId = 'a';
+    session.conversations = [
+      { id: 'a', kind: 'direct', title: 'riya', subtitle: 'f', selfRole: 'member', lastMessageAtMs: null },
+    ];
+
+    applyIncoming(message('in-1', 'a'));
+
+    expect(session.messages.map((m) => m.id)).toEqual(['in-1']);
+    expect(session.conversations[0]?.lastMessageAtMs).toBe(1);
+  });
+
+  it('同一条消息重复推来只出现一次', () => {
+    session.selectedId = 'a';
+    session.messages = [];
+
+    applyIncoming(message('in-1', 'a'));
+    applyIncoming(message('in-1', 'a'));
+
+    expect(session.messages).toHaveLength(1);
+  });
+
+  it('别的会话推来的消息不会插进当前对话', () => {
+    session.selectedId = 'a';
+
+    applyIncoming(message('in-1', 'b'));
+
+    expect(session.messages).toHaveLength(0);
+  });
+
+  it('状态推进就地改掉徽标，不重开会话', () => {
+    session.selectedId = 'a';
+    session.messages = [message('m1', 'a')];
+
+    applyState({ conversationId: 'a', messageId: 'm1', state: 'delivered' });
+
+    expect(session.messages[0]?.state).toBe('delivered');
   });
 });
 

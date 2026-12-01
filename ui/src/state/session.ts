@@ -11,6 +11,7 @@ import type {
   ContactExchange,
   Conversation,
   Message,
+  MessageStateEvent,
   Startup,
 } from '../api/types';
 
@@ -178,13 +179,28 @@ export function applyIncoming(message: Message): void {
   }
 }
 
+/** 一条状态推进落进记录。界面上的徽标因此换成新状态，不需要重新打开会话。 */
+export function applyState(event: MessageStateEvent): void {
+  if (session.selectedId !== event.conversationId) {
+    return;
+  }
+  session.messages = session.messages.map((message) =>
+    message.id === event.messageId ? { ...message, state: event.state } : message,
+  );
+}
+
 /** 接上节点的事件流。外壳没有这条通道时不报错：界面照样能读，只是收不到主动推送。 */
 export async function subscribeIncoming(): Promise<void> {
   const api = client;
-  if (api === null || api.onIncomingMessage === undefined) {
+  if (api === null) {
     return;
   }
-  await api.onIncomingMessage(applyIncoming);
+  if (api.onIncomingMessage !== undefined) {
+    await api.onIncomingMessage(applyIncoming);
+  }
+  if (api.onMessageState !== undefined) {
+    await api.onMessageState(applyState);
+  }
 }
 
 /** 当前选中的会话。 */

@@ -64,18 +64,38 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 
 ## ClientApi 接缝
 
-- `src-tauri/src/client/api.rs`：`ClientApi` trait 与失败类型。读路径返回 `Startup` / 会话 / 消息，
-  写路径返回 `ClientApiError`（`node-not-wired`、`not-found`、`config-invalid`、`invalid-request`）。
-- `src-tauri/src/client/types.rs`：线上形状，字段名与 `ui/src/api/types.ts` 一一对应，由单元测试
-  钉住序列化结果。
-- `src-tauri/src/client/standin.rs`：**唯一**的实现，名字就说明了它是替身。读路径返回
-  `catalogue.rs` 里的固定样本（四个会话，覆盖三种会话类型、三种消息状态和一个空会话），写路径
-  （`sendMessage`、`addContact`、`coinBalance`）一律返回 `node-not-wired`。没有假加密、假网络、
-  假余额，也没有假成功。
-- 命令层 `src-tauri/src/commands.rs` 只做转发，不吞错误。
+- `src-tauri/src/client/api.rs`：`ClientApi` trait。读路径返回 `Startup` / 会话 / 消息，写路径返回
+  `ClientApiError`（`node-unavailable`、`stand-in`、`not-found`、`config-invalid`、`invalid-request`、
+  `internal`；`node-not-wired` 只剩替身会用）。
+- `src-tauri/src/client/errors.rs`：失败形状。UI 只按类别分支，不解析后端文案。
+- `src-tauri/src/client/types.rs`、`startup.rs`：线上形状，字段名与 `ui/src/api/types.ts` 一一对应，
+  由单元测试钉住序列化结果。
+- `src-tauri/src/client/node/`：**唯一的真实实现** `NodeClientApi`，背后是一个真的 `meshline_node::Node`。
+  配置用节点自己的 `NodeConfig` 解析（不再有第二个读取器），角色、联系人、发送、三态状态全部走节点；
+  Coin 余额由 `node/balance.rs` 里一个**有名字**的替身 `IncentiveClientStandIn` 顶着，界面显示这个名字。
+- `src-tauri/src/client/standin.rs`、`catalogue.rs`：内存替身与样本，**只在测试里编译**（`#[cfg(test)]`）。
+- `src-tauri/src/lib.rs`：`client()` 是整份外壳里**唯一**一次决定「数据从哪来」的地方。
+- 命令层 `src-tauri/src/commands.rs` 只做转发，不吞错误；命令是 `async` 的，实际工作丢进阻塞线程池
+  （节点要求在自己那个运行时上跑）。
 
-节点接线时要做的事：写一个实现 `ClientApi` 的 `NodeClientApi`（把角色配置交给 `meshline-node` 解
-析，把会话与消息转成 DTO），在 `lib.rs` 里换掉 `StandInClientApi`，其余不动。
+`Startup` 里的 `provenance` 有三种取值，界面各有一套文案：
+
+| provenance | 含义 | 界面 |
+| --- | --- | --- |
+| `node` | 背后是真节点 | 没有横幅；仍在替身上的那一小段（余额）在设置页里按名字列出 |
+| `stand-in` | 整个后端是替身样本（只出现在测试构建里） | 横幅说出替身的名字 |
+| `unavailable` | 节点没起来 | 横幅给出节点自己的原因，会话列表显示失败而不是空列表 |
+
+### 收到的消息怎么进界面
+
+节点在 `deliver_message` 里收到一条消息时会推一条 `NodeEvent`（`crates/meshline-node/src/node/events.rs`）。
+外壳的 `client/node/pump.rs` 订阅它，把消息记进本端记录并 emit 成 Tauri 事件：
+
+- `meshline://message`：一条收到的消息，UI 直接插进开着的会话，不刷新、不轮询；
+- `meshline://message-state`：本端消息的状态推进（例如接收方确认后的「已投递」），UI 就地换徽标。
+
+节点的这个事件流是可选接缝：没有订阅者时消息流程与之前完全一样，节点自己的
+`tests/events.rs` 把两种情况都钉住了。
 
 ## 打包和体积
 

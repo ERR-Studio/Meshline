@@ -1,5 +1,8 @@
 // 结构性约束的守卫：Channel 没有回复入口这件事必须在组件树里成立，而不是靠 CSS 隐藏。
 // 这里直接读源文件，断言只有私聊与群组视图引用了 Composer 组件。
+//
+// 这条性质与后端无关（Composer 只由 `composerGrant()` 的凭据打开，Channel 产不出该凭据），所以
+// 后端从替身换成真节点之后它依旧成立，断言也没有一条依赖样本数据。
 
 import { readFileSync, readdirSync } from 'node:fs';
 

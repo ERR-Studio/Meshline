@@ -2,11 +2,15 @@
 //
 // 渲染期的守卫：Channel 视图挂载出来的 DOM 里没有输入控件。这条比「源文件里没有导入 Composer」
 // 更强——即使有人给某个组件加了内部输入框，这里也会失败。私聊视图作为正对照。
+//
+// 这些性质**不依赖后端**：断言给的是组件的 props，所以换成真节点之后照样成立（真节点路径目前只
+// 产出私聊会话；Channel 会话要等节点的 channel 能力接进外壳）。三态徽标同理，见文件末尾。
 
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import type { Conversation, SelfRole } from '../api/types';
+import type { Conversation, Message, MessageState, SelfRole } from '../api/types';
+import MessageList from '../components/MessageList.vue';
 import ChannelView from './ChannelView.vue';
 import DirectChatView from './DirectChatView.vue';
 
@@ -43,5 +47,24 @@ describe('渲染结果', () => {
       props: { conversation: conversation('direct', 'member') },
     });
     expect(wrapper.findAll('textarea')).toHaveLength(1);
+  });
+
+  it('三种消息状态各自渲染成自己的徽标，没有第四种', () => {
+    const states: MessageState[] = ['localPendingChain', 'onChainPendingDelivery', 'delivered'];
+    const messages: Message[] = states.map((state, index) => ({
+      id: `m${index}`,
+      conversationId: 'c-direct',
+      senderLabel: 'riya',
+      sentAtMs: 1_796_106_945_000,
+      state,
+      fromSelf: index < 2,
+      body: state,
+    }));
+    const wrapper = mount(MessageList, { props: { messages, failure: null } });
+
+    expect(wrapper.findAll('.state')).toHaveLength(3);
+    for (const label of ['本地待上链', '已上链待投递', '已投递']) {
+      expect(wrapper.text()).toContain(label);
+    }
   });
 });

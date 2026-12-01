@@ -30,6 +30,7 @@ use crate::storage::StoragePlane;
 use crate::wire::{InboxQueue, ObservedChannel};
 
 pub(crate) mod discovery;
+pub(crate) mod events;
 pub(crate) mod genesis;
 mod introspect;
 
@@ -74,6 +75,8 @@ pub struct Node {
     /// 这次入网实际走了哪几步；没有对端不是启动失败（`C-DISC-3`）。
     pub(crate) join: meshline_discovery::JoinReport,
     pub(crate) shutdown: watch::Sender<bool>,
+    /// 推给订阅者的事件流；没人订阅时每一条 send 都只是失败并被丢掉。
+    pub(crate) events: tokio::sync::broadcast::Sender<events::NodeEvent>,
     serving: Mutex<Option<JoinHandle<()>>>,
 }
 

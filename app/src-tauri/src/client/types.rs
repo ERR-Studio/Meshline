@@ -83,6 +83,18 @@ pub struct MessageView {
     pub body: String,
 }
 
+/// 一条消息的状态推进。推给界面的事件载荷，字段名与 UI 的 `MessageStateEvent` 一致。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageStateEvent {
+    /// 会话标识。
+    pub conversation_id: String,
+    /// 消息标识。
+    pub message_id: String,
+    /// 推进后的状态。
+    pub state: MessageState,
+}
+
 /// Coin 余额。
 #[derive(Debug, Clone, Serialize)]
 pub struct CoinBalance {

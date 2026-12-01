@@ -49,6 +49,18 @@ impl Transcript {
             .unwrap_or(&mut [])
     }
 
+    /// 某条消息属于哪个会话。收到状态推进时要按消息编号找回会话。
+    pub(super) fn conversation_of(&self, id: &MessageId) -> Option<String> {
+        self.by_conversation
+            .iter()
+            .find(|(_, entries)| {
+                entries
+                    .iter()
+                    .any(|entry| entry.node_id.is_some_and(|known| known == *id))
+            })
+            .map(|(conversation, _)| conversation.clone())
+    }
+
     /// 某个会话最后一条消息的时间。
     pub(super) fn last_at(&self, conversation_id: &str) -> Option<u64> {
         self.by_conversation

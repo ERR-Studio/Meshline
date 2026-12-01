@@ -39,26 +39,6 @@ impl ManagedObject {
     }
 }
 
-impl super::StorageService {
-    /// 账本里的对象总数，包含已软删除的。
-    ///
-    /// # Errors
-    ///
-    /// 账本锁被毒化时返回错误。
-    pub fn len(&self) -> Result<usize, StorageError> {
-        self.objects.len()
-    }
-
-    /// 账本里是否一个对象都没有。
-    ///
-    /// # Errors
-    ///
-    /// 账本锁被毒化时返回错误。
-    pub fn is_empty(&self) -> Result<bool, StorageError> {
-        self.objects.is_empty()
-    }
-}
-
 /// 按对象标识索引的清单表。
 #[derive(Default)]
 pub(crate) struct ObjectLedger {
@@ -94,6 +74,9 @@ impl ObjectLedger {
     /// 原始记录，包含已软删除的对象。
     ///
     /// 表里没有时去盘上找：重启之后的第一读必须找得到，否则分片还在也只是「没人认领的字节」。
+    ///
+    /// 读盘在锁外，因为磁盘 I/O 不该占着表；回填时用 `entry`，绝不覆盖别人在此期间写进表里的
+    /// 更新——盘上那一份是**旧**的，把旧的盖回新的等于撤销一次软删除。
     pub(crate) fn record(&self, blob: &BlobId) -> Result<Option<ManagedObject>, StorageError> {
         if let Some(cached) = self.guard()?.get(blob).cloned() {
             return Ok(Some(cached));
@@ -104,8 +87,8 @@ impl ObjectLedger {
         let Some(loaded) = files.load(blob)? else {
             return Ok(None);
         };
-        self.guard()?.insert(*blob, loaded.clone());
-        Ok(Some(loaded))
+        let mut guard = self.guard()?;
+        Ok(Some(guard.entry(*blob).or_insert(loaded).clone()))
     }
 
     /// 当前可见的清单；对象不存在或已软删除时返回 `None`。
@@ -123,46 +106,62 @@ impl ObjectLedger {
     ///
     /// 先落盘再记账：账本里说存在的每一条，盘上都已经在。落盘失败就让整次写入失败——分片已经
     /// 搬出去了，但没人认领它们的事实必须说出口。
+    ///
+    /// 落盘在表锁里做，和 [`Self::with_mut`]、[`Self::reserve_generation`] 一样：同一个对象的
+    /// 两次改写在盘上必须按内存里的先后落地，否则后写的被先写的覆盖，重启之后看到的是回退。
     pub(crate) fn insert(&self, blob: BlobId, object: ManagedObject) -> Result<(), StorageError> {
+        let mut guard = self.guard()?;
         self.persist(&blob, &object)?;
-        self.guard()?.insert(blob, object);
+        guard.insert(blob, object);
         Ok(())
     }
 
     /// 预留下一个迁移世代；对象不存在时返回 `None`。
     ///
-    /// 预留也要落盘：重启之后同一个世代被再发一次，新分片就会原地覆盖旧清单引用的分片。
+    /// 预留也要落盘，且在表锁里落盘：盘上的 `next_generation` 落后于内存，重启之后同一个世代会被
+    /// 再发一次，新分片原地覆盖旧清单引用的分片。落盘失败就把内存改回原样再报错。
     pub(crate) fn reserve_generation(&self, blob: &BlobId) -> Result<Option<u32>, StorageError> {
-        let (reserved, snapshot) = {
-            let mut guard = self.guard()?;
-            let Some(object) = guard.get_mut(blob) else {
-                return Ok(None);
-            };
-            let reserved = object.next_generation;
-            object.next_generation = object.next_generation.saturating_add(1);
-            (reserved, object.clone())
+        let mut guard = self.guard()?;
+        let Some(object) = guard.get_mut(blob) else {
+            return Ok(None);
         };
-        self.persist(blob, &snapshot)?;
-        Ok(Some(reserved))
+        let previous = object.next_generation;
+        object.next_generation = object.next_generation.saturating_add(1);
+        let snapshot = object.clone();
+        if let Err(error) = self.persist(blob, &snapshot) {
+            if let Some(object) = guard.get_mut(blob) {
+                object.next_generation = previous;
+            }
+            return Err(error);
+        }
+        Ok(Some(previous))
     }
 
     /// 就地修改一个对象的记录；对象不存在时返回 `None`。
     ///
     /// 改完落盘：软删除如果不留痕，重启之后那份内容会重新变得可见——可见性也是要活着的数据。
+    ///
+    /// 修改与落盘在同一个临界区里，两件事一起成立：同一个对象的两次改写不会在盘上换位（后写的
+    /// 一定后落地）；落盘失败时内存退回改之前的样子，不会出现「调用方拿到错误、账本却记住了」。
+    /// 代价是同一时刻只有一个对象在写盘——清单文件很小，这笔账划得来。
     pub(crate) fn with_mut<R>(
         &self,
         blob: &BlobId,
         act: impl FnOnce(&mut ManagedObject) -> R,
     ) -> Result<Option<R>, StorageError> {
-        let (result, snapshot) = {
-            let mut guard = self.guard()?;
-            let Some(object) = guard.get_mut(blob) else {
-                return Ok(None);
-            };
-            let result = act(object);
-            (result, object.clone())
+        let mut guard = self.guard()?;
+        let Some(object) = guard.get_mut(blob) else {
+            return Ok(None);
         };
-        self.persist(blob, &snapshot)?;
+        let previous = object.clone();
+        let result = act(object);
+        let snapshot = object.clone();
+        if let Err(error) = self.persist(blob, &snapshot) {
+            if let Some(object) = guard.get_mut(blob) {
+                *object = previous;
+            }
+            return Err(error);
+        }
         Ok(Some(result))
     }
 

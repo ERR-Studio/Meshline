@@ -152,8 +152,9 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 为什么没有 Windows / macOS 的 CI：自托管 runner 只接了 Linux（`self-hosted` / `Linux` / `X64`），而
 GitHub 的 hosted runner 按分钟计费——macOS 是 Linux 的 10 倍、Windows 是 2 倍。挂在每个 PR 上等于让
 每个 PR 都付这份钱，挂成手动触发又没人会记得点。所以这两端现在是**没有验证**，不是「验证过了」。要补，
-按上表最后一列装工具链，再把 `platform-build` 那一步（根工作区 `cargo clippy --all-targets`、
-`cargo test --workspace`、外壳 `cargo test`、`pnpm tauri build --no-bundle`）加成一个临时工作流跑一次。
+按上表最后一列装工具链，然后在一个临时工作流里依次跑：根工作区 `cargo clippy --all-targets -- -D warnings`、
+`cargo test --workspace`、`app/src-tauri` 里的 `cargo test`、以及 `app/` 里的 `pnpm tauri build --no-bundle`。
+这四条在 `#28` 的历史里真的在 `windows-latest` 与 `macos-latest` 上跑通过（macOS 全绿），可以直接照抄。
 
 `chain/` 是独立工作区（见 `chain/VERSIONS.md`），CI 不编译它之外任何平台的东西：链只在 Linux 上编译过。
 

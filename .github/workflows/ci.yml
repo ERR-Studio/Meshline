@@ -19,6 +19,10 @@ env:
 # `CI_RUNNER_LABELS` 设成 `["ubuntu-latest"]` 就回到 GitHub 的镜像，YAML 不用改。变量是 JSON 标签
 # 数组，因为 runner 需要的可能不止一个标签。
 #
+# **已知且接受的风险**：自托管 runner 会执行 PR 里的任意代码。这是私有仓库、贡献者可信任，所以
+# 接受；换成公开仓库、或允许外部 fork 提 PR 之前，这里必须重新判断（届时要么改成 hosted，要么加
+# `github.event.pull_request.head.repo.full_name == github.repository` 这样的门）。
+#
 # 这台 runner 不是一次性的：两次运行共用同一个工作区与 ~/.cargo。所以每个 job 都
 #   * 用 actions/checkout（clean 默认就是 true，会把上一步留下的改动清掉），
 #   * 不假设 target/ 是空的（Swatinem/rust-cache 恢复的正是上一次的部分产物），
@@ -52,10 +56,10 @@ jobs:
           flag() {
             if git diff --quiet "$base" HEAD -- "$@"; then echo "false"; else echo "true"; fi
           }
-          # 只有真的动了 chain/ 才跑链的三个 job；工作流文件本身的错误会让这次运行直接起不来，
-          # 不需要用一条链的编译去发现它。
-          echo "chain=$(flag chain/)" >> "$GITHUB_OUTPUT"
-          echo "client=$(flag app/ ui/)" >> "$GITHUB_OUTPUT"
+          # 只有真的动了 chain/ 才跑链的 job。两处的第三个路径是「这个 job 自己的定义」：改了被调用
+          # 的工作流或 preflight 脚本，等于改了 job 本身，必须再跑一次。
+          echo "chain=$(flag chain/ .github/workflows/chain-node.yml scripts/ci-preflight.sh)" >> "$GITHUB_OUTPUT"
+          echo "client=$(flag app/ ui/ .github/workflows/client.yml scripts/ci-preflight.sh)" >> "$GITHUB_OUTPUT"
 
   gates:
     name: gates (fmt, clippy, test, file size, deny)

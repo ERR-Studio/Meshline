@@ -110,9 +110,10 @@ jobs:
           [ -e /usr/lib/x86_64-linux-gnu/libxdo.so ] || need="$need libxdo-dev"
           pkg-config --exists librsvg-2.0 2>/dev/null || need="$need librsvg2-dev"
           if [ -n "$need" ]; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends build-essential wget \
-              libssl-dev libayatana-appindicator3-dev $need
+            # 装不上（没有 sudo、包名不对）留给下面的 preflight 点名，而不是在这里报一句 sudo 失败。
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+              build-essential wget libssl-dev libayatana-appindicator3-dev $need ||
+              echo "::warning::could not install:$need"
           fi
 
       - uses: dtolnay/rust-toolchain@1.99.0

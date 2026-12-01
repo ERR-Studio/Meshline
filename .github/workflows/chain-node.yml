@@ -35,9 +35,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      # ~25 GB of preinstalled toolchains this job never uses. Without this the graph still runs out
-      # of disk on a fresh runner; the step prints the result so a future failure has the number.
-      - name: free disk space
+      # 只有 GitHub 的一次性镜像才有这一堆用不到的东西（~25 GB 预装工具链），也只有那里可以随手删。
+      # 自托管 runner 是别人的机器：`rm -rf /usr/share/dotnet` 这类命令与 `docker image prune --all`
+      # 会删掉这台机器上跑着别的东西的镜像，所以这一步在自托管上直接不跑。
+      - name: free disk space (GitHub image only)
+        if: runner.environment == 'github-hosted'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo docker image prune --all --force || true
@@ -52,7 +54,8 @@ jobs:
           ldconfig -p 2>/dev/null | grep -q libclang || need="$need libclang-dev"
           command -v protoc >/dev/null 2>&1 || need="$need protobuf-compiler"
           if [ -n "$need" ]; then
-            sudo apt-get update && sudo apt-get install -y $need
+            # 装不上（没有 sudo、包名不对）留给下面的 preflight 点名。
+            sudo apt-get update && sudo apt-get install -y $need || echo "::warning::could not install:$need"
           fi
 
       - name: install pinned toolchain

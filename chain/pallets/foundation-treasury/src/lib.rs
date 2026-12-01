@@ -43,8 +43,9 @@ impl<T: Config> pallet_meshline_ledger::quota::QuotaBudget for Pallet<T> {
     }
 
     fn record_quota_redemption(amount: u128) {
-        // Recorded against the window `quota_headroom` rolled into, not a stale one.
-        Self::roll_window();
+        // No roll here on purpose: the ledger asks `quota_headroom` immediately before it records, so
+        // the window is already the current one and a second roll would only add writes to the
+        // weighed path.
         QuotaRedeemedThisWindow::<T>::mutate(|paid| *paid = paid.saturating_add(amount));
     }
 }

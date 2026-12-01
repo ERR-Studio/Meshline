@@ -29,9 +29,10 @@ jobs:
   native:
     name: native (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # 冷缓存下这是一次完整的依赖图编译（libp2p 全家 + Tauri），再加一遍测试与一次 release 构建。
-    # 45 分钟对两个 runner 都留了余量，同时不让一个挂住的 job 占住队列。
-    timeout-minutes: 45
+    # 冷缓存下这是两次完整的依赖图编译（根工作区的 libp2p 全家 + 外壳的 Tauri）、根工作区的测试、
+    # 外壳的测试与一次 release 构建。实测 cold 约 20 分钟；60 分钟留出余量，同时不让一个挂住的
+    # job 占住队列。
+    timeout-minutes: 60
     strategy:
       # 两个平台各自独立：windows 红了不该把 macOS 的结果藏起来，它们要分别报「这个平台哪里坏了」。
       fail-fast: false
@@ -55,6 +56,12 @@ jobs:
       # 每处都在测试自己的注释里说清楚 Windows / macOS 上少了哪一条验证。
       - name: cargo test --workspace
         run: cargo test --workspace
+
+      # 外壳是独立 workspace，根工作区的测试扫不到它。它那边的 `cfg!(windows)` 分支（APPDATA 配置
+      # 路径、平台默认目录）只有在 Windows 上跑才真的被验证到。
+      - name: cargo test (app)
+        working-directory: app/src-tauri
+        run: cargo test
 
       - uses: pnpm/action-setup@v4
         with:

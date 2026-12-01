@@ -67,9 +67,10 @@ fn a_server_config_keeps_every_role_and_the_first_public_address() {
         Some("home-server")
     );
     assert_eq!(profile.snapshot.origin, RoleOrigin::File);
+    // 按 `join` 的结果比：分隔符由平台决定，写死带斜杠的字面量只测到了 Unix。
     assert_eq!(
         profile.contacts_path(),
-        Some(Path::new("/var/lib/meshline/contacts.toml").to_path_buf())
+        Some(Path::new("/var/lib/meshline").join("contacts.toml"))
     );
 }
 

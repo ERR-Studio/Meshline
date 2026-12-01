@@ -398,3 +398,26 @@ fn relay_weight_counts_only_bytes_that_were_paid_for() {
         assert!(UsedReceipts::<Test>::contains_key(leaf));
     });
 }
+
+#[test]
+fn a_receipt_claiming_more_than_its_envelope_is_dropped_without_sinking_the_batch() {
+    new_test_ext(&[PAYER, RELAY]).execute_with(|| {
+        uncapped();
+        assert_ok!(crate::Pallet::<Test>::add_relay_bond(&RELAY, 1));
+        escrow_for(11, 1_024);
+        let epoch = Pallet::<Test>::epoch_now();
+        let recipient = recipient_pair();
+        let good = receipt(envelope(11), 1_024, epoch, &recipient);
+        let forged = receipt(envelope(11), 1_048_576, epoch, &recipient);
+        let before = crate::mock::Balances::free_balance(RELAY);
+        // The forged receipt is dropped on its own; the honest one still settles.
+        assert_ok!(crate::Pallet::<Test>::settle_batch(
+            &RELAY,
+            epoch,
+            batch(alloc::vec![forged, good])
+        ));
+        assert!(crate::mock::Balances::free_balance(RELAY) > before);
+        // Only the honest receipt's bytes were credited.
+        assert_eq!(crate::RelayBytes::<Test>::get((epoch, RELAY)), 1_024);
+    });
+}

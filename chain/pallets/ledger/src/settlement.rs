@@ -55,6 +55,13 @@ pub trait EscrowSettlement<AccountId> {
         days: u32,
     ) -> Result<Settlement, DispatchError>;
 
+    /// Ciphertext bytes the escrow for `envelope` was funded for, if it exists.
+    ///
+    /// A receipt claiming more than this is either forged or written against a payer that
+    /// under-declared the length, so a batch can drop it without asking for a settlement that must
+    /// fail.
+    fn funded_bytes(envelope: &EnvelopeId) -> Option<u64>;
+
     /// Pay `provider` one verified day of rent for `shard_root`.
     ///
     /// # Errors
@@ -140,6 +147,10 @@ impl<T: crate::Config> EscrowSettlement<T::AccountId> for Pallet<T> {
             paid: due,
             withheld: 0,
         })
+    }
+
+    fn funded_bytes(envelope: &EnvelopeId) -> Option<u64> {
+        Messages::<T>::get(envelope).map(|escrow| escrow.bytes)
     }
 
     fn settle_storage(shard_root: &Hash, provider: &T::AccountId) -> Result<u128, DispatchError> {

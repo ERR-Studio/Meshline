@@ -61,6 +61,13 @@ impl<T: crate::Config> Pallet<T> {
             ensure!(already < due, Error::<T>::ReceiptAlreadyUsed);
             // Only what this receipt is still owed: the cap may have withheld part of it before,
             // and paying the full fee again would take it out of another relay's budget.
+            // A receipt claiming more than its escrow funded is dropped on its own: aborting the
+            // loop would hand any payer a way to poison honest receipts for its own envelopes.
+            if <T::Ledger as EscrowSettlement<T::AccountId>>::funded_bytes(&item.envelope)
+                .is_some_and(|funded| item.bytes > funded)
+            {
+                continue;
+            }
             let settled = <T::Ledger as EscrowSettlement<T::AccountId>>::settle_relay(
                 &item.envelope,
                 relay,
@@ -74,11 +81,14 @@ impl<T: crate::Config> Pallet<T> {
             if claimed >= due {
                 UsedReceipts::<T>::insert(leaf, ());
             }
-            // Reward weight follows traffic that was *paid for*, and only on the first payment: a
-            // receipt resubmitted for a withheld remainder must not add its bytes again, and a
-            // receipt the cap refused outright carried nothing the chain would pay for.
+            // Reward weight follows the share of the fee that was actually paid, on the first
+            // payment only: a receipt the cap mostly withheld carried mostly-unpaid traffic, and a
+            // resubmission for the remainder must not add its bytes a second time.
             if already == 0 && settled.paid > 0 {
-                reward_bytes = reward_bytes.saturating_add(item.bytes);
+                let credited =
+                    u64::try_from(u128::from(item.bytes).saturating_mul(settled.paid) / due.max(1))
+                        .unwrap_or(item.bytes);
+                reward_bytes = reward_bytes.saturating_add(credited);
             }
             paid = paid.saturating_add(settled.paid);
             if settled.withheld > 0 {

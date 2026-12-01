@@ -30,7 +30,10 @@ impl<T: crate::Config> Pallet<T> {
         let fee = economy.message_fee(ciphertext_len);
         let relay_budget = economy.relay_fee(bytes) * u128::from(hops_max);
         let custody_budget = economy.custody_fee(custody_days_max);
-        Self::transfer_between(payer, &T::FeeSink::get(), fee)?;
+        // The fee comes out of the identity's activation quota while it has one, and that Coin goes
+        // straight from the pool to the fee sink: the holder never sees it as a balance.
+        let from_quota = Self::spend_quota(payer, fee, &T::FeeSink::get());
+        Self::transfer_between(payer, &T::FeeSink::get(), fee - from_quota)?;
         // The floor sits *on top of* the budgets, not inside them: it keeps the escrow account alive
         // for a message whose budgets are below the existential deposit, and it makes sure a full
         // payout cannot leave the account as dust that the currency then burns. It is refundable.
@@ -75,7 +78,9 @@ impl<T: crate::Config> Pallet<T> {
         );
         let rent = Economy::<T>::get().storage_rent(bytes, days);
         ensure!(rent > 0, Error::<T>::EmptyRental);
-        Self::transfer_between(payer, &Self::escrow_account(), rent)?;
+        // Storage rent is the other thing a quota may pay for (ADR-0002 §4 rule 4).
+        let from_quota = Self::spend_quota(payer, rent, &Self::escrow_account());
+        Self::transfer_between(payer, &Self::escrow_account(), rent - from_quota)?;
         Rents::<T>::insert(
             shard_root,
             StorageRent {

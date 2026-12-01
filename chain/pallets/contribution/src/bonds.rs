@@ -13,9 +13,9 @@ use frame_support::{
     },
 };
 
-use crate::{
-    types::Bond, ActivationFunder, Bonds, Error, Event, HoldReason, Pallet, Revoked, UnbondAt,
-};
+use pallet_meshline_ledger::quota::QuotaGranter;
+
+use crate::{types::Bond, Bonds, Error, Event, HoldReason, Pallet, Revoked, UnbondAt};
 
 impl<T: crate::Config> Pallet<T> {
     /// Bond for `slots` relay circuits.
@@ -55,10 +55,10 @@ impl<T: crate::Config> Pallet<T> {
         Ok(())
     }
 
-    /// Post the activation bond and collect the treasury's subsidy.
+    /// Post the activation bond and take the one-time fee quota.
     ///
-    /// A new identity must tie up `bond_activation` to be eligible, which is what makes a sybil
-    /// identity cost more than the subsidy it can collect (ADR-0002 §4 rule 4).
+    /// A new identity must lock `bond_activation` for `activation_lock_secs` to be eligible, which is
+    /// what makes a sybil identity cost more than the quota it can spend (ADR-0002 §4 rule 4).
     pub(crate) fn activate(who: &T::AccountId) -> DispatchResult {
         ensure!(
             !crate::Activated::<T>::contains_key(who),
@@ -72,11 +72,17 @@ impl<T: crate::Config> Pallet<T> {
         Bonds::<T>::insert(who, bond);
         // Permanent, so withdrawing and re-bonding cannot collect a second subsidy.
         crate::Activated::<T>::insert(who, ());
-        let subsidy = economy.activation_subsidy;
-        T::Subsidies::fund_activation(who, subsidy).map_err(|_| Error::<T>::SubsidyUnavailable)?;
+        // An unbond scheduled *before* activation must not hand the bond back early: the quota's
+        // premise is that the capital behind it stays locked for the activation window.
+        let unlock = Self::now_secs().saturating_add(economy.activation_lock_secs);
+        if UnbondAt::<T>::get(who).is_some_and(|at| at < unlock) {
+            UnbondAt::<T>::insert(who, unlock);
+        }
+        let quota = economy.activation_quota;
+        T::Quota::grant_quota(who, quota).map_err(|_| Error::<T>::QuotaUnavailable)?;
         Self::deposit_event(Event::Activated {
             who: who.clone(),
-            subsidy,
+            quota,
         });
         Ok(())
     }
@@ -87,7 +93,17 @@ impl<T: crate::Config> Pallet<T> {
             !Bonds::<T>::get(who).is_empty(),
             Error::<T>::NothingToUnbond
         );
-        let at = Self::now_secs().saturating_add(Self::economy().unbond_cooldown_secs);
+        // An activated identity's bond is locked for the longer activation window, not the 14-day
+        // unbond cooldown: the quota is only defensible if the capital behind it stays put.
+        let economy = Self::economy();
+        let cooldown = if Bonds::<T>::get(who).activated {
+            economy
+                .activation_lock_secs
+                .max(economy.unbond_cooldown_secs)
+        } else {
+            economy.unbond_cooldown_secs
+        };
+        let at = Self::now_secs().saturating_add(cooldown);
         UnbondAt::<T>::insert(who, at);
         Self::deposit_event(Event::UnbondScheduled {
             who: who.clone(),

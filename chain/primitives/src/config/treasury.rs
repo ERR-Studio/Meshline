@@ -84,8 +84,11 @@ pub struct TreasuryConfig {
     pub stabilization_months: u32,
     /// Share of the premine released during the stabilization phase, in basis points (60%).
     pub stabilization_share_bp: u32,
-    /// Hard cap on any 30-day outflow, in basis points of the treasury balance at that moment (2%).
+    /// Hard cap on any 30-day outflow, in basis points of the genesis balance (2%).
     pub monthly_cap_bp: u32,
+    /// Share of one window's release the quota pool may redeem, in basis points (ADR-0002 §4 rule 4:
+    /// 0.5%).
+    pub quota_pool_bp: u32,
     /// Share of the treasury balance that may stand as bond guarantees, in basis points (20%).
     pub guarantee_cap_bp: u32,
     /// Month at which control hands over from the foundation multisig to the elected council (12).
@@ -120,6 +123,7 @@ impl TreasuryConfig {
             stabilization_months: 72,
             stabilization_share_bp: 6_000,
             monthly_cap_bp: 200,
+            quota_pool_bp: 50,
             guarantee_cap_bp: 2_000,
             council_month: 12,
             genesis_signers: 5,

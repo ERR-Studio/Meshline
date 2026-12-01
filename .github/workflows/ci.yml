@@ -84,11 +84,14 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --all --check
 
+      # `--workspace` is deliberately not used: the node crate is outside this workspace's default
+      # members (chain/Cargo.toml) because it drags in sc-service and rocksdb. It is linted and
+      # tested by the `chain node` job below, which is gated on `chain/**` changes.
       - name: cargo clippy -- -D warnings
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test
 
       - name: install cargo-deny
         uses: taiki-e/install-action@v2
@@ -99,3 +102,114 @@ jobs:
       # and a per-subcommand one was rejected by 0.22.
       - name: cargo deny check
         run: cargo deny check
+
+  chain-node:
+    # The node is the one thing here that has to *run* to be verified: it starts a real dev chain,
+    # authors and finalizes blocks, and executes a signed escrow charge. It is gated on `chain/**`
+    # so an ordinary PR never pays for it, and it has hard timeouts (job and smoke script) so a
+    # hung node fails the job instead of holding the queue.
+    name: chain node (build, weights compile, smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: changed
+        name: did this change touch chain/**
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(git merge-base HEAD "origin/${{ github.base_ref }}")
+          if git diff --quiet "$base" HEAD -- chain/ .github/workflows/ci.yml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # rocksdb (through sc-client-db) builds with bindgen, which needs libclang; litep2p needs
+      # protoc at build time.
+      - name: install native build deps
+        if: steps.changed.outputs.run == 'true'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev protobuf-compiler
+
+      - name: install pinned toolchain
+        if: steps.changed.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+          targets: wasm32v1-none
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.run == 'true'
+        with:
+          workspaces: chain -> target
+          key: chain-node-${{ hashFiles('chain/Cargo.lock') }}
+          cache-on-failure: true
+
+      - name: cargo fmt --check
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        run: cargo fmt --all --check
+
+      - name: cargo clippy -p meshline-chain-node
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        run: cargo clippy -p meshline-chain-node --all-targets -- -D warnings
+
+      # The benchmark harness and the ledger's benchmark test suite only compile with the feature
+      # on, so they are checked here rather than in the `chain` job.
+      - name: cargo test -p pallet-meshline-ledger --features runtime-benchmarks
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        env:
+          SKIP_WASM_BUILD: 1
+        run: cargo test -p pallet-meshline-ledger --features runtime-benchmarks
+
+      - name: cargo test -p meshline-chain-runtime --features runtime-benchmarks
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        env:
+          SKIP_WASM_BUILD: 1
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p meshline-chain-runtime --features runtime-benchmarks
+
+      # Builds the runtime wasm blob too: the dev chain spec embeds it, so the node cannot run
+      # without it.
+      - name: build the node
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        run: cargo build -p meshline-chain-node
+
+      - name: cargo test -p meshline-chain-node
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        run: cargo test -p meshline-chain-node
+
+      - name: smoke run (bounded)
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain
+        env:
+          MESHLINE_SMOKE_LOG: target/smoke-node.log
+        run: timeout 600 bash scripts/smoke.sh
+
+      # The measurement tool is its own workspace (chain/bench/Cargo.toml explains why), so it needs
+      # its own format check.
+      - name: cargo fmt --check (bench)
+        if: steps.changed.outputs.run == 'true'
+        working-directory: chain/bench
+        run: cargo fmt --all --check
+
+      - name: publish the node log of a red smoke run
+        if: failure() && steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-node-log
+          path: chain/target/smoke-node.log
+          if-no-files-found: ignore

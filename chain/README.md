@@ -34,14 +34,112 @@ cargo build --release -p meshline-chain-runtime   # builds the runtime's wasm bl
 `CARGO_BUILD_JOBS=2` is the safe setting on a 4 vCPU / 16 GB machine; a wasm link step will be
 OOM-killed at higher parallelism on smaller hosts.
 
-## Not here yet
+## The node
 
-`chain/node` — the dev node — is not in this PR. Everything the node needs is in place (the runtime
-builds its wasm blob, the runtime APIs are implemented, genesis is wired), but wiring
-`sc-service`/`sc-cli` with Aura authoring is its own chunk of work and was deliberately kept out so
-this PR stays reviewable. The remaining work is: a chain spec builder, `new_partial` with
-`WasmExecutor`, Aura import queue and authorship, and `--dev` defaults. Until then the runtime is run
-and tested through the pallet mocks and the runtime genesis tests.
+`chain/node` is an `sc-service` node: Aura authors blocks, GRANDPA finalizes them, and the RPC server
+serves `system`, `chain`, `state` and `author`.
+
+**The root binary count rule still holds, literally.** This whole directory is `exclude`d from the
+root manifest (`docs/PROJECT-CONSTRAINTS.md` B13), so a root `cargo build` still produces exactly one
+executable, `meshline-node` (`C-ROLE-1` / `C-ROLE-2`). The node here builds to `meshline-chain-node`
+from `chain/`, and it is not part of any Meshline release; it is the software a validator runs.
+
+### Run it
+
+```sh
+cd chain
+cargo build -p meshline-chain-node            # also builds the runtime's wasm blob
+target/debug/meshline-chain-node --dev --alice --tmp
+```
+
+`--dev` selects the development chain spec (`chain/node/src/chain_spec.rs`): one Aura and one GRANDPA
+authority (Alice), five funded dev accounts, a 3-of-5 dev treasury, and the ratified economic
+parameters inherited from the runtime's genesis defaults. `--tmp` keeps the database in a temporary
+directory, so every run starts from genesis. The JSON-RPC endpoint is `http://127.0.0.1:9944`
+(WebSocket on the same port).
+
+```sh
+# health, the chain's name, the best header
+curl -s -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"chain_getHeader","params":[]}' http://127.0.0.1:9944
+# the spec as JSON, for a network whose genesis is a file rather than a build
+target/debug/meshline-chain-node export-chain-spec --chain dev --raw
+```
+
+### The smoke path, in one command
+
+```sh
+cd chain && bash scripts/smoke.sh
+```
+
+The script starts a dev node on a free port, waits for block 1, signs one `Ledger::send_message` from
+Alice and submits it with `author_submitExtrinsic`, waits for the block that includes it, decodes that
+block's `System::Events` and prints the block number and the `MessageCharged` event:
+
+```
+smoke: node is producing blocks (at #2)
+block #3 carries the charge
+event: Ledger::MessageCharged { payer: …, envelope: 0x1111…, fee: 110240, bytes: 4096, escrowed: … }
+smoke: ok — the dev chain is at block #3 and the charge is on it
+```
+
+`chain/node/tests/smoke.rs` is that path as a test, so `cargo test -p meshline-chain-node` runs it
+when `MESHLINE_RPC_URL` is set and skips it (without failing) when it is not. `MESHLINE_SMOKE_TIMEOUT`
+bounds the wait for the first block; CI runs the script under `timeout 600`.
+
+The same thing by hand is four RPC calls (`chain_getHeader`, `state_getRuntimeVersion`,
+`author_submitExtrinsic`, `state_getStorage` on `System::Events`); the script exists so nobody has to
+assemble the signed payload by hand.
+
+## Weights
+
+`pallets/ledger/src/weights.rs` holds one bound per ledger extrinsic. Three of the five are
+**measured**; two are still hand-counted and say so in the file.
+
+| extrinsic | source | ref time | reads / writes | proof |
+| --- | --- | --- | --- | --- |
+| `send_message` | measured | 123.20 µs | 11 / 3 | 745 B |
+| `record_storage_write` | measured | 78.93 µs | 10 / 2 | 643 B |
+| `expire_quota` | measured | 16.19 µs | 2 / 1 | 212 B |
+| `register_tombstone` | hand-counted | — | 2 / 2 | 4 KiB bound |
+| `refund_escrow` | hand-counted | — | 1 / 1 + transfer | 2 KiB bound |
+
+The measured values are the analysed execution time and proof size plus the database cost of the
+storage accesses the benchmark recorded, which is how generated FRAME weight files are shaped. They
+were taken 2026-12-01 on a 4 vCPU cloud machine against polkadot-sdk `2611.0.0`, 30 steps × 20
+repeats; `frame-benchmarking` definitions live in `pallets/ledger/src/benchmarks.rs` behind the
+`runtime-benchmarks` feature. Re-measure on the hardware that matters before any real deployment:
+these numbers are relative to one machine.
+
+### Regenerating
+
+```sh
+cd chain
+scripts/benchmark.sh                                # every benchmarked ledger extrinsic
+scripts/benchmark.sh pallet_meshline_ledger send_message
+STEPS=100 REPEAT=50 scripts/benchmark.sh            # a longer run
+```
+
+The script prints a `Time ~= …`, `Reads`, `Writes` and `Recorded proof Size` block per extrinsic;
+those four numbers, rounded up, are what goes into `pallets/ledger/src/weights.rs`. The CLI's
+`--output` mode is not used because it rewrites the file in the `WeightInfo<T>` shape, and this
+pallet's call sites use the plain-function shape.
+
+Two things about the tool are deliberate:
+
+- **It lives in `chain/bench/`, a workspace of its own.** `frame-benchmarking-cli` pulls the whole
+  polkadot/cumulus runtime stack, and two of those crates (`staging-xcm-builder`, `pallet-staking`)
+  do not compile when the runtime's `runtime-benchmarks` features are in the same feature
+  resolution — they are missing trait items that `frame-support` and `sp-staking` add under it.
+  A separate lockfile and feature graph avoids that, and nothing in `chain/node` depends on the
+  measurement tool.
+- **The measurement reads the runtime blob from a file** (`--runtime …/meshline_chain_runtime.wasm`)
+  and builds its state from the runtime's `development` genesis preset, so the measured state
+  carries the ratified parameters and the premine. The genesis preset exists for exactly this: the
+  node's dev chain spec builds its own genesis in Rust.
+
+Neither `register_tombstone` nor `refund_escrow` has a benchmark definition yet. Their weights stay
+hand-counted — errors, writes and a balance transfer counted per access — until they get one.
 
 ## Deviations, and what is still owed
 

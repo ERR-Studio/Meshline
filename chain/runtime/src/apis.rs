@@ -12,7 +12,11 @@ use sp_runtime::traits::Block as BlockT;
 use sp_core::OpaqueMetadata;
 use sp_runtime::ExtrinsicInclusionMode;
 
-use crate::{Block, Executive, Runtime, RuntimeGenesisConfig, VERSION};
+/// The benchmark macros expand in terms of the runtime's pallet alias.
+#[cfg(feature = "runtime-benchmarks")]
+use crate::Ledger;
+
+use crate::{Block, Executive, Grandpa, Runtime, RuntimeGenesisConfig, VERSION};
 
 /// The Aura authority identity the runtime exposes to clients.
 pub use sp_consensus_aura::sr25519::AuthorityId as AuraId;
@@ -85,6 +89,21 @@ impl_runtime_apis! {
         }
     }
 
+    impl sp_session::SessionKeys<Block> for Runtime {
+        fn generate_session_keys(
+            owner: Vec<u8>,
+            seed: Option<Vec<u8>>,
+        ) -> sp_session::OpaqueGeneratedSessionKeys {
+            sp_session::OpaqueGeneratedSessionKeys::from(
+                crate::session::opaque::SessionKeys::generate(&owner, seed),
+            )
+        }
+
+        fn decode_session_keys(encoded: Vec<u8>) -> Option<Vec<(Vec<u8>, sp_runtime::KeyTypeId)>> {
+            crate::session::opaque::SessionKeys::decode_into_raw_public_keys(&encoded)
+        }
+    }
+
     impl sp_consensus_aura::AuraApi<Block, AuraId> for Runtime {
         fn slot_duration() -> sp_consensus_aura::SlotDuration {
             sp_consensus_aura::SlotDuration::from_millis(crate::MILLISECS_PER_BLOCK)
@@ -95,18 +114,91 @@ impl_runtime_apis! {
         }
     }
 
+    impl sp_consensus_grandpa::GrandpaApi<Block> for Runtime {
+        fn grandpa_authorities() -> sp_consensus_grandpa::AuthorityList {
+            Grandpa::grandpa_authorities()
+        }
+
+        fn current_set_id() -> sp_consensus_grandpa::SetId {
+            Grandpa::current_set_id()
+        }
+
+        // Equivocation reporting is disabled (see `pallet_grandpa::Config` in `configs.rs`): there
+        // is no key-ownership proof to mint and no unsigned report to submit.
+        fn submit_report_equivocation_unsigned_extrinsic(
+            _equivocation_proof: sp_consensus_grandpa::EquivocationProof<
+                <Block as BlockT>::Hash,
+                sp_runtime::traits::NumberFor<Block>,
+            >,
+            _key_owner_proof: sp_consensus_grandpa::OpaqueKeyOwnershipProof,
+        ) -> Option<()> {
+            None
+        }
+
+        fn generate_key_ownership_proof(
+            _set_id: sp_consensus_grandpa::SetId,
+            _authority_id: sp_consensus_grandpa::AuthorityId,
+        ) -> Option<sp_consensus_grandpa::OpaqueKeyOwnershipProof> {
+            None
+        }
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    impl frame_benchmarking::Benchmark<Block> for Runtime {
+
+        fn benchmark_metadata(
+            extra: bool,
+        ) -> (
+            Vec<frame_benchmarking::BenchmarkList>,
+            Vec<frame_support::traits::StorageInfo>,
+        ) {
+
+            use frame_support::traits::StorageInfoTrait;
+
+            let mut list = Vec::<frame_benchmarking::BenchmarkList>::new();
+            frame_benchmarking::list_benchmark!(list, extra, pallet_meshline_ledger, Ledger);
+            (list, crate::AllPalletsWithSystem::storage_info())
+        }
+
+        fn dispatch_benchmark(
+            config: frame_benchmarking::BenchmarkConfig,
+        ) -> Result<Vec<frame_benchmarking::BenchmarkBatch>, alloc::string::String> {
+            use frame_support::traits::WhitelistedStorageKeys;
+
+            let whitelist = crate::AllPalletsWithSystem::whitelisted_storage_keys();
+            let mut batches = Vec::<frame_benchmarking::BenchmarkBatch>::new();
+            let params = (&config, &whitelist);
+            frame_benchmarking::add_benchmark!(params, batches, pallet_meshline_ledger, Ledger);
+            Ok(batches)
+        }
+    }
+
     impl sp_genesis_builder::GenesisBuilder<Block> for Runtime {
         fn build_state(config: Vec<u8>) -> sp_genesis_builder::Result {
             frame_support::genesis_builder_helper::build_state::<RuntimeGenesisConfig>(config)
         }
 
         fn get_preset(id: &Option<sp_genesis_builder::PresetId>) -> Option<Vec<u8>> {
-            // No preset variants: the node's chain spec carries the genesis JSON explicitly.
-            frame_support::genesis_builder_helper::get_preset::<RuntimeGenesisConfig>(id, |_| None)
+            // One preset, `development`: the runtime's default genesis, which is the ratified
+            // parameter set and the premine with no authorities. The node's dev chain spec builds
+            // its genesis in Rust and adds its accounts on top; this preset exists so tools that
+            // build state through the GenesisBuilder API (`benchmark pallet`) start from the same
+            // parameters rather than from an empty chain.
+            if let Some(name) = id.as_deref() {
+                if name != sp_genesis_builder::DEV_RUNTIME_PRESET {
+                    return None;
+                }
+            }
+            // Passing no name makes the helper serialise `RuntimeGenesisConfig::default()`.
+            frame_support::genesis_builder_helper::get_preset::<RuntimeGenesisConfig>(&None, |_| {
+                None
+            })
         }
 
         fn preset_names() -> Vec<sp_genesis_builder::PresetId> {
-            Vec::new()
+            alloc::vec![sp_genesis_builder::PresetId::from(
+                sp_genesis_builder::DEV_RUNTIME_PRESET
+            )]
         }
     }
 }

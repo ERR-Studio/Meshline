@@ -174,6 +174,11 @@ fn write(root: &Path, id: GroupId, bytes: &[u8]) -> Result<(), NodeError> {
         .and_then(|()| std::fs::rename(&temp, &path));
     match published {
         // 与历史、状态文件同一条路径：Unix 上是真的 fsync 目录，非 Unix 上是空操作（见 `fs_sync`）。
+        //
+        // 这条空操作在这里有一个具体的后果，写在 `docs/PROJECT-CONSTRAINTS.md` 的 B15：Windows 上断电
+        // 可能让群文件退回上一个纪元，重启的节点于是重新发一个成员已经见过的纪元，成员按规则丢弃它，
+        // 这个群在成员那边就悄悄不再接受新链。没有廉价的办法在本进程里识别这件事（断电连进程一起
+        // 没了），所以它是记录在案的缺口，不是可以在这一层补掉的东西。
         Ok(()) => crate::fs_sync::sync_dir(root).map_err(|source| NodeError::Io {
             what: "syncing the groups directory",
             source,

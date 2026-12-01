@@ -28,15 +28,20 @@ raiot 单份保管、`4-of-7` 门槛不变）与 ADR-0013（单一可执行）�
    产物是 `target/release/meshline`。只产出这一个可执行文件（`C-ROLE-1`/`C-ROLE-2`），仪式是它的
    一个子命令，不是第二个程序。
 
-2. **第一个 bootstrap 节点的节点标识与地址**。它必须是这台机器上真实存在的节点：
+2. **至少三个 bootstrap 节点的节点标识与地址**。它们必须是真实存在的节点：
 
    - 在该节点的配置上跑一次 `meshline init-keystore --config <file>`（若还没有身份），启动它，日志里
      的 `node: <64 个十六进制字符>` 就是节点标识；
    - 它的地址写成多地址串，以同一个身份结尾，例如
      `/ip4/203.0.113.10/tcp/4001/p2p/<libp2p peer id>`。
 
-   工具会核对「地址里的 `/p2p/` 就是 `--peer` 那个身份」：对不上就拒绝，因为那样写出去的条目永远
-   拨不通，而这是整个网络的冷启动入口。
+   **为什么是三条而不是一条**：bootstrap 列表的改动预算按锚点（创世列表）的条目数算，`drift × 3 >
+   anchor_len` 就要走升级门槛，而升级门槛又要求当前列表里三个不同运营者签名。锚点只有一条时预算
+   为零，列表会被永久钉死在 v1——`4-of-7` 明明够用，一个条目也加不进去。三条让预算变成「每次一条」，
+   同时让运营者门槛可达。运营者按条目顺序取第 i 把创世公钥，所以初始列表天然带三个不同运营者。
+
+   工具会核对「地址里的 `/p2p/` 就是那个条目的身份」：对不上就拒绝，因为那样写出去的条目永远拨
+   不通，而这是整个网络的冷启动入口。
 
 ## 步骤
 
@@ -44,14 +49,16 @@ raiot 单份保管、`4-of-7` 门槛不变）与 ADR-0013（单一可执行）�
 
    ```
    meshline genesis \
-     --public  meshline-genesis.toml \
-     --secret  meshline-genesis.keys \
-     --peer    <64 位十六进制的节点标识> \
-     --address /ip4/<公网地址>/tcp/<端口>/p2p/<peer id>
+     --public meshline-genesis.toml \
+     --secret meshline-genesis.keys \
+     --entry  <节点 1 的 64 位十六进制标识>@/ip4/<地址>/tcp/<端口>/p2p/<peer id> \
+     --entry  <节点 2 的 64 位十六进制标识>@/ip4/<地址>/tcp/<端口>/p2p/<peer id> \
+     --entry  <节点 3 的 64 位十六进制标识>@/ip4/<地址>/tcp/<端口>/p2p/<peer id>
    ```
 
-   `--address` 可重复，至少一条。`--force` 只在重跑仪式时用（见最后一节）；不加它时，私钥文件已存在
-   会直接被拒绝，一个字节都不会写。
+   `--entry` 可重复，至少三条；同一个节点写多条就合并成一条带多个地址的条目。`--force` 只在重跑仪式
+   时用（见最后一节）；不加它时，私钥文件已存在会直接被拒绝，一个字节都不会写。`--public` 与
+   `--secret` 指向同一个文件同样被拒绝——那样私钥会盖掉公开构件。
 
 2. **抄下输出里的七个公钥**。它们是这把钥匙环的公开指纹，写进运营者日志或公告里，方便日后核对
    「节点加载的是不是同一份材料」。输出的最后一行是私钥文件的告警，照它执行：
@@ -62,8 +69,12 @@ raiot 单份保管、`4-of-7` 门槛不变）与 ADR-0013（单一可执行）�
    - 放进每个节点的配置目录，并在 `[network]` 里写 `genesis = "<公开构件的路径>"`；
    - 或者随安装包一起替换二进制自带的那份。
 
-   然后每个节点跑一次 `meshline check-config --config <config>`：创世版本签名不够、公钥不是七把、
-   或文件被改过，都会在这一步报错。
+   然后每个节点跑一次 `meshline check-config --config <config>`。这一步会**真的打开并校验**创世
+   构件（签名不够、公钥不是七把、条目过期或被改过都会报错），输出里带版本号与活条目数：
+
+   ```
+   config ok: /etc/meshline/config.toml roles [client] genesis v1 with 3 entries
+   ```
 
 4. **处置私钥文件**（这一步做错，前面全部作废）：
    - 用离线介质能接受的加密方式加密（如 `age` 或 LUKS 分区的完整磁盘镜像），**两份、两个不同地点**；
@@ -83,9 +94,9 @@ publication = "<创世版本的线格式，十六进制>"
 genesis_keys = ["<公钥 1>", …, "<公钥 7>"]
 ```
 
-`publication` 里是版本 1、`prev_hash` 全零、一条 bootstrap 条目（就是上面 `--peer`/`--address` 那
-个节点，运营者取第一把创世公钥）、签发时间，以及**七把密钥的签名**。门槛是 `4-of-7`：七把全签只是
-仪式当场的自然结果，不是门限变了。
+`publication` 里是版本 1、`prev_hash` 全零、上面那几个 `--entry` 节点（第 i 条条目的运营者取第 i 把
+创世公钥）、签发时间，以及**七把密钥的签名**。门槛是 `4-of-7`：七把全签只是仪式当场的自然结果，不是
+门限变了。
 
 私钥文件（TOML，`0600`）：
 
@@ -105,8 +116,10 @@ public_keys = ["<公钥 1>", …, "<公钥 7>"]
 
 三条，都能自己跑：
 
-1. `meshline check-config --config <config>` 通过（构件能被节点解析、门限满足）；
-2. 起一个节点，日志里 `discovery: stages [Bootstrap, Dht], bootstrap entries 1` —— 条目来自这份构件；
+1. `meshline check-config --config <config>` 通过，输出里 `genesis v1 with 3 entries`（构件能被节点
+   解析、门限满足、条目没过期）；
+2. 起一个节点，日志里 `discovery: stages [Bootstrap, Dht], bootstrap entries 3` —— 条目来自这份构
+   件；
 3. 仓库里有一组测试证明同一件事：`crates/meshline-node/tests/genesis_ceremony.rs` 里的
    `a_node_boots_from_the_public_artifact_alone` 在**删掉私钥文件之后**启动一个真实节点，证明启动只
    需要公开构件；`the_threshold_is_four_of_seven_whichever_keys_sign` 证明任意四把以上签名都接受、

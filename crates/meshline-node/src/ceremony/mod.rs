@@ -14,6 +14,8 @@
 //! 就地成为分布式门槛。
 
 pub mod cli;
+mod error;
+mod paths;
 mod public;
 mod secret;
 
@@ -26,9 +28,29 @@ use crate::hex;
 use crate::node::genesis::Artifact;
 
 pub use cli::USAGE;
+pub use error::CeremonyError;
 pub use secret::SECRET_WARNING;
 
+use paths::{prepare_parents, same_destination};
+
 use public::{ARTIFACT_LABEL, ARTIFACT_NOTE};
+
+/// 创世列表至少要有几条条目。
+///
+/// 这不是随便挑的数。`Chain::offer` 的预算按 `anchor` 的条目数算：`drift × 3 > anchor_len` 就要求
+/// 升级门槛。锚点只有一条时预算为零，任何增删都越界，而升级门槛又要求当前列表里三个不同运营者的
+/// 签名——一条条目的列表永远凑不出三个。于是列表会被钉死在 v1：`4-of-7` 明明够用，却一个条目都加
+/// 不进去。三条让预算变成「每次一条」，同时让运营者门槛在列表上真的可达。
+pub const MIN_ENTRIES: usize = 3;
+
+/// 一个 bootstrap 节点：身份加它的多地址。
+#[derive(Clone, Debug)]
+pub struct Entry {
+    /// 节点标识（ed25519 公钥的 32 字节）。
+    pub peer: [u8; 32],
+    /// 它的多地址，每条都以同一个 `/p2p/` 结尾。
+    pub addresses: Vec<String>,
+}
 
 /// 一次仪式的输入。
 pub struct Request {
@@ -36,10 +58,8 @@ pub struct Request {
     pub public: PathBuf,
     /// 七把创世私钥的落点（0600，拒绝覆盖）。
     pub secret: PathBuf,
-    /// 第一个 bootstrap 节点的身份（节点标识，32 字节）。
-    pub peer: [u8; 32],
-    /// 它的多地址；每条都必须以该身份结尾。
-    pub addresses: Vec<String>,
+    /// 创世列表的初始条目。
+    pub entries: Vec<Entry>,
     /// 创世版本的签发时间（Unix 秒），同时是条目的入列时间。
     pub issued_at: u64,
     /// 私钥文件已存在时是否覆盖。
@@ -57,29 +77,27 @@ pub struct Created {
     pub genesis_keys: Vec<String>,
 }
 
-impl Created {
-    /// 公开构件里的 `note`，命令行把它打出来，让人知道这次写的是什么材料。
-    #[must_use]
-    pub const fn note(&self) -> &'static str {
-        ARTIFACT_NOTE
-    }
-}
-
 /// 跑一次仪式：生成七把密钥、签发创世版本、写公开构件与私钥文件。
 ///
 /// 写盘顺序是有意的：先写公开构件，再写私钥文件。私钥文件的「拒绝覆盖」检查在**写任何东西之前**
 /// 做，所以一次被拒绝的仪式不留半份材料；公开构件万一写坏可以重跑，私钥文件则只该写一次。
 ///
-/// 创世版本带**一条** bootstrap 条目：`request.peer` 与它的地址，运营者取第一把创世公钥。这和
-/// ADR-0012 的启动形态一致——列表 v1 只需要指向第一个可达节点，其余条目靠后续版本补充。
+/// 条目按顺序各取一把创世公钥当运营者（第 i 条取第 i 把，超过七条循环），于是初始列表天然带着
+/// [`MIN_ENTRIES`] 个不同运营者，`Chain::offer` 的两条路径从一开始就都是通的。
 ///
 /// # Errors
 ///
-/// 没有地址、私钥文件已存在且没有 `force`、随机源不可用、编码或写盘失败时返回错误。
-/// 构件也会在写出前按节点的读法自检一遍，自检失败同样是错误。
+/// 条目少于 [`MIN_ENTRIES`]、两份路径指向同一个文件、私钥文件已存在且没有 `force`、随机源不可用、
+/// 编码或写盘失败时返回错误。构件也会在写出前按节点的读法自检一遍，自检失败同样是错误。
 pub fn create(request: &Request) -> Result<Created, CeremonyError> {
-    if request.addresses.is_empty() {
-        return Err(CeremonyError::NoAddress);
+    if request.entries.len() < MIN_ENTRIES {
+        return Err(CeremonyError::TooFewEntries { min: MIN_ENTRIES });
+    }
+    prepare_parents(&request.public, &request.secret)?;
+    if same_destination(&request.public, &request.secret) {
+        return Err(CeremonyError::SameDestination {
+            path: request.public.display().to_string(),
+        });
     }
     secret::guard(&request.secret, request.force)?;
 
@@ -88,13 +106,16 @@ pub fn create(request: &Request) -> Result<Created, CeremonyError> {
         seeds.push(secret::random_seed()?);
     }
     let keys: Vec<Key> = seeds.iter().map(Key::from_seed).collect();
-    let entry = BootstrapEntry::new(
-        request.peer,
-        request.addresses.clone(),
-        request.issued_at,
-        keys[0].public(),
-    )?;
-    let publication = Publication::new(1, [0_u8; 32], vec![entry], request.issued_at)?
+    let mut entries = Vec::with_capacity(request.entries.len());
+    for (index, entry) in request.entries.iter().enumerate() {
+        entries.push(BootstrapEntry::new(
+            entry.peer,
+            entry.addresses.clone(),
+            request.issued_at,
+            keys[index % GENESIS_KEY_COUNT].public(),
+        )?);
+    }
+    let publication = Publication::new(1, [0_u8; 32], entries, request.issued_at)?
         .seal(&keys.iter().collect::<Vec<_>>())?;
     let artifact = Artifact {
         artifact: ARTIFACT_LABEL.to_owned(),
@@ -116,48 +137,11 @@ pub fn create(request: &Request) -> Result<Created, CeremonyError> {
         &seeds,
         &artifact.genesis_keys,
         request.issued_at,
+        request.force,
     )?;
     Ok(Created {
         public: request.public.clone(),
         secret: request.secret.clone(),
         genesis_keys: artifact.genesis_keys,
     })
-}
-
-/// 仪式失败的原因。每一条都点名是哪一半材料出了问题。
-#[derive(Debug, thiserror::Error)]
-pub enum CeremonyError {
-    /// 一份没有条目的版本不是列表，所以仪式至少要一个 bootstrap 地址。
-    #[error(
-        "a genesis needs at least one --address: a version with no entries is not a bootstrap list"
-    )]
-    NoAddress,
-    /// 私钥文件已经存在：覆盖它就是销毁这个网络的根信任。
-    #[error(
-        "the secret file {path} already exists; refusing to overwrite the network's root of trust without --force"
-    )]
-    SecretExists {
-        /// 已经存在的路径。
-        path: String,
-    },
-    /// 操作系统随机源不可用。
-    #[error("the operating system random source is unavailable")]
-    Randomness,
-    /// 创世版本拼不起来。
-    #[error("cannot assemble the genesis version: {0}")]
-    Malformed(#[from] meshline_discovery::DiscoveryError),
-    /// 刚拼好的构件按节点的读法解不开（出现时说明编码与校验对不上）。
-    #[error("the genesis artifact this ceremony just built does not verify: {0}")]
-    Unverified(#[from] crate::NodeError),
-    /// 写盘失败。
-    #[error("cannot write {what} at {path}: {source}")]
-    Io {
-        /// 正在写的哪一半材料。
-        what: &'static str,
-        /// 目标路径。
-        path: String,
-        /// 底层错误。
-        #[source]
-        source: std::io::Error,
-    },
 }

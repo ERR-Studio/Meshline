@@ -7,7 +7,7 @@
 meshline --config <file>             # 启动；角色全部来自配置文件
 meshline check-config --config <file>  # 离线校验
 meshline init-keystore --config <file> # 首次生成身份（0600）
-meshline genesis --public <file> --secret <file> --peer <node-id> --address <multiaddr>  # 创世仪式
+meshline genesis --public <file> --secret <file> --entry <node-id>@<multiaddr>  # 创世仪式（≥3 条 --entry）
 ```
 
 没有 `--role`：角色是配置，不是命令行开关（`C-ROLE-1`）。

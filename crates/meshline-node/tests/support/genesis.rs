@@ -6,14 +6,19 @@ use std::path::Path;
 
 use meshline_core::NodeId;
 use meshline_discovery::Key;
-use meshline_node::ceremony::Request;
+use meshline_node::ceremony::{Entry, Request};
 use meshline_node::hex;
 use meshline_node::node::now_ms;
 use serde::Deserialize;
 
-/// 合成节点：一把固定种子派生出的合法 ed25519 公钥，当第一个 bootstrap 节点。
+/// 合成节点：一把固定种子派生出的合法 ed25519 公钥。`index` 不同就得到不同节点。
 pub fn peer() -> [u8; 32] {
-    Key::from_seed(&[0x37; 32]).public()
+    peer_at(0)
+}
+
+/// 第 `index` 个合成节点。
+pub fn peer_at(index: u8) -> [u8; 32] {
+    Key::from_seed(&[0x37 + index; 32]).public()
 }
 
 /// 一条永远拨不通、但身份完全对得上的地址：仪式只检查身份与语法，不检查可达性。
@@ -23,17 +28,29 @@ pub fn address(peer: [u8; 32]) -> String {
     format!("/ip4/127.0.0.1/tcp/1/p2p/{id}")
 }
 
-/// 在 `dir` 里跑一次仪式要用的输入。
+/// 在 `dir` 里跑一次仪式要用的输入：三个节点，各一条地址。
 pub fn request(dir: &Path, force: bool) -> Request {
-    let peer = peer();
     Request {
         public: dir.join("genesis.toml"),
         secret: dir.join("genesis.keys"),
-        peer,
-        addresses: vec![address(peer)],
+        entries: entries(0..3),
         issued_at: now_ms() / 1000,
         force,
     }
+}
+
+/// 由若干节点序号造出的条目。
+pub fn entries(indices: impl IntoIterator<Item = u8>) -> Vec<Entry> {
+    indices
+        .into_iter()
+        .map(|index| {
+            let peer = peer_at(index);
+            Entry {
+                peer,
+                addresses: vec![address(peer)],
+            }
+        })
+        .collect()
 }
 
 /// 公开构件的字段。

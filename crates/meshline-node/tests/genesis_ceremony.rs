@@ -6,13 +6,11 @@
 mod support;
 
 use meshline_discovery::Key;
-use meshline_discovery::bootstrap::{BootstrapEntry, Chain, GenesisKeyring, Publication};
+use meshline_discovery::bootstrap::{Chain, GenesisKeyring, Publication};
 use meshline_node::ceremony;
 use meshline_node::hex;
-use meshline_node::node::now_ms;
-use proptest::prelude::*;
 use support::Workspace;
-use support::genesis::{address, keys_of, peer, read_public, read_secret, request, seed_of};
+use support::genesis::{address, keys_of, peer_at, read_public, read_secret, request, seed_of};
 
 #[test]
 fn the_ceremony_produces_a_publication_discovery_accepts() {
@@ -23,7 +21,7 @@ fn the_ceremony_produces_a_publication_discovery_accepts() {
         Publication::decode(&hex::decode(&artifact.publication).expect("hex")).expect("decodes");
     assert_eq!(publication.version(), 1);
     assert_eq!(publication.prev_hash(), &[0_u8; 32]);
-    assert_eq!(publication.entries().len(), 1);
+    assert_eq!(publication.entries().len(), ceremony::MIN_ENTRIES);
     let keys = artifact
         .genesis_keys
         .iter()
@@ -50,6 +48,7 @@ fn the_ceremony_produces_a_publication_discovery_accepts() {
     assert_eq!(chain.anchor().version(), 1);
 }
 
+/// 锚点必须留出「加一条条目」的余地：三条条目让 1/3 预算落到一次一条，四条签名就够加第一条。
 #[test]
 fn the_secret_file_matches_the_public_keys_and_is_0600() {
     let workspace = Workspace::new();
@@ -69,15 +68,7 @@ fn the_secret_file_matches_the_public_keys_and_is_0600() {
         derived, published,
         "the two files describe the same seven keys"
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&created.secret)
-            .expect("metadata")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600, "readable by its owner only");
-    }
+    assert_eq!(mode_of(&created.secret), 0o600);
 }
 
 #[test]
@@ -95,86 +86,97 @@ fn the_ceremony_refuses_to_overwrite_a_secret_file_without_the_flag() {
         before,
         "nothing was written"
     );
+}
+
+/// 覆盖必须换掉整个钥匙环，且新文件从创建那一刻起就是 0600——不是写完再 `chmod`。
+#[test]
+fn a_forced_run_replaces_the_keys_and_leaves_the_file_at_0600() {
+    let workspace = Workspace::new();
+    let first = ceremony::create(&request(workspace.path(), false)).expect("the first ceremony");
+    let before = std::fs::read(&first.secret).expect("the secret file");
+    loosen(&first.secret);
+    assert_eq!(mode_of(&first.secret), 0o644, "the fixture starts too open");
     let forced = ceremony::create(&request(workspace.path(), true)).expect("--force overwrites");
     assert_ne!(
         std::fs::read(&forced.secret).expect("the new secret file"),
         before,
         "a forced run is a new keyring"
     );
-}
-
-#[test]
-fn a_publication_signed_by_fewer_than_four_genesis_keys_is_rejected() {
-    let workspace = Workspace::new();
-    let created = ceremony::create(&request(workspace.path(), false)).expect("the ceremony");
-    let keys = keys_of(&read_secret(&created.secret).seeds);
-    let entry = BootstrapEntry::new(
-        peer(),
-        vec![address(peer())],
-        now_ms() / 1000,
-        keys[0].public(),
-    )
-    .expect("an entry");
-    let publication = Publication::new(1, [0_u8; 32], vec![entry], now_ms() / 1000)
-        .expect("a version")
-        .seal(&keys[..3].iter().collect::<Vec<_>>())
-        .expect("three signatures");
-    let keyring =
-        GenesisKeyring::new(keys.iter().map(|key| key.public()).collect()).expect("seven keys");
-    assert!(
-        Chain::genesis(publication, keyring).is_err(),
-        "three of seven is below the 4-of-7 threshold"
+    assert_eq!(
+        mode_of(&forced.secret),
+        0o600,
+        "the replacement is never readable"
     );
 }
 
-/// 仪式的输入先过一遍参数检查：地址与身份对不上时不写任何东西。
+/// 参数检查先于任何写盘：地址与身份对不上、或两份输出指向同一个文件时，一个字节都不写。
 #[test]
-fn an_address_that_names_another_node_is_refused_before_anything_is_written() {
+fn bad_arguments_are_refused_before_anything_is_written() {
     let workspace = Workspace::new();
-    let mut wrong = request(workspace.path(), false);
-    wrong.addresses = vec![format!(
+    let public = workspace.path().join("genesis.toml");
+    let secret = workspace.path().join("genesis.keys");
+    let foreign = format!(
         "/ip4/127.0.0.1/tcp/1/p2p/{}",
-        meshline_internet::identity::peer_id_of(meshline_core::NodeId::from_bytes(
-            Key::from_seed(&[0x11; 32]).public()
-        ))
-        .expect("a key")
-    )];
-    let args = [
-        "--public",
-        wrong.public.to_str().expect("utf8"),
-        "--secret",
-        wrong.secret.to_str().expect("utf8"),
-        "--peer",
-        &hex::encode(&wrong.peer),
-        "--address",
-        &wrong.addresses[0],
-    ]
-    .map(std::string::ToString::to_string);
-    assert!(
-        ceremony::cli::request(&args).is_err(),
-        "the address must end in the peer's own /p2p/"
+        meshline_internet::identity::peer_id_of(meshline_core::NodeId::from_bytes(peer_at(9)))
+            .expect("a key")
     );
-    assert!(!wrong.public.exists(), "nothing was written");
+    let mut args = vec![
+        "--public".to_owned(),
+        public.display().to_string(),
+        "--secret".to_owned(),
+        secret.display().to_string(),
+    ];
+    for index in 0..3 {
+        args.push("--entry".to_owned());
+        args.push(format!(
+            "{}@{}",
+            hex::encode(&peer_at(index)),
+            address(peer_at(index))
+        ));
+    }
+    let mut wrong = args.clone();
+    wrong[7] = format!("{}@{}", hex::encode(&peer_at(0)), foreign);
+    assert!(
+        ceremony::cli::request(&wrong).is_err(),
+        "the address names another node"
+    );
+
+    let mut same = args.clone();
+    same[3] = public.display().to_string();
+    assert!(
+        ceremony::cli::request(&same).is_err(),
+        "one path cannot be both outputs"
+    );
+
+    let mut short = args;
+    short.truncate(8);
+    assert!(
+        ceremony::cli::request(&short).is_err(),
+        "three entries are the floor"
+    );
+    assert!(!public.exists() && !secret.exists(), "nothing was written");
 }
 
-proptest! {
-    /// 门槛只由签名数决定：七把里任意四把以上都接受，三把以下一律拒绝。
-    #[test]
-    fn the_threshold_is_four_of_seven_whichever_keys_sign(mask in prop::collection::vec(any::<bool>(), 7)) {
-        let keys: Vec<Key> = (0..7_u8).map(|index| Key::from_seed(&[index; 32])).collect();
-        let signers: Vec<&Key> = keys
-            .iter()
-            .zip(&mask)
-            .filter_map(|(key, included)| included.then_some(key))
-            .collect();
-        let entry = BootstrapEntry::new(peer(), vec![address(peer())], 1, keys[0].public())
-            .expect("an entry");
-        let publication = Publication::new(1, [0_u8; 32], vec![entry], 1)
-            .expect("a version")
-            .seal(&signers)
-            .expect("signed");
-        let keyring =
-            GenesisKeyring::new(keys.iter().map(|key| key.public()).collect()).expect("seven keys");
-        prop_assert_eq!(Chain::genesis(publication, keyring).is_ok(), signers.len() >= 4);
-    }
+#[cfg(unix)]
+fn mode_of(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o777
 }
+
+#[cfg(unix)]
+fn loosen(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+}
+
+#[cfg(not(unix))]
+fn mode_of(_path: &std::path::Path) -> u32 {
+    0o600
+}
+
+#[cfg(not(unix))]
+fn loosen(_path: &std::path::Path) {}

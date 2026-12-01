@@ -4,7 +4,7 @@
 //! meshline --config <file>             # 按配置文件启动，角色全部来自文件
 //! meshline check-config --config <file>
 //! meshline init-keystore --config <file>
-//! meshline genesis --public <path> --secret <path> --peer <node-id> --address <multiaddr>
+//! meshline genesis --public <path> --secret <path> --entry <node-id>@<multiaddr> ...
 //! ```
 //!
 //! 没有 `--role`：角色是配置，不是命令行开关（`C-ROLE-1`、ADR-0013 §1）。启动后打印启用的
@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use meshline_node::{Node, NodeConfig};
 
-const USAGE: &str = "usage: meshline [--config <path>] | check-config --config <path> | init-keystore --config <path> | genesis --public <path> --secret <path> --peer <node-id> --address <multiaddr> [--address ...] [--force]";
+const USAGE: &str = "usage: meshline [--config <path>] | check-config --config <path> | init-keystore --config <path> | genesis --public <path> --secret <path> --entry <node-id>@<multiaddr> [--entry ...] [--force]";
 
 fn main() -> ExitCode {
     match dispatch(std::env::args().skip(1).collect()) {
@@ -87,6 +87,11 @@ fn genesis(args: &[String]) -> Result<(), String> {
 
 fn check_config(path: &std::path::Path) -> Result<(), String> {
     let config = NodeConfig::load(path).map_err(|error| error.to_string())?;
+    // 创世材料也在这里验：`NodeConfig::load` 只读配置，不会打开 `[network].genesis`，所以一份缺签名
+    // 或写错的构件在只验配置的流程里是「通过」的——那正是运营者最容易被骗过的一步。
+    let chain = meshline_node::node::genesis::artifact(config.network.genesis.as_deref())
+        .and_then(|artifact| artifact.chain())
+        .map_err(|error| error.to_string())?;
     let roles = config
         .role_names()
         .iter()
@@ -94,7 +99,13 @@ fn check_config(path: &std::path::Path) -> Result<(), String> {
         .collect::<Vec<_>>()
         .join(", ");
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "config ok: {} roles [{roles}]", path.display());
+    let _ = writeln!(
+        out,
+        "config ok: {} roles [{roles}] genesis v{} with {} entries",
+        path.display(),
+        chain.latest().version(),
+        chain.entries(meshline_node::node::now_ms() / 1000).len()
+    );
     Ok(())
 }
 

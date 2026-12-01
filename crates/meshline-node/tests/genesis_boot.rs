@@ -34,8 +34,8 @@ async fn a_node_boots_from_the_public_artifact_alone() {
             .expect("the node starts from the public artifact");
         assert_eq!(
             node.join_report().bootstrap_entries,
-            1,
-            "the entry in the ceremony's artifact is the one discovery loaded"
+            meshline_node::ceremony::MIN_ENTRIES,
+            "the entries in the ceremony's artifact are the ones discovery loaded"
         );
         assert!(node.is_serving().await);
         node.shutdown().await.expect("clean shutdown");

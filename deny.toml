@@ -23,6 +23,10 @@ allow = [
     "BSD-3-Clause",
     "ISC",
     "Unicode-3.0",
+    # QUIC 传输链路上的 Zlib 许可证：libp2p-quic → quinn-proto[bloom] → fastbloom
+    # → hashbrown → foldhash。ADR-0004 要求 QUIC，而 quinn-proto 的 bloom 特性由
+    # libp2p-quic 强制启用，因此这个依赖无法去掉；Zlib 是 OSI 认可、FSF Free 的宽松许可证。
+    "Zlib",
 ]
 confidence-threshold = 0.9
 

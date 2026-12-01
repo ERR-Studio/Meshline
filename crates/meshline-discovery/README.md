@@ -70,8 +70,9 @@ let record_key = Key::from_seed(&seed);
 let keyring = GenesisKeyring::new(seven_public_keys)?;
 let chain = Chain::genesis(genesis_publication, keyring)?;
 
-// 2. 起节点（同一份 seed 决定 libp2p 身份）
-let mut discovery = Discovery::start_from_seed(&seed, internet_config, chain, policy).await?;
+// 2. 节点自己起通道并持有它（同一份 seed 决定 libp2p 身份），发现只拿同一个句柄
+let channel = Arc::new(InternetChannel::start_from_seed(&seed, internet_config).await?);
+let mut discovery = Discovery::attach(Arc::clone(&channel), chain, policy)?;
 
 // 3. 上一次会话留下的对端（可 0..n 条），然后入网
 discovery.remember(peer, addresses, now);
@@ -89,6 +90,11 @@ discovery.offer_publication(candidate, now)?;            // 6 小时一次的列
 
 `internet_config` 里 `DhtConfig::mode` 默认 `Auto`（确认外部地址后才转服务端，符合 `C-ROLE-3`）；
 只有确实对外可达的节点才应显式设成 `Server`。
+
+**传输归节点，发现借用它。** 单二进制产品里只能有一条 swarm、一个 libp2p 身份：节点起通道、用它
+收发消息，`Discovery::attach` 收的是同一个句柄。发现不会另起 swarm——`tests/discovery_transport.rs`
+里节点 A 只持有通道、没有任何发现实例，仍然能看到 B 拨进来的连接，就是这条的证明。
+`Discovery::start` 与 `start_from_seed` 保留给测试和独立跑的场合使用。
 
 ## 记录
 

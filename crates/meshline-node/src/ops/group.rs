@@ -8,6 +8,7 @@
 //! 用的是同一条路径，成员落后多少条都能追上。
 
 mod message;
+mod state;
 mod wire;
 
 use meshline_core::IdentityId;
@@ -38,7 +39,15 @@ impl Node {
         let group = Group::create(&owner, name, []);
         let id = group.id();
         let key = meshline_crypto::SenderKey::generate(id, 0)?;
-        self.groups.lock().await.insert(
+        let mut groups = self.groups.lock().await;
+        // 同名同群的标识是派生的，所以「再建一次」不是新建，而是同一个群：覆盖它会换掉版本号与
+        // 发送链，成员那边会拒绝后面的记录。已经在本端就拒绝，而不是悄悄把它重置成版本 1。
+        if groups.contains_key(&id) {
+            return Err(NodeError::DuplicateGroup {
+                group: hex::encode(id.as_bytes()),
+            });
+        }
+        groups.insert(
             id,
             HeldGroup {
                 group,
@@ -48,6 +57,8 @@ impl Node {
                 key: Some(key),
             },
         );
+        drop(groups);
+        self.publish_group_state(id).await?;
         for member in members {
             self.add_group_member(id, member).await?;
         }
@@ -135,6 +146,7 @@ impl Node {
         };
         // 被移出的人也要收到这条记录：他得知道自己已经不在群里，否则会继续往群里发。
         self.broadcast_log(id, removed).await?;
+        self.publish_group_state(id).await?;
         Ok(revision)
     }
 

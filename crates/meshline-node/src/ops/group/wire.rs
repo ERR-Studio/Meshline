@@ -7,11 +7,16 @@ use meshline_core::{IdentityId, NodeId};
 use meshline_crypto::{GroupId, SenderKeyDistribution};
 use meshline_message::{Group, GroupRecord};
 
+use std::collections::BTreeSet;
+
 use crate::error::NodeError;
 use crate::node::Node;
 use crate::node::groups::HeldGroup;
 use crate::wire::bytes::Reader;
 use crate::wire::bytes::put_bytes;
+
+/// 一条群记录流最多接受多少条记录。群管理是低频动作，超过它说明帧坏了或有人在构造。
+const MAX_RECORDS: usize = 4_096;
 
 /// 把「群主身份 + 群名 + 全部记录」编成一帧。
 ///
@@ -43,8 +48,15 @@ impl Node {
                 what: "a group name is not UTF-8",
             })?
             .to_owned();
-        let count = reader.u32()?;
-        let mut records = Vec::with_capacity(count as usize);
+        let count = reader.u32()? as usize;
+        // 计数来自不可信字节：先按「每条记录至少一个四字节长度前缀」核一遍剩余字节，再分配。
+        // 不核的话一个 `count = u32::MAX` 的空帧就能让本端去要 4 G 条记录的容量。
+        if count > MAX_RECORDS || count.saturating_mul(4) > reader.remaining() {
+            return Err(NodeError::Malformed {
+                what: "a group log declares more records than it carries",
+            });
+        }
+        let mut records = Vec::with_capacity(count);
         for _ in 0..count {
             records.push(GroupRecord::from_bytes(reader.bytes()?)?);
         }
@@ -55,10 +67,12 @@ impl Node {
         }
         let owner = self.identity_public_of(owner_id).await?;
         let id = GroupId::derive(&owner, &anchor);
-        let installed = {
+        let (fresh, joined) = {
             let mut groups = self.groups.lock().await;
             match groups.get_mut(&id) {
                 Some(held) => {
+                    let before: BTreeSet<IdentityId> =
+                        held.group.conversation().members().copied().collect();
                     for record in records {
                         if record.revision() <= held.group.revision() {
                             // 重复转发或旧记录：按版本号跳过，不报错。
@@ -67,11 +81,16 @@ impl Node {
                         held.group.apply(&record, &owner)?;
                         held.records.push(record);
                     }
-                    None
+                    let after: BTreeSet<IdentityId> =
+                        held.group.conversation().members().copied().collect();
+                    let joined: Vec<IdentityId> = after.difference(&before).copied().collect();
+                    (None, joined)
                 }
                 None => {
                     let group = Group::replay(&owner, &anchor, &records)?;
                     let key = meshline_crypto::SenderKey::generate(group.id(), 0)?;
+                    let members: Vec<IdentityId> =
+                        group.conversation().members().copied().collect();
                     groups.insert(
                         id,
                         HeldGroup {
@@ -82,21 +101,35 @@ impl Node {
                             key: Some(key),
                         },
                     );
-                    Some(id)
+                    (Some(id), members)
                 }
             }
         };
-        // 新装上的群：把自己的发送链起点交给其他成员，否则他们说不出「谁在说」。
-        if let Some(id) = installed {
-            let members: Vec<IdentityId> = self
-                .group(id)
+        // 被移出的人留着这个群：他发不出去（权限矩阵不给发布凭证），但群名与它名下的历史仍然
+        // 走得到——把群整个删掉，历史就在盘上却没有任何路径能打开它。
+        self.publish_group_state(id).await?;
+        // 新成员要拿到每个既有发送者的当前链，否则他们解不开老成员发来的消息。新装上的群对每个
+        // 成员都要发一遍；已有的群只发给刚加进来的人。
+        let targets = fresh.map_or(joined, |_| vec![]);
+        let targets = if fresh.is_some() {
+            self.groups
+                .lock()
                 .await
-                .map(|view| view.members.into_iter().collect())
-                .unwrap_or_default();
-            for member in members {
-                if member != self.identity() {
-                    self.share_chain(id, member).await?;
-                }
+                .get(&id)
+                .map(|held| {
+                    held.group
+                        .conversation()
+                        .members()
+                        .copied()
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        } else {
+            targets
+        };
+        for member in targets {
+            if member != self.identity() {
+                self.share_chain(id, member).await?;
             }
         }
         Ok(())

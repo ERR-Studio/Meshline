@@ -99,6 +99,12 @@ pub enum NodeError {
         /// 被问到的群标识。
         group: String,
     },
+    /// 这个群已经在本端了。「再建一次」不是新建，而是同一个群。
+    #[error("this node already holds group {group}")]
+    DuplicateGroup {
+        /// 被重复创建的群标识。
+        group: String,
+    },
     /// 本端没有这个身份的联系人记录。
     #[error("unknown contact {identity}")]
     UnknownContact {

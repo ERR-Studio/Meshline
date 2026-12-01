@@ -80,7 +80,10 @@ impl Node {
             .node
             .history_dir()
             .ok_or_else(|| NodeError::unsupported("the history directory", "node.data_dir"))?;
-        let history = crate::history::History::open(history_root)?;
+        let history = crate::history::History::open(history_root.clone())?;
+        // 群状态和历史放在一起：重启之后群还在，历史才走得到。
+        let groups_dir = crate::node::group_store::dir_for(&history_root);
+        let restored = crate::node::group_store::load(&groups_dir)?;
 
         // 4. 传输通道：角色决定它监听什么、是否提供中继。
         //
@@ -149,7 +152,13 @@ impl Node {
             ready_seen: Notify::new(),
             history,
             sent: std::sync::Mutex::new(crate::ops::history::SentIndex::default()),
-            groups: Mutex::new(BTreeMap::new()),
+            groups: Mutex::new(
+                restored
+                    .into_iter()
+                    .map(|held| (held.group.id(), held))
+                    .collect(),
+            ),
+            groups_dir,
             channels: Mutex::new(BTreeMap::new()),
             subscriptions: Mutex::new(BTreeMap::new()),
             discovery,
@@ -163,6 +172,8 @@ impl Node {
 
         node.announce_startup();
         node.spawn_serve().await;
+        // 重启之后发送链是新的：把它交给成员，否则他们说不出「谁在说」。
+        node.reshare_group_chains().await;
         Ok(node)
     }
 }

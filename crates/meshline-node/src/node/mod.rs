@@ -36,6 +36,7 @@ pub mod conversations;
 pub(crate) mod discovery;
 pub(crate) mod events;
 pub(crate) mod genesis;
+pub(crate) mod group_store;
 pub mod groups;
 mod introspect;
 
@@ -88,6 +89,8 @@ pub struct Node {
     pub(crate) sent: std::sync::Mutex<crate::ops::history::SentIndex>,
     /// 本端持有的群：群状态、群主签发过的记录与自己的发送链。
     pub(crate) groups: Mutex<BTreeMap<meshline_crypto::GroupId, groups::HeldGroup>>,
+    /// 群状态的落盘目录。群与历史一起活过重启。
+    pub(crate) groups_dir: std::path::PathBuf,
     pub(crate) channels: Mutex<BTreeMap<meshline_crypto::ChannelId, HeldChannel>>,
     pub(crate) subscriptions: Mutex<BTreeMap<meshline_crypto::ChannelId, SubscribedChannel>>,
     pub(crate) discovery: Discovery,

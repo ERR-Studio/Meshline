@@ -295,6 +295,13 @@
   `unwrap()` / `expect()`；确有必要的，注释必须写明哪条不变量让它安全。
 - **B10 依赖**：新增依赖须经 `cargo deny` 通过，并附一句加入理由。**密码学 crate 在加入前必须单独评审**
   （规格 §6、§9 第 5 项），不得因为「先跑起来」而引入未评审的密码库。
+  **链节点的许可证后果**：`chain/` 不是一个许可证。runtime 与 pallets 是 Apache-2.0（`sp-*`、
+  `frame-*`、`pallet-*` 只声明 Apache-2.0）；`chain/node` 链接的客户端 crate（`sc-service`、
+  `sc-network`、`sc-consensus-grandpa` 等 `sc-*`）只声明
+  `GPL-3.0-or-later WITH Classpath-exception-2.0`，没有 Apache-2.0 备选。Classpath 例外是为 Java
+  的 classpath 边界写的，**对 Rust 的静态链接不起作用**，因此**链节点二进制是 GPLv3 作品**，而
+  runtime 与 pallets 仍然只是 Apache-2.0。是否分发该二进制是项目所有者的打包决定，不是换依赖能
+  绕开的问题；详见 `chain/README.md` §Licensing 与 `chain/deny.toml` 的注释。
 - **B11 不安全的代码**：工作区禁止 `unsafe`（`unsafe_code = forbid`）。确需时先改这条规则与本规则，并在
   PR 里说明理由。
 - **B12 生成物**：不提交 `target/` 等生成物；`Cargo.lock` 要提交（这是可执行产物的仓库）。

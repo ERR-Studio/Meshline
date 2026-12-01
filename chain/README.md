@@ -169,6 +169,35 @@ Two things about the tool are deliberate:
 Neither `register_tombstone` nor `refund_escrow` has a benchmark definition yet. Their weights stay
 hand-counted — errors, writes and a balance transfer counted per access — until they get one.
 
+## Licensing
+
+The chain workspace is not one licence, and the split runs through the middle of it.
+
+**Apache-2.0:** the runtime and the pallets. Every `sp-*`, `frame-*` and `pallet-*` crate in this
+graph declares exactly `Apache-2.0`, so `chain/runtime` and `chain/pallets/*` are Apache-2.0 works.
+
+**GPLv3:** the node. The client crates the node links declare only
+`GPL-3.0-or-later WITH Classpath-exception-2.0` — `sc-service` 0.64, `sc-network` 0.62 and
+`sc-consensus-grandpa` 0.47, plus the rest of the `sc-*` train on top of them. There is no Apache-2.0
+alternative in those manifests to pick. `chain/node` links them into one executable, so **the chain
+node binary is a GPLv3 work**.
+
+The Classpath exception does not change that. It exists so Java can call a GPL library across a
+classpath boundary, where the calling code is a separate work; Rust links these crates statically into
+a single binary, and there is no boundary for the exception to protect. Reading it as "GPL, but it
+does not reach us" is the mistake this section exists to prevent: whoever distributes the node binary
+distributes a GPLv3 work under GPLv3's terms.
+
+That is the project owner's decision to make, not something a dependency change or a comment settles,
+and it is recorded here so nobody has to re-derive it from `cargo metadata` a year from now. Until it
+is decided, `chain/node` stays in the tree and stays buildable. If the answer is that no GPL binary may
+be shipped, the change is packaging — the node stays as source and its binary is not distributed — not
+a different dependency set.
+
+`cargo deny` enforces the licence facts rather than the decision: `chain/deny.toml` allows this one GPL
+expression because the `sc-*` crates cannot be admitted any other way, and the comment there says the
+same thing.
+
 ## Deviations, and what is still owed
 
 Two points where the code cannot follow ADR-0002 §4 rule 2 literally:

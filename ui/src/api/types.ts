@@ -22,7 +22,10 @@ export type Provenance = 'node' | 'stand-in';
 /** 角色快照。角色只可能来自配置文件或客户端默认值，没有「命令行开关」这个来源（C-ROLE-3）。 */
 export interface RoleSnapshot {
   readonly roles: readonly Role[];
-  readonly publicIp: string | null;
+  /** 配置里声明的第一条公网地址（multiaddr）；客户端角色没有。 */
+  readonly publicAddress: string | null;
+  /** 配置里的人类可读标签，例如 `home-server`。 */
+  readonly profileName: string | null;
   /** 角色取自哪个文件；默认角色时为平台默认路径。 */
   readonly source: string;
   /** `default` 表示文件不存在、按普通用户设备的默认角色启动。 */

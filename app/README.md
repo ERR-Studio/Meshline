@@ -29,30 +29,37 @@ runner 上失败。
 
 ## 角色配置
 
-角色只从配置文件来，没有命令行开关，也没有第二个入口（C-ROLE-3、C-ROLE-6）。
+角色只从配置文件来，没有 `--role` 这类开关，也没有第二个入口（C-ROLE-1、C-ROLE-3）。格式按
+ADR-0013（`docs/decisions/0013-role-config.md`）。
 
-- 路径：环境变量 `MESHLINE_CONFIG`；没设置时用平台默认位置：
-  - Linux：`$XDG_CONFIG_HOME/meshline/config.toml`，否则 `~/.config/meshline/config.toml`
-  - macOS：`~/Library/Application Support/meshline/config.toml`
-  - Windows：`%APPDATA%\meshline\config.toml`
-- 文件不存在：按普通用户设备的默认角色（`client`）启动，界面显示「默认值」。
-- 文件存在但读不动、TOML 写错、出现未知字段、角色名未知、启用了需要公网地址的角色却没配
-  `public_ip`：**报错并在启动页显示原因**。不退回一个猜出来的角色——那会让一台本该转发或存储的
-  服务器悄悄降级。
+找文件顺序：
+
+1. `--config <path>`（或 `--config=<path>`）；
+2. 环境变量 `MESHLINE_CONFIG`；
+3. 平台默认位置，用户级优先于系统级：
+   - Linux：`$XDG_CONFIG_HOME/meshline/config.toml`（否则 `~/.config/meshline/config.toml`），其次 `/etc/meshline/config.toml`
+   - macOS：`~/Library/Application Support/Meshline/config.toml`，其次 `/Library/Application Support/Meshline/config.toml`
+   - Windows：`%APPDATA%\Meshline\config.toml`，其次 `%PROGRAMDATA%\Meshline\config.toml`
+
+文件一个都找不到：按普通用户设备的默认角色（`client`）启动，界面显示「默认值」。文件存在却读不出来：
+**报错并在启动页显示原因**，绝不退回一个猜出来的角色——那会让一台本该转发或存储的服务器悄悄降级。
 
 ```toml
-# 普通用户设备：什么都不写就是这个结果
-roles = ["client"]
+schema_version = 1
+profile_name   = "home-server"
 
-# 自有服务器：公网地址 + 转发 + 存储
+[node]
 roles = ["client", "relay", "storage"]
-public_ip = "203.0.113.7"
+
+[network]
+public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 ```
 
-**格式是临时的。** 规格 §9 第 12 项（角色配置文件的格式与配置项）还没有 ADR，所以这里只认
-`roles` / `public_ip` 两个键，并且严格解析（`deny_unknown_fields`）：ADR 定稿后出现的键会当场报错，
-不会被静默忽略。角色的语义（哪些角色存在、谁需要公网地址、编译进来哪些能力）直接取自
-`meshline-node` 的类型，不在外壳里重写一遍。
+外壳按需读取，只认四样东西：`schema_version`、`profile_name`、`[node].roles`、`[network].public_addresses`。
+整份 schema 的校验属于 `meshline-node check-config`（ADR-0013 §3），外壳不重做一遍——否则同一份文件会有
+两套判定，节点接受的配置可能被界面拒绝。外壳自己只拒绝三种情况：TOML 读不出来、`schema_version`
+不认识、启用了需要公网地址的角色却没有地址（与 `Role::needs_public_address` 一致）。角色的语义（四个
+角色、谁需要公网地址、编译进来哪些能力）直接取自 `meshline-node` 的类型。
 
 ## ClientApi 接缝
 

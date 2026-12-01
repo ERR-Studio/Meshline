@@ -1,15 +1,16 @@
-//! 角色配置读取（规格「统一二进制与角色配置」、C-ROLE-3、C-ROLE-6）。
+//! 角色配置读取（ADR-0013、C-ROLE-3、C-ROLE-6）。
 //!
-//! 路径只来自环境变量 `MESHLINE_CONFIG` 或平台默认位置；没有命令行开关，也没有第二个入口。
-//! 文件不存在时按普通用户设备的默认角色启动，文件存在但读不动时**报错而不是猜**——退回客户端
-//! 角色会让一台本该转发或存储的服务器悄悄降级。
+//! 路径按 ADR-0013 §1 的顺序找：`--config <path>` 最优先，其次是环境变量 `MESHLINE_CONFIG`，
+//! 再是平台默认位置（用户级优先于系统级）。**角色只能来自配置文件**：外壳没有、也不接受
+//! `--role` 这类开关（C-ROLE-1）。
 //!
-//! 文件格式是临时的：规格 §9 第 12 项「角色配置文件的格式与配置项」还没有 ADR，这里只认一个最小
-//! 子集（`roles`、`public_ip`），并且严格解析（未知字段即失败），这样 ADR 定稿后不会出现「文件里
-//! 写了配置却被静默忽略」。角色的语义本身来自 `meshline-node`，本模块只负责把文本变成角色集合。
+//! 解析是「按需读取」而不是「完整校验」：ADR-0013 §3 把整份 schema 的校验交给
+//! `meshline-node check-config`，外壳只读它要显示的两项（`[node].roles`、`[network].public_addresses`）。
+//! 如果外壳也做严格校验，同一份文件就会有两套判定，节点接受的配置可能被界面拒绝——那正是
+//! C-ROLE-2 不允许的分叉。外壳自己只拒绝三种情况：TOML 读不出来、`schema_version` 不认识、
+//! 以及启用了需要公网地址的角色却没有地址（与 `Role::needs_public_address` 一致，ADR-0013 §3）。
 
-use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use meshline_node::{Role, RoleConfig};
 use serde::Deserialize;
@@ -17,30 +18,58 @@ use serde::Deserialize;
 use crate::client::api::ClientApiError;
 use crate::client::types::{RoleOrigin, RoleSnapshot};
 
-/// 指向角色配置文件的环境变量。
-pub const CONFIG_ENV: &str = "MESHLINE_CONFIG";
+use self::paths::{CONFIG_ENV, explicit_path, platform_paths};
 
-/// 配置文件里允许出现的键。
+pub mod paths;
+
+/// 这份代码认识的 schema 版本。不认识的版本直接拒绝，不猜测字段含义。
+const SCHEMA_VERSION: u32 = 1;
+
+/// ADR-0013 的配置形状里，外壳关心的那几项。未列出的键留给节点。
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RoleFile {
-    roles: Option<Vec<String>>,
-    public_ip: Option<String>,
+struct ConfigFile {
+    schema_version: Option<u32>,
+    profile_name: Option<String>,
+    node: Option<NodeSection>,
+    network: Option<NetworkSection>,
 }
 
-/// 读取角色。文件不存在走默认角色，其余失败一律上报。
+#[derive(Debug, Deserialize)]
+struct NodeSection {
+    roles: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NetworkSection {
+    public_addresses: Option<Vec<String>>,
+}
+
+/// 读取角色。文件都不存在时按普通用户设备的默认角色启动；其余失败一律上报。
 ///
 /// # Errors
 ///
-/// 配置文件存在但读不出来、TOML 语法错误、出现未知字段、角色名未知，或启用了需要公网地址的角色
-/// 却没有配 `public_ip` 时，返回 [`ClientApiErrorKind::ConfigInvalid`]。
+/// 配置文件存在但读不出来、TOML 语法错误、`schema_version` 不认识、角色名未知，或启用了需要
+/// 公网地址的角色却没有 `[network].public_addresses` 时，返回
+/// [`ClientApiErrorKind::ConfigInvalid`]。
 ///
 /// [`ClientApiErrorKind::ConfigInvalid`]: crate::client::api::ClientApiErrorKind::ConfigInvalid
 pub fn load() -> Result<RoleSnapshot, ClientApiError> {
-    let path = config_path()?;
-    match std::fs::read_to_string(&path) {
+    if let Some(explicit) = explicit_path() {
+        return read(&explicit);
+    }
+    let candidates = platform_paths()?;
+    for candidate in &candidates {
+        if candidate.exists() {
+            return read(candidate);
+        }
+    }
+    let path = candidates.first().cloned().unwrap_or_default();
+    Ok(default_snapshot(&path))
+}
+
+fn read(path: &Path) -> Result<RoleSnapshot, ClientApiError> {
+    match std::fs::read_to_string(path) {
         Ok(text) => parse(&text, &path.display().to_string()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(default_snapshot(&path)),
         Err(error) => Err(ClientApiError::config_invalid(format!(
             "读不了角色配置 {}：{error}",
             path.display()
@@ -50,11 +79,19 @@ pub fn load() -> Result<RoleSnapshot, ClientApiError> {
 
 /// 把配置文本解析成角色快照。与文件系统无关，便于测试。
 fn parse(text: &str, source: &str) -> Result<RoleSnapshot, ClientApiError> {
-    let file: RoleFile = toml::from_str(text)
+    let file: ConfigFile = toml::from_str(text)
         .map_err(|error| ClientApiError::config_invalid(format!("{source}：{error}")))?;
 
+    if let Some(version) = file.schema_version
+        && version != SCHEMA_VERSION
+    {
+        return Err(ClientApiError::config_invalid(format!(
+            "{source}：schema_version = {version}，只认识 {SCHEMA_VERSION}"
+        )));
+    }
+
     let mut config = RoleConfig::client();
-    for key in file.roles.unwrap_or_default() {
+    for key in file.node.and_then(|node| node.roles).unwrap_or_default() {
         let role = role_from_key(&key).ok_or_else(|| {
             ClientApiError::config_invalid(format!(
                 "{source}：未知角色 {key}，只接受 client / relay / storage / bootstrap"
@@ -63,19 +100,14 @@ fn parse(text: &str, source: &str) -> Result<RoleSnapshot, ClientApiError> {
         config = config.with_role(role);
     }
 
-    let public_ip = match file.public_ip.as_deref() {
-        Some(raw) => Some(raw.parse::<IpAddr>().map_err(|error| {
-            ClientApiError::config_invalid(format!(
-                "{source}：public_ip {raw} 不是合法地址（{error}）"
-            ))
-        })?),
-        None => None,
-    };
-
+    let addresses = file
+        .network
+        .and_then(|network| network.public_addresses)
+        .unwrap_or_default();
     for role in config.roles() {
-        if role.needs_public_address() && public_ip.is_none() {
+        if role.needs_public_address() && addresses.is_empty() {
             return Err(ClientApiError::config_invalid(format!(
-                "{source}：角色 {} 要求公网地址，但 public_ip 没有配置",
+                "{source}：角色 {} 要求公网地址，但 [network].public_addresses 是空的",
                 role_key(*role)
             )));
         }
@@ -87,7 +119,8 @@ fn parse(text: &str, source: &str) -> Result<RoleSnapshot, ClientApiError> {
             .iter()
             .map(|role| role_key(*role).to_owned())
             .collect(),
-        public_ip: public_ip.map(|ip| ip.to_string()),
+        public_address: addresses.into_iter().next(),
+        profile_name: file.profile_name,
         source: source.to_owned(),
         origin: RoleOrigin::File,
     })
@@ -102,38 +135,11 @@ fn default_snapshot(path: &Path) -> RoleSnapshot {
             .iter()
             .map(|role| role_key(*role).to_owned())
             .collect(),
-        public_ip: None,
+        public_address: None,
+        profile_name: None,
         source: path.display().to_string(),
         origin: RoleOrigin::Default,
     }
-}
-
-fn config_path() -> Result<PathBuf, ClientApiError> {
-    if let Some(explicit) = std::env::var_os(CONFIG_ENV) {
-        return Ok(PathBuf::from(explicit));
-    }
-    platform_default().ok_or_else(|| {
-        ClientApiError::config_invalid(format!(
-            "既没有设置 {CONFIG_ENV}，也找不到平台默认的配置目录"
-        ))
-    })
-}
-
-fn platform_default() -> Option<PathBuf> {
-    let file = "config.toml";
-    if cfg!(windows) {
-        let base = PathBuf::from(std::env::var_os("APPDATA")?);
-        return Some(base.join("meshline").join(file));
-    }
-    if cfg!(target_os = "macos") {
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        return Some(home.join("Library/Application Support/meshline").join(file));
-    }
-    let base = match std::env::var_os("XDG_CONFIG_HOME") {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
-    };
-    Some(base.join("meshline").join(file))
 }
 
 /// 角色的配置写法。名字与 `meshline_node::Role` 一一对应，不另立一套。

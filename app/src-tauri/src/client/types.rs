@@ -32,8 +32,10 @@ pub enum Provenance {
 pub struct RoleSnapshot {
     /// 已启用的角色，客户端始终在其中。
     pub roles: Vec<String>,
-    /// 配置里声明的公网地址。
-    pub public_ip: Option<String>,
+    /// 配置里声明的第一条公网地址（multiaddr）。
+    pub public_address: Option<String>,
+    /// 配置里的人类可读标签，只用于显示。
+    pub profile_name: Option<String>,
     /// 角色取自哪个路径。
     pub source: String,
     /// 来源方式。

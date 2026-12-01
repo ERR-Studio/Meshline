@@ -29,8 +29,10 @@ onMounted(() => {
         <dd class="mono">{{ role?.source }}</dd>
         <dt>来源方式</dt>
         <dd>{{ role?.origin === 'file' ? '配置文件' : '普通用户设备的默认值' }}</dd>
+        <dt>配置名</dt>
+        <dd>{{ role?.profileName ?? '未命名' }}</dd>
         <dt>公网地址</dt>
-        <dd class="mono">{{ role?.publicIp ?? '未配置（客户端角色）' }}</dd>
+        <dd class="mono">{{ role?.publicAddress ?? '未配置（客户端角色）' }}</dd>
         <dt>编译进来的能力</dt>
         <dd>{{ startup?.capabilities.length ?? 0 }} 项：{{ startup?.capabilities.join('、') }}</dd>
       </dl>

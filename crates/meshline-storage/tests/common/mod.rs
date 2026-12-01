@@ -3,12 +3,16 @@
 //! 这里的密封器**不是加密**：它逐字节异或，只为验证接线与顺序。真实加密由 `meshline-crypto`
 //! 在规格 §9#5 的 ADR 落地后提供。
 #![allow(dead_code)]
+#![allow(unused_imports)]
 
 pub mod cluster;
 pub mod flaky;
 pub mod harness;
 pub mod identity;
+pub mod scratch;
 pub mod wire;
+
+pub use scratch::Scratch;
 
 use std::sync::{Arc, Mutex};
 

@@ -1,62 +1,27 @@
-//! 帧的编解码。
+//! 帧的解码：只接受一帧，长度前缀与字节数必须相符。
 //!
-//! 编码只产出一帧；解码只接受一帧。两条硬边界都在这里：帧长有一个上界（[`MAX_FRAME`]），并且
-//! 长度前缀必须与正文实际字节数相符——否则一帧可以声称自己很短、实际很长，或者反过来。
+//! 两条硬边界都在这里：帧长有一个上界（[`MAX_FRAME`]），并且长度前缀必须与正文实际字节数相符
+//! ——否则一帧可以声称自己很短、实际很长，或者反过来。
+//!
+//! 分段帧的正文次序与整片帧一致，只是在摘要之后多一个八字节的分段描述（段号、段数、整片字节
+//! 数），取段请求把这两个数换成（段号、接收上限）。
 
 use super::{
     HEAD_LEN, OVERHEAD,
     kind::{
-        KIND_ABSENT, KIND_BYTES, KIND_CORRUPT, KIND_DELETE, KIND_GET, KIND_PUT, KIND_REFUSED,
-        KIND_STORED, ShardProof,
+        KIND_ABSENT, KIND_BYTES, KIND_CHUNK, KIND_COMMIT, KIND_CORRUPT, KIND_DELETE, KIND_GET,
+        KIND_GET_CHUNK, KIND_PUT, KIND_PUT_CHUNK, KIND_REFUSED, KIND_STORED,
     },
     malformed,
     shape::ShardFrame,
-    wire::{Reader, VERSION, key_bytes},
+    wire::{Reader, VERSION},
 };
 use crate::StorageError;
 
 /// 单帧字节上界：一片的上限加上全部定长开销。
 pub const MAX_FRAME: usize = crate::stripe::MAX_SHARD_BYTES + OVERHEAD;
 
-fn write_proof(out: &mut Vec<u8>, proof: &ShardProof) {
-    out.extend_from_slice(proof.device.as_bytes());
-    out.extend_from_slice(&proof.signature);
-}
-
 impl ShardFrame {
-    /// 编成一帧。
-    ///
-    /// # Errors
-    ///
-    /// 分片字节超过一帧的预算时返回错误：超界要在本端拒绝，而不是让对方去处理一个它无法安全
-    /// 分配的长度。
-    pub fn encode(&self) -> Result<Vec<u8>, StorageError> {
-        let kind = self.kind();
-        let mut body = Vec::with_capacity(OVERHEAD);
-        if let Some(key) = Some(self.key()) {
-            body.extend_from_slice(&key_bytes(key));
-        }
-        body.extend_from_slice(self.nonce());
-        if let Some(digest) = self.digest() {
-            body.extend_from_slice(digest.as_bytes());
-        }
-        if let Some(refusal) = self.refusal() {
-            body.push(refusal.code());
-        }
-        write_proof(&mut body, self.proof());
-        body.extend_from_slice(self.body());
-
-        if HEAD_LEN + body.len() > MAX_FRAME {
-            return Err(malformed("the shard is too large for one frame"));
-        }
-        let len = u32::try_from(body.len()).map_err(|_| malformed("the shard is too large"))?;
-        let mut out = Vec::with_capacity(HEAD_LEN + body.len());
-        out.extend_from_slice(&[kind, VERSION]);
-        out.extend_from_slice(&len.to_be_bytes());
-        out.extend_from_slice(&body);
-        Ok(out)
-    }
-
     /// 解回一帧。
     ///
     /// # Errors
@@ -83,44 +48,114 @@ impl ShardFrame {
         }
         let mut reader = Reader::new(body);
         let frame = match kind {
-            KIND_PUT | KIND_BYTES => {
+            KIND_PUT | KIND_BYTES | KIND_PUT_CHUNK | KIND_CHUNK => {
                 let key = reader.key()?;
                 let nonce = reader.nonce()?;
                 let digest = reader.digest()?;
+                let meta = match kind {
+                    KIND_PUT_CHUNK | KIND_CHUNK => Some(reader.meta()?),
+                    _ => None,
+                };
                 let proof = reader.proof()?;
-                let body = reader.rest();
-                if kind == KIND_PUT {
-                    Self::Put {
+                let payload = reader.rest();
+                match (kind, meta) {
+                    (KIND_PUT, _) => Self::Put {
                         key,
                         nonce,
                         digest,
-                        body,
+                        body: payload,
+                        proof,
+                    },
+                    (KIND_BYTES, _) => Self::Bytes {
+                        key,
+                        nonce,
+                        digest,
+                        body: payload,
+                        proof,
+                    },
+                    (KIND_PUT_CHUNK, Some(meta)) => Self::PutChunk {
+                        key,
+                        nonce,
+                        digest,
+                        meta,
+                        body: payload,
+                        proof,
+                    },
+                    (_, Some(meta)) => Self::Chunk {
+                        key,
+                        nonce,
+                        digest,
+                        meta,
+                        body: payload,
+                        proof,
+                    },
+                    (_, None) => {
+                        return Err(malformed("a chunk frame carried no chunk description"));
+                    }
+                }
+            }
+            KIND_GET | KIND_GET_CHUNK => {
+                let key = reader.key()?;
+                let nonce = reader.nonce()?;
+                let digest = reader.digest()?;
+                if kind == KIND_GET {
+                    let proof = reader.proof()?;
+                    reader.done("a request carried unexpected trailing bytes")?;
+                    Self::Get {
+                        key,
+                        nonce,
+                        digest,
                         proof,
                     }
                 } else {
-                    Self::Bytes {
+                    let (index, max_body) = reader.wide()?;
+                    let proof = reader.proof()?;
+                    reader.done("a chunk request carried unexpected trailing bytes")?;
+                    Self::GetChunk {
                         key,
                         nonce,
                         digest,
-                        body,
+                        index,
+                        max_body,
                         proof,
                     }
                 }
             }
-            KIND_GET => Self::Get {
-                key: reader.key()?,
-                nonce: reader.nonce()?,
-                digest: reader.digest()?,
-                proof: reader.proof()?,
-            },
-            KIND_DELETE | KIND_STORED | KIND_ABSENT | KIND_CORRUPT => {
+            KIND_COMMIT => {
+                let key = reader.key()?;
+                let nonce = reader.nonce()?;
+                let digest = reader.digest()?;
+                let meta = reader.meta()?;
+                let proof = reader.proof()?;
+                reader.done("a commit carried unexpected trailing bytes")?;
+                Self::Commit {
+                    key,
+                    nonce,
+                    digest,
+                    meta,
+                    proof,
+                }
+            }
+            KIND_STORED => {
+                let key = reader.key()?;
+                let nonce = reader.nonce()?;
+                let durable = reader.flag()?;
+                let proof = reader.proof()?;
+                reader.done("a stored reply carried unexpected trailing bytes")?;
+                Self::Stored {
+                    key,
+                    nonce,
+                    durable,
+                    proof,
+                }
+            }
+            KIND_DELETE | KIND_ABSENT | KIND_CORRUPT => {
                 let key = reader.key()?;
                 let nonce = reader.nonce()?;
                 let proof = reader.proof()?;
                 reader.done("a reply carried unexpected trailing bytes")?;
                 match kind {
                     KIND_DELETE => Self::Delete { key, nonce, proof },
-                    KIND_STORED => Self::Stored { key, nonce, proof },
                     KIND_ABSENT => Self::Absent { key, nonce, proof },
                     _ => Self::Corrupt { key, nonce, proof },
                 }

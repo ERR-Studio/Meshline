@@ -91,6 +91,20 @@ impl NodeSection {
         }
     }
 
+    /// 分片仓库目录：与密钥文件放在同一目录下的 `shards/`。
+    ///
+    /// 与联系人簿同一个理由：一处备份就带走身份、联系人和活得过重启的分片。密钥路径没有父目录
+    /// 时退回工作目录下的 `shards/`，而不是悄悄退回一张内存表。
+    #[must_use]
+    pub fn shards_dir(&self) -> Option<PathBuf> {
+        let key = self.key_path()?;
+        Some(
+            key.parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .map_or_else(|| PathBuf::from("shards"), |dir| dir.join("shards")),
+        )
+    }
+
     /// 联系人簿路径：与密钥文件放在同一目录，这样一处备份就带走身份与联系人。
     #[must_use]
     pub fn contacts_path(&self) -> Option<PathBuf> {

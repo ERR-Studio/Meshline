@@ -17,11 +17,12 @@ use crate::{
     ids::{BlobIdSource, CountingBlobIds},
     ledger::{ManagedObject, ObjectLedger},
     manifest::ObjectManifest,
+    memory::InMemoryShardStore,
     peers::{FixedPeers, PeerSet},
     placement::NodeCapacity,
     read_path,
     reed_solomon::ReedSolomon,
-    store::{InMemoryShardStore, ShardStore},
+    store::ShardStore,
     write_path::ContentSealer,
 };
 

@@ -95,7 +95,6 @@ impl Node {
 
         // 5. 存储服务：真分片、真搬运。落点每次写入时按联系人簿重算。
         let keystore = Arc::new(keystore);
-        let policy = config.erasure_policy_for_profile()?;
         let storage = match plane {
             Some(plane) => plane,
             None => Arc::new(crate::storage::assembly::for_node(
@@ -103,9 +102,7 @@ impl Node {
                 channel.clone(),
                 Arc::clone(&contacts),
                 Arc::clone(&keystore),
-                policy,
-                crate::storage::quota_for(config.storage.capacity_gib),
-                config.storage.enabled,
+                &config,
             )?),
         };
 

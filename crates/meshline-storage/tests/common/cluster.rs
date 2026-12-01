@@ -50,6 +50,7 @@ pub fn serve_rogue(endpoint: Arc<Endpoint>, auth: Arc<Auth>) -> tokio::task::Joi
                 &wrong,
                 &nonce,
                 &digest,
+                &[1],
             );
             let Ok(proof) = auth.prove(&transcript) else {
                 continue;
@@ -57,6 +58,7 @@ pub fn serve_rogue(endpoint: Arc<Endpoint>, auth: Arc<Auth>) -> tokio::task::Joi
             let reply = ShardFrame::Stored {
                 key: wrong,
                 nonce,
+                durable: true,
                 proof,
             };
             if let Ok(bytes) = reply.encode() {

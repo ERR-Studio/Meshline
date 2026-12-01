@@ -1,7 +1,8 @@
 //! 对象的存放与取回：本端账本 + 按清单重建。
 //!
-//! 写入的收尾在这里把 `durable` 改写成**这次写入的真实结果**：分片真的落到了别的节点上并
-//! 被确认，才算持久；否则一次失败之后 `is_durable()` 立刻变回假。
+//! 写入的收尾在这里把 `durable` 改写成**这次写入的真实结果**：每一片都必须落在活得过重启的
+//! 仓库里——本端盘上，或者对端在回执里签下「已落盘」的那一片上；否则一次失败之后
+//! `is_durable()` 立刻变回假。
 
 use std::sync::atomic::Ordering;
 
@@ -66,20 +67,20 @@ impl StoragePlane {
 
     /// 按最近一次写入的结果改写 `durable`。
     ///
-    /// 判据只有一条：**每一片都落在活得过重启的仓库里**。本端仓库自己回答这一点（内存表答否）；
-    /// 落在别处的分片一律答否——协议里没有对端的持久性声明，一个确认只说明「我收到了」，不说明
-    /// 「我重启之后还在」。分片落盘之后，这条就会开始说真话。
+    /// 判据只有一条：**每一片都落在活得过重启的仓库里**，而且是逐片问出来的。本端的分片问本端
+    /// 仓库（盘上答真、内存表答否），别处的分片问对端——只认它在「收下了」回执里签下的持久性
+    /// 声明。没有声明的地方一律答假：一个确认只说明「我收到了」，不说明「我重启之后还在」。
     pub(super) fn record(&self, manifest: Option<&ObjectManifest>) {
-        let Some(local) = self.local else {
+        let Some(routed) = &self.routed else {
+            self.durable.store(false, Ordering::Relaxed);
             return;
         };
-        let survives = self.shards.survives_restart();
         let everywhere_durable = manifest.is_some_and(|manifest| {
-            manifest
-                .stripes
-                .iter()
-                .flat_map(|stripe| &stripe.slots)
-                .all(|slot| slot.node == local && survives)
+            manifest.stripes.iter().all(|stripe| {
+                stripe.slots.iter().all(|slot| {
+                    routed.holds_durably(&slot.node, &manifest.key(stripe.index, slot.index))
+                })
+            })
         });
         self.durable.store(everywhere_durable, Ordering::Relaxed);
     }

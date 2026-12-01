@@ -1,0 +1,52 @@
+//! 失败值的封装。UI 只按 `kind` 分支，不去解析后端文案。
+
+import type { ClientApiErrorKind, ClientApiFailure } from './types';
+
+const KIND_DETAIL: Record<ClientApiErrorKind, string> = {
+  'node-not-wired': '这件事需要真实节点，当前外壳里的客户端是明确标注的替身实现',
+  'shell-unavailable': '界面没有运行在 Tauri 外壳里，取不到任何后端',
+  'not-found': '所要的会话或消息不在当前数据里',
+  'config-invalid': '角色配置文件读不出来，或写的内容不合法',
+  'invalid-request': '调用参数不合法',
+};
+
+/** 一次 ClientApi 调用的失败，保留 kind 与操作名，便于界面给出确定文案。 */
+export class ClientApiFailureError extends Error {
+  readonly failure: ClientApiFailure;
+
+  constructor(failure: ClientApiFailure) {
+    super(`${failure.operation}: ${failure.detail}`);
+    this.name = 'ClientApiFailureError';
+    this.failure = failure;
+  }
+}
+
+/** 把 `invoke` 抛出的任意值收成受检的失败值。无法识别的异常按「没接上节点」处理，不当作成功。 */
+export function normalizeFailure(operation: string, cause: unknown): ClientApiFailure {
+  if (typeof cause === 'object' && cause !== null) {
+    const kind = (cause as { kind?: unknown }).kind;
+    if (typeof kind === 'string' && kind in KIND_DETAIL) {
+      const detail = (cause as { detail?: unknown }).detail;
+      return {
+        kind: kind as ClientApiErrorKind,
+        operation,
+        detail: typeof detail === 'string' ? detail : KIND_DETAIL[kind as ClientApiErrorKind],
+      };
+    }
+  }
+  return {
+    kind: 'node-not-wired',
+    operation,
+    detail: typeof cause === 'string' ? cause : KIND_DETAIL['node-not-wired'],
+  };
+}
+
+/** 失败值的用户可读文案。 */
+export function describeFailure(failure: ClientApiFailure): string {
+  return failure.detail;
+}
+
+/** 把任意异常收成失败值。 */
+export function failureOf(operation: string, cause: unknown): ClientApiFailure {
+  return cause instanceof ClientApiFailureError ? cause.failure : normalizeFailure(operation, cause);
+}

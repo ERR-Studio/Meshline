@@ -8,7 +8,9 @@
 //!   也没有任何方法产出发送句柄或发布凭证：订阅者在类型上就没有发送路径（C-CONV-3）。
 
 use meshline_core::IdentityId;
-use meshline_crypto::{Channel, ChannelId, ChannelKey, ChannelPost, Identity, IdentityPublic};
+use meshline_crypto::{
+    Channel, ChannelId, ChannelKey, ChannelPost, ChannelPublisher, Identity, IdentityPublic,
+};
 
 use crate::{
     conversation::{Conversation, ConversationKind, Publisher},
@@ -19,13 +21,12 @@ use super::{Outbound, check_kind};
 
 /// Channel 所有者侧的发布句柄。
 ///
-/// 句柄借用所有者密钥：没有密钥就构造不出来，密钥也不离开应用。
+/// 句柄借用所有者身份与频道，两者都不离开应用；频道本身不被句柄吞掉，所以同一个频道可以
+/// 反复发布任意多条消息，每次发布由发布权柄现铸一张一次性凭证。
 pub struct ChannelOutlet<'a> {
     conversation: Conversation,
     me: IdentityId,
-    owner: &'a Identity,
-    channel: Channel,
-    counter: u64,
+    publisher: ChannelPublisher<'a>,
     subscribers: Vec<IdentityId>,
 }
 
@@ -38,7 +39,7 @@ impl<'a> ChannelOutlet<'a> {
     pub fn new(
         conversation: Conversation,
         publisher: Publisher,
-        channel: Channel,
+        channel: &'a Channel,
         owner: &'a Identity,
         subscribers: Vec<IdentityId>,
     ) -> Result<Self, MessageError> {
@@ -56,12 +57,16 @@ impl<'a> ChannelOutlet<'a> {
                 action: crate::conversation::Permission::Publish,
             });
         }
+        let authority =
+            ChannelPublisher::new(channel, owner).map_err(|_| MessageError::NotPermitted {
+                actor: owner.id(),
+                kind: conversation.kind(),
+                action: crate::conversation::Permission::Publish,
+            })?;
         Ok(Self {
             conversation,
             me: owner.id(),
-            owner,
-            channel,
-            counter: 0,
+            publisher: authority,
             subscribers,
         })
     }
@@ -69,7 +74,7 @@ impl<'a> ChannelOutlet<'a> {
     /// 频道标识。
     #[must_use]
     pub const fn channel_id(&self) -> ChannelId {
-        self.channel.id()
+        self.publisher.channel_id()
     }
 }
 
@@ -94,8 +99,7 @@ impl Outbound for ChannelOutlet<'_> {
     }
 
     fn ciphertext(&mut self, payload: &[u8]) -> Result<Vec<u8>, MessageError> {
-        let post = self.channel.post(self.owner, self.counter, payload)?;
-        self.counter += 1;
+        let post = self.publisher.publish(payload)?;
         Ok(post.to_bytes()?)
     }
 }

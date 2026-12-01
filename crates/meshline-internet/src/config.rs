@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use libp2p::Multiaddr;
 
+use crate::dht::DhtConfig;
 use crate::policy::DialPolicy;
 
 /// 单帧默认上限。64 KiB 是 QUIC 单流一次写入的合理上界，且远小于任何链路的内存预算。
@@ -51,6 +52,8 @@ pub struct InternetConfig {
     pub policy: DialPolicy,
     /// 单帧上限。
     pub max_frame: usize,
+    /// DHT 参数（ADR-0012）。
+    pub dht: DhtConfig,
 }
 
 impl InternetConfig {
@@ -62,6 +65,7 @@ impl InternetConfig {
             relay: RelayMode::Disabled,
             policy: DialPolicy::default(),
             max_frame: DEFAULT_MAX_FRAME,
+            dht: DhtConfig::default(),
         }
     }
 
@@ -85,6 +89,13 @@ impl InternetConfig {
     #[must_use]
     pub fn with_policy(mut self, policy: DialPolicy) -> Self {
         self.policy = policy;
+        self
+    }
+
+    /// 覆盖 DHT 参数。
+    #[must_use]
+    pub fn with_dht(mut self, dht: DhtConfig) -> Self {
+        self.dht = dht;
         self
     }
 }

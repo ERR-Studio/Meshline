@@ -1,0 +1,125 @@
+/* 空状态 */
+
+.empty {
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  justify-items: center;
+  flex: 1;
+  padding: 32px;
+  text-align: center;
+}
+
+.empty__title {
+  font-weight: 650;
+}
+
+.empty__hint {
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.empty__glyph {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+/* 设置与联系人 */
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.card h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.role-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.tabs button[aria-current='true'] {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.field input {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.qr-slot {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  width: 196px;
+  height: 196px;
+  margin: 14px 0 4px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  padding: 12px;
+}
+

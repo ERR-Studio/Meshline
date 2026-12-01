@@ -1,0 +1,43 @@
+/* 侧栏底部：替身来源 + 当前角色 */
+
+.sidebar__foot {
+  margin-top: auto;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.role-badge {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.role-badge__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.role-badge__value {
+  margin: 4px 0 0;
+  font-weight: 650;
+}
+
+.role-badge .role-list {
+  margin-top: 6px;
+}
+
+.role-badge__source {
+  margin: 6px 0 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+

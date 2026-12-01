@@ -293,7 +293,7 @@ fn a_channel_grant_reaches_only_the_addressed_device() {
     ));
 
     let post = channel
-        .post(&owner.identity, 1, b"release notes")
+        .post(&owner.identity, b"release notes")
         .expect("post");
     assert_eq!(
         post.read(owner.identity.public(), &key, 0).expect("read"),

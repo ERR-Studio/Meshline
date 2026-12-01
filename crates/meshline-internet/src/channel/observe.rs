@@ -7,6 +7,7 @@ use meshline_core::NodeId;
 use meshline_transport::{ChannelError, ChannelKind};
 
 use super::InternetChannel;
+use crate::dht::DhtHandle;
 use crate::identity::peer_id_of;
 use crate::plan::{DialPlan, Path};
 use crate::wait;
@@ -32,6 +33,15 @@ impl InternetChannel {
         self.inner
             .as_ref()
             .map(|started| started.shared.local_peer_base58())
+    }
+
+    /// DHT 句柄；未启动时为 `None`。
+    ///
+    /// 发现引擎用它存取记录、登记 bootstrap 地址、读路由表。句柄与帧通道共用同一条 swarm 和
+    /// 同一个身份，不需要第二套连接。
+    #[must_use]
+    pub fn dht(&self) -> Option<DhtHandle> {
+        self.inner.as_ref().map(|started| started.dht.clone())
     }
 
     /// 本端监听地址。

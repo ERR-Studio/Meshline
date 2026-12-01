@@ -1,0 +1,172 @@
+name: client
+
+# 只覆盖客户端外壳：UI 与 Tauri 打包。Rust 工作区的五道门禁在 ci.yml，互不干扰。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ui/**'
+      - 'app/**'
+      - '.github/workflows/client.yml'
+  pull_request:
+    paths:
+      - 'ui/**'
+      - 'app/**'
+      - '.github/workflows/client.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ui:
+    name: ui (typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: pnpm typecheck
+        run: pnpm typecheck
+
+      - name: pnpm test
+        run: pnpm test
+
+      - name: pnpm build
+        run: pnpm build
+
+      - name: file size guard (200 soft target, 1000 hard limit)
+        working-directory: .
+        run: |
+          hard=0
+          while IFS= read -r file; do
+            lines=$(wc -l <"$file" | tr -d ' ')
+            if [ "$lines" -gt 1000 ]; then
+              echo "FAIL $file: $lines lines exceeds the hard limit of 1000"
+              hard=$((hard + 1))
+            elif [ "$lines" -gt 200 ]; then
+              echo "WARN $file: $lines lines exceeds the soft target of 200"
+            fi
+          done < <(git ls-files -- 'ui/**/*.ts' 'ui/**/*.vue' 'ui/**/*.css' 'app/**/*.rs')
+          [ "$hard" -eq 0 ]
+
+      - name: record bundle size
+        working-directory: .
+        run: |
+          total=$(du -sb ui/dist | cut -f1)
+          js=$(find ui/dist -name '*.js' -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+          css=$(find ui/dist -name '*.css' -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+          {
+            echo "### ui bundle size"
+            echo ""
+            echo "| asset | bytes | MiB |"
+            echo "| --- | --- | --- |"
+            echo "| js | $js | $(awk -v v="$js" 'BEGIN {printf "%.2f", v/1048576}') |"
+            echo "| css | $css | $(awk -v v="$css" 'BEGIN {printf "%.2f", v/1048576}') |"
+            echo "| ui/dist total | $total | $(awk -v v="$total" 'BEGIN {printf "%.2f", v/1048576}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+  app:
+    name: app (tauri linux build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: install tauri linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: pnpm install (ui)
+        run: pnpm --dir ui install --frozen-lockfile
+
+      - name: pnpm install (app)
+        run: pnpm --dir app install --frozen-lockfile
+
+      - name: cargo fmt --check (app)
+        working-directory: app/src-tauri
+        run: cargo fmt --check
+
+      - name: cargo clippy (app)
+        working-directory: app/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test (app)
+        working-directory: app/src-tauri
+        run: cargo test
+
+      - name: install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.2
+
+      - name: cargo deny check (app workspace)
+        # 外壳是独立 workspace，根工作区的 deny 扫描不到它；这里用同一份 deny.toml
+        # 对它的依赖树做许可证、来源与安全公告检查（B10）。
+        run: cargo deny --manifest-path app/src-tauri/Cargo.toml --config deny.toml check
+
+      - name: pnpm tauri build (deb)
+        working-directory: app
+        # 打包阶段 Tauri 会从 GitHub 拉一个预编译的 GStreamer 插件并校验哈希；这一步偶发下载
+        # 损坏（本地也遇到过一次），重试一次即可。真正的编译错误会连续失败两次，不会被掩盖。
+        run: |
+          pnpm tauri build --bundles deb || {
+            echo "::warning::bundling failed once, retrying (the bundler fetches a prebuilt gst asset)"
+            pnpm tauri build --bundles deb
+          }
+
+      - name: record packaged artifact size
+        working-directory: .
+        run: |
+          binary=app/src-tauri/target/release/meshline-app
+          deb=$(find app/src-tauri/target/release/bundle/deb -name '*.deb' | head -1)
+          {
+            echo "### packaged artifact"
+            echo ""
+            echo "| artifact | bytes | MiB |"
+            echo "| --- | --- | --- |"
+            echo "| meshline-app (binary) | $(stat -c%s "$binary") | $(awk -v v="$(stat -c%s "$binary")" 'BEGIN {printf "%.2f", v/1048576}') |"
+            echo "| $(basename "$deb") | $(stat -c%s "$deb") | $(awk -v v="$(stat -c%s "$deb")" 'BEGIN {printf "%.2f", v/1048576}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshline-linux-deb
+          path: app/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error

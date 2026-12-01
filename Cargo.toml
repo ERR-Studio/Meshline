@@ -1,5 +1,8 @@
 [workspace]
 resolver = "2"
+# 桌面外壳是独立 workspace：Tauri 需要 webkit2gtk 等系统库，混进来会让本工作区的
+# fmt / clippy / test 门禁依赖系统库。chain/ 与它同理，由 P6 引入。
+exclude = ["app/src-tauri", "chain"]
 members = [
     "crates/meshline-core",
     "crates/meshline-crypto",
@@ -32,6 +35,7 @@ libp2p = { version = "0.57", default-features = false, features = [
     "ping",
     "dcutr",
     "relay",
+    "kad",
     "macros",
 ] }
 libp2p-stream = "0.5.0-alpha"

@@ -69,9 +69,11 @@ flowchart TD
 | `meshline-incentive` | 链客户端 + 贡献事件 |
 | `meshline-node` | 角色配置与服务装配；所有角色运行的唯一二进制 |
 
-Tauri 客户端 crate 有意缺席：它由 P7 引入，届时工作区变为十一个 crate。在此之前，
-`meshline-node` 是唯一的可执行产物，P1–P6 的全部能力都装配进它，靠配置决定启用哪些职责。
-不得为 relay 或 storage 角色单独编译另一份二进制。
+Tauri 客户端外壳（`app/`）由 P7 引入，但**不在这个 workspace 里**：它依赖 webkit2gtk 等系统库，
+混进来会让本文件的 fmt / clippy / test 门禁在没有系统库的机器上失败。它是一个独立 workspace，
+根 `Cargo.toml` 用 `exclude` 明确排除。工作区因此仍是这十个 crate，`meshline-node` 依旧是唯一的
+可执行产物，P1–P6 的全部能力都装配进它，靠配置决定启用哪些职责。不得为 relay 或 storage 角色单独
+编译另一份二进制。
 
 ## 依赖方向
 
@@ -81,6 +83,7 @@ flowchart BT
     crypto["meshline-crypto"] --> core
     transport["meshline-transport"] --> core
     discovery["meshline-discovery"] --> core
+    discovery --> internet
     incentive["meshline-incentive"] --> core
     internet["meshline-internet"] --> core
     internet --> transport
@@ -106,9 +109,14 @@ flowchart BT
 规则可以逐条核对：
 
 - `meshline-core` 是唯一的叶子，不依赖工作区内的任何其他 crate。
-- `meshline-crypto`、`meshline-transport`、`meshline-discovery`、`meshline-incentive` 只依赖 core。
+- `meshline-crypto`、`meshline-transport`、`meshline-incentive` 只依赖 core。
 - `meshline-internet` 与 `meshline-local-link` 依赖 core + transport：互联网打洞与本地链路是
   `Channel` 抽象下的两种实现，不是唯二实现。
+- `meshline-discovery` 依赖 core + internet。DHT 行为必须活在同一份 swarm 里：一个节点只有
+  **一个** libp2p 身份、一组连接，发现的键空间与打洞直连的端点因此是同一个节点。为此定位成
+  「发现挂在互联网通道之上」，而不是让 internet 反向依赖 discovery（那会形成环），也不是各建一条
+  swarm（那会让节点出现两套身份）。记录语义、bootstrap 版本链、查询策略仍在 discovery，
+  internet 只提供 `kad` 行为与记录存取句柄。
 - `meshline-message` 依赖 core + transport + crypto，`meshline-storage` 依赖 core + incentive；两者互为平级。
   message 依赖 crypto 是因为它必须**先封装再上路**：正文与信封字段都由 `meshline_crypto` 的
   `Sealer` 封好之后才交给账本与通道，封装不能挪到别的 crate 里做。
@@ -116,9 +124,13 @@ flowchart BT
   由 `meshline-node` 在装配时注入链客户端的实现。少了这条边，替换链客户端不会牵动消息层。
 - `meshline-node` 依赖其余全部 crate，且没有任何 crate 依赖 `meshline-node`。
 
-两条不可回退的规则：
+三条不可回退的规则：
 
 - 没有任何 crate 依赖 `meshline-node`。装配只发生在最外层，装配逻辑不得被下层反向引用。
+  唯一例外是应用边界本身：`app/` 的桌面外壳依赖 `meshline-node`，因为它就是那个「最外层」——
+  它不是库 crate，没有任何东西依赖它，它只把真正的节点装进窗口里。角色词汇、`needs_public_address`
+  与 `Capability::COMPILED_IN` 从节点取，不在外壳里重写一遍，否则 C-ROLE-2 说的「两套代码线」
+  就会从角色规则这里长出来。
 - `meshline-message` 与 `meshline-storage` 之间没有编译期依赖。两者协作走内容存放接缝：
   `meshline_core::service::ContentStore` 定义在 core，由 `meshline-node` 在启动时注入具体实现。
   storage 在 P5 实现它，message 只持有它；换掉 storage 的内部实现不迫使 message 改代码。
@@ -130,6 +142,7 @@ flowchart BT
 | 接缝 | 所在 crate | 等待的 ADR |
 | --- | --- | --- |
 | `Channel` trait | `meshline-transport` | §9#3 NAT 打洞的可靠性 |
+| bootstrap 版本链与发现记录 | `meshline-discovery` | §9#11 DHT 算法与 bootstrap 列表维护（已由 ADR-0012 定案） |
 | DHT 路由与 bootstrap 维护 | `meshline-discovery` | §9#11 DHT 算法与 bootstrap 列表维护 |
 | 纠删编码参数 | `meshline-storage` | §9#4 纠删编码参数如何选取 |
 | 密钥与元数据封装 | `meshline-crypto` | §9#5 密码算法与吊销传播、§9#8 元数据保护机制 |

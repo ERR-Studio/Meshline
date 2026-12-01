@@ -136,6 +136,7 @@ async fn a_delete_request_is_refused_rather_than_honoured() {
         delete.key(),
         delete.nonce(),
         &ShardDigest::from_bytes([0_u8; 16]),
+        &delete.signed_tail(),
     );
     let proper = ShardProof {
         device: cluster.a_auth.device(),

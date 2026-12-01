@@ -49,6 +49,7 @@ async fn a_node_that_does_not_serve_refuses_instead_of_going_silent() {
                         &key(0),
                         &[4_u8; 16],
                         &ShardDigest::of(b"not for you"),
+                        &[],
                     ),
                 ),
             },

@@ -1,38 +1,37 @@
 //! 帧的形状与只读访问。
 //!
-//! 八种用途共用一套定长字段：键、随机数、可选摘要、可选正文、签名；用途决定谁在场。
+//! 每种用途共用一套定长字段：键、随机数、可选摘要、可选分段描述、可选正文、签名；用途决定
+//! 谁在场。[`ShardFrame::signed_tail`] 给出这一帧里**除摘要之外**被签名覆盖的那些字段，签名
+//! 因此不会漏掉分段号、段数或持久性声明。
 
 use crate::{shard::ShardDigest, store::ShardKey};
 
 use super::NONCE_LEN;
-use super::kind::{
-    KIND_ABSENT, KIND_BYTES, KIND_CORRUPT, KIND_DELETE, KIND_GET, KIND_PUT, KIND_REFUSED,
-    KIND_STORED, Refusal, ShardProof,
-};
+use super::kind::{ChunkMeta, Refusal, ShardProof};
 
-/// 一片分片在链路上的一句话。
+/// 一帧的来源或去向。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ShardFrame {
-    /// 请替我存下这一片。
+    /// 请替我存下这一片（整片一帧）。
     Put {
         /// 寻址键。
         key: ShardKey,
         /// 本次请求的随机数。
         nonce: [u8; NONCE_LEN],
-        /// 分片字节的摘要，收件端据此核对。
+        /// 整片的摘要，收件端据此核对。
         digest: ShardDigest,
         /// 分片字节。
         body: Vec<u8>,
         /// 发送方的设备签名。
         proof: ShardProof,
     },
-    /// 把这一片给我。
+    /// 把这一片给我（整片一帧）。
     Get {
         /// 寻址键。
         key: ShardKey,
         /// 本次请求的随机数。
         nonce: [u8; NONCE_LEN],
-        /// 请求方期望的摘要：对端只能按它回应，给了别的字节就会被拒收。
+        /// 请求方期望的摘要。
         digest: ShardDigest,
         /// 发送方的设备签名。
         proof: ShardProof,
@@ -46,22 +45,24 @@ pub enum ShardFrame {
         /// 发送方的设备签名。
         proof: ShardProof,
     },
-    /// 收下了。
+    /// 收下了。`durable` 表示这一片此刻是否在活得过重启的仓库里。
     Stored {
         /// 寻址键。
         key: ShardKey,
         /// 对应请求的随机数。
         nonce: [u8; NONCE_LEN],
+        /// 收件端签下的持久性声明。
+        durable: bool,
         /// 收件端的设备签名。
         proof: ShardProof,
     },
-    /// 这就是那一片。
+    /// 这就是那一片（整片一帧）。
     Bytes {
         /// 寻址键。
         key: ShardKey,
         /// 对应请求的随机数。
         nonce: [u8; NONCE_LEN],
-        /// 分片字节的摘要。
+        /// 整片的摘要。
         digest: ShardDigest,
         /// 分片字节。
         body: Vec<u8>,
@@ -97,101 +98,62 @@ pub enum ShardFrame {
         /// 收件端的设备签名。
         proof: ShardProof,
     },
-}
-
-impl ShardFrame {
-    /// 用途码。签名覆盖它，所以回执不能被当成请求重放。
-    #[must_use]
-    pub const fn kind(&self) -> u8 {
-        match self {
-            Self::Put { .. } => KIND_PUT,
-            Self::Get { .. } => KIND_GET,
-            Self::Delete { .. } => KIND_DELETE,
-            Self::Stored { .. } => KIND_STORED,
-            Self::Bytes { .. } => KIND_BYTES,
-            Self::Absent { .. } => KIND_ABSENT,
-            Self::Refused { .. } => KIND_REFUSED,
-            Self::Corrupt { .. } => KIND_CORRUPT,
-        }
-    }
-
-    /// 是否是一条回执（回执不会被当成请求处理）。
-    #[must_use]
-    pub const fn is_reply(&self) -> bool {
-        self.kind() >= KIND_STORED
-    }
-
-    /// 寻址键。
-    #[must_use]
-    pub const fn key(&self) -> &ShardKey {
-        match self {
-            Self::Put { key, .. }
-            | Self::Get { key, .. }
-            | Self::Delete { key, .. }
-            | Self::Stored { key, .. }
-            | Self::Bytes { key, .. }
-            | Self::Absent { key, .. }
-            | Self::Refused { key, .. }
-            | Self::Corrupt { key, .. } => key,
-        }
-    }
-
-    /// 随机数。
-    #[must_use]
-    pub const fn nonce(&self) -> &[u8; NONCE_LEN] {
-        match self {
-            Self::Put { nonce, .. }
-            | Self::Get { nonce, .. }
-            | Self::Delete { nonce, .. }
-            | Self::Stored { nonce, .. }
-            | Self::Bytes { nonce, .. }
-            | Self::Absent { nonce, .. }
-            | Self::Refused { nonce, .. }
-            | Self::Corrupt { nonce, .. } => nonce,
-        }
-    }
-
-    /// 这一帧的签名。
-    #[must_use]
-    pub const fn proof(&self) -> &ShardProof {
-        match self {
-            Self::Put { proof, .. }
-            | Self::Get { proof, .. }
-            | Self::Delete { proof, .. }
-            | Self::Stored { proof, .. }
-            | Self::Bytes { proof, .. }
-            | Self::Absent { proof, .. }
-            | Self::Refused { proof, .. }
-            | Self::Corrupt { proof, .. } => proof,
-        }
-    }
-
-    /// 这一帧里的摘要；没有摘要的用途返回 `None`。
-    #[must_use]
-    pub const fn digest(&self) -> Option<ShardDigest> {
-        match self {
-            Self::Put { digest, .. } | Self::Get { digest, .. } | Self::Bytes { digest, .. } => {
-                Some(*digest)
-            }
-            _ => None,
-        }
-    }
-
-    /// 分片字节；没有正文的用途返回空切片。
-    #[must_use]
-    pub fn body(&self) -> &[u8] {
-        match self {
-            Self::Put { body, .. } | Self::Bytes { body, .. } => body,
-            _ => &[],
-        }
-    }
-
-    /// 拒绝理由；不是拒绝帧时返回 `None`。
-    #[must_use]
-    pub const fn refusal(&self) -> Option<Refusal> {
-        match self {
-            Self::Refused { refusal, .. } => Some(*refusal),
-            _ => None,
-        }
-    }
+    /// 存下这一片的一段。
+    PutChunk {
+        /// 寻址键。
+        key: ShardKey,
+        /// 本次请求的随机数。
+        nonce: [u8; NONCE_LEN],
+        /// **整片**的摘要。
+        digest: ShardDigest,
+        /// 这一段在整片里的位置。
+        meta: ChunkMeta,
+        /// 这一段的字节。
+        body: Vec<u8>,
+        /// 发送方的设备签名。
+        proof: ShardProof,
+    },
+    /// 给我这一片的第几段；`max_body` 是请求方能接下的最大正文。
+    GetChunk {
+        /// 寻址键。
+        key: ShardKey,
+        /// 本次请求的随机数。
+        nonce: [u8; NONCE_LEN],
+        /// 请求方期望的**整片**摘要。
+        digest: ShardDigest,
+        /// 第几段。
+        index: u16,
+        /// 请求方一帧能接下的最大正文。
+        max_body: u32,
+        /// 发送方的设备签名。
+        proof: ShardProof,
+    },
+    /// 分段都齐了，请核对整片摘要并落盘。
+    Commit {
+        /// 寻址键。
+        key: ShardKey,
+        /// 本次请求的随机数。
+        nonce: [u8; NONCE_LEN],
+        /// **整片**的摘要。
+        digest: ShardDigest,
+        /// 这一片一共几段、多少字节。
+        meta: ChunkMeta,
+        /// 发送方的设备签名。
+        proof: ShardProof,
+    },
+    /// 这就是那一片的第几段。
+    Chunk {
+        /// 寻址键。
+        key: ShardKey,
+        /// 对应请求的随机数。
+        nonce: [u8; NONCE_LEN],
+        /// 整片的摘要。
+        digest: ShardDigest,
+        /// 这一段在整片里的位置。
+        meta: ChunkMeta,
+        /// 这一段的字节。
+        body: Vec<u8>,
+        /// 收件端的设备签名。
+        proof: ShardProof,
+    },
 }

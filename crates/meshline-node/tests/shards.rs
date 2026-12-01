@@ -78,11 +78,11 @@ async fn a_writes_an_object_whose_shards_land_on_b_and_reads_it_back() {
 
         assert_eq!(pair.b().storage().shards().len().expect("len"), on_b.len());
         assert_eq!(pair.a.storage().shards().len().expect("len"), on_a.len());
-        // 分布是真的，但持久还不是：分片落在两个进程的内存表里，重启就没了。协议里没有对端的
-        // 持久性声明，所以只要有一片在别处，`durable` 就必须说假话。
+        // 两边都把分片写到了盘上，而且对端在「收下了」回执里签了「已落盘」：这一整份对象因此
+        // 真的是持久的。这是 `durable` 第一次说真话——本端那几片问本端盘，B 那几片问 B 的签名。
         assert!(
-            !pair.a.storage().is_durable(),
-            "a peer's in-process table is not a store that survives a restart"
+            pair.a.storage().is_durable(),
+            "every shard is on a store that survives a restart, on both sides"
         );
         let counts = pair.a.storage().counts().expect("A has a remote leg");
         assert!(counts.puts >= 1, "the write did reach the peer");

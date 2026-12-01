@@ -1,4 +1,4 @@
-//! 请求端：一次搬一片。
+//! 请求端：一片一片地经一条 [`Channel`] 把分片放到别的节点、再从那里取回。
 //!
 //! 三种失败在这里被分开对待，因为它们在读取路径上的含义完全不同：
 //!
@@ -11,8 +11,12 @@
 //!
 //! 回执必须在返回任何字节之前通过两道关：签名属于本端信任的那台设备，且字节的摘要等于**请求
 //! 方自己**给的期望值。对端因此无法用一段自洽的错误内容换取读取路径的信任。
+//!
+//! 一片超过链路单帧上限时，搬运分几帧走（[`super::chunked`]）。对端在「收下了」回执里签下的
+//! 持久性声明被记在这里：它是 [`ShardStore::holds_durably`] 对远端分片的唯一依据。
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -26,14 +30,7 @@ use super::{
     pending::Pending,
     policy::{Counters, Counts, RequestPolicy},
 };
-use crate::{StorageError, shard::ShardDigest};
-
-/// 一次往返的三种收场：等到回执、可以重试、不重试的错误。
-enum Round {
-    Waited(Option<ShardFrame>),
-    Retry,
-    Fatal,
-}
+use crate::store::ShardKey;
 
 /// 经一条 [`Channel`] 把分片放到别的节点、再从那里取回。
 pub struct RemoteShardStore {
@@ -45,6 +42,8 @@ pub struct RemoteShardStore {
     pub(super) counters: Counters,
     pub(super) serial: AtomicU64,
     pub(super) down: Mutex<BTreeMap<NodeId, Instant>>,
+    /// 对端签下过「这一片在我的盘上」的键。
+    pub(super) durable: Mutex<BTreeSet<(NodeId, ShardKey)>>,
 }
 
 impl RemoteShardStore {
@@ -65,6 +64,7 @@ impl RemoteShardStore {
             counters: Counters::default(),
             serial: AtomicU64::new(0),
             down: Mutex::new(BTreeMap::new()),
+            durable: Mutex::new(BTreeSet::new()),
         })
     }
 
@@ -99,92 +99,45 @@ impl RemoteShardStore {
         nonce
     }
 
-    pub(super) async fn exchange_with(
-        &self,
-        node: &NodeId,
-        request: &ShardFrame,
-        reply_bytes: usize,
-    ) -> Result<ShardFrame, StorageError> {
-        if self.is_down(node) {
-            Counters::bump(&self.counters.unreachable);
-            return Err(StorageError::Unreachable {
-                node: *node,
-                attempts: 0,
-            });
-        }
-        let payload = request.encode()?;
-        if payload.len() > self.channel.max_payload() {
-            return Err(StorageError::Store {
-                reason: "the shard does not fit in one frame of this channel",
-            });
-        }
-        let mut attempt = 0_u8;
-        loop {
-            attempt = attempt.saturating_add(1);
-            let wait = self.pending.open(*request.nonce(), *node)?;
-            // 一次尝试的预算是**整段往返**：拨号、开流、写、等回执都算在里面。只掐回执的话，一个
-            // 卡在拨号或写上的对端会让这次搬运永远等下去，重试与「不可达」都轮不到。
-            let round = async {
-                match self.channel.send(node, &payload).await {
-                    Ok(_) => Round::Waited(wait.await.ok()),
-                    Err(error) if error.is_channel_failure() => Round::Retry,
-                    Err(_) => Round::Fatal,
-                }
-            };
-            // 往返两端都要算：请求发出去，回执再把一片字节带回来。取回一片时回执比请求大得多，
-            // 只按请求大小定预算，慢链路上的取回会被判成失联。
-            let budget = self.policy.budget_for(payload.len().max(reply_bytes));
-            match tokio::time::timeout(budget, round).await {
-                Ok(Round::Waited(Some(reply))) => return Ok(reply),
-                Ok(Round::Fatal) => {
-                    self.pending.close(request.nonce());
-                    return Err(StorageError::Store {
-                        reason: "the channel refused the shard frame itself",
-                    });
-                }
-                Ok(Round::Waited(None) | Round::Retry) | Err(_) => {}
-            }
-            self.pending.close(request.nonce());
-            if attempt >= self.policy.attempts {
-                Counters::bump(&self.counters.unreachable);
-                self.mark_down(node);
-                return Err(StorageError::Unreachable {
-                    node: *node,
-                    attempts: attempt,
-                });
-            }
-            Counters::bump(&self.counters.retries);
+    /// 一段分片在一条链路上能占的正文预算。
+    ///
+    /// 取通道单帧上限与协议上限的较小者，再扣掉帧的定长开销与分段描述。小于一字节的链路没有
+    /// 意义，所以下限是一。
+    pub(super) fn body_limit(&self) -> usize {
+        let frame_limit = self.channel.max_payload().min(frame::MAX_FRAME);
+        frame_limit
+            .saturating_sub(frame::OVERHEAD + frame::ChunkMeta::LEN)
+            .max(1)
+    }
+
+    /// 记下对端对某一片的持久性声明。
+    pub(super) fn record_durable(&self, node: &NodeId, key: &ShardKey, durable: bool) {
+        let Ok(mut set) = self.durable.lock() else {
+            return;
+        };
+        if durable {
+            set.insert((*node, *key));
+        } else {
+            set.remove(&(*node, *key));
         }
     }
 
-    /// 回执的身份关：签名必须来自本端信任的那台设备，且只对得上这次请求。
-    pub(super) async fn check_proof(
+    /// 一条入站回执是不是「收下了」；不是就换成对应的错误。
+    pub(super) fn expect_stored(
         &self,
         node: &NodeId,
-        request: &ShardFrame,
-        digest: &ShardDigest,
+        key: &ShardKey,
         reply: &ShardFrame,
-    ) -> Result<(), StorageError> {
-        if reply.key() != request.key() {
-            return Err(StorageError::Frame {
-                reason: "the reply names a different shard key",
-            });
-        }
-        if reply.nonce() != request.nonce() {
-            return Err(StorageError::Frame {
-                reason: "the reply names a different request",
-            });
-        }
-        let signed = frame::transcript(reply.kind(), reply.key(), reply.nonce(), digest);
-        let standing = self.auth.standing(node, &signed, reply.proof()).await;
-        if standing.is_trusted() {
-            Ok(())
-        } else {
-            Counters::bump(&self.counters.untrusted);
-            Err(StorageError::Untrusted {
-                node: *node,
-                reason: standing.reason(),
-            })
+    ) -> Result<bool, crate::StorageError> {
+        match reply {
+            ShardFrame::Stored { durable, .. } => Ok(*durable),
+            ShardFrame::Refused { refusal, .. } => Err(self.refused(node, *refusal)),
+            ShardFrame::Corrupt { .. } => {
+                Err(crate::StorageError::DigestMismatch { index: key.index })
+            }
+            _ => Err(crate::StorageError::Frame {
+                reason: "the peer answered a put with the wrong reply",
+            }),
         }
     }
 }

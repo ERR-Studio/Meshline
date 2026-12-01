@@ -8,6 +8,6 @@ mod frame;
 mod observed;
 mod queue;
 
-pub use frame::{MessagePort, NodeFrame, ShardPort};
+pub use frame::{MessagePort, NodeFrame, ReplyPort, ShardPort};
 pub use observed::{Direction, Observation, ObservedChannel};
 pub use queue::InboxQueue;

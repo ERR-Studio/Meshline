@@ -48,6 +48,7 @@ fn everything() -> Vec<ShardFrame> {
         ShardFrame::Stored {
             key,
             nonce: nonce(4),
+            durable: true,
             proof: proof(8),
         },
         ShardFrame::Bytes {
@@ -180,10 +181,10 @@ fn a_frame_over_the_limit_is_rejected_before_parsing() {
 #[test]
 fn the_transcript_separates_kinds_keys_and_nonces() {
     let digest = ShardDigest::of(b"x");
-    let a = transcript(KIND_PUT, &key(0), &nonce(1), &digest);
-    let b = transcript(KIND_GET, &key(0), &nonce(1), &digest);
-    let c = transcript(KIND_PUT, &key(1), &nonce(1), &digest);
-    let d = transcript(KIND_PUT, &key(0), &nonce(2), &digest);
+    let a = transcript(KIND_PUT, &key(0), &nonce(1), &digest, &[]);
+    let b = transcript(KIND_GET, &key(0), &nonce(1), &digest, &[]);
+    let c = transcript(KIND_PUT, &key(1), &nonce(1), &digest, &[]);
+    let d = transcript(KIND_PUT, &key(0), &nonce(2), &digest, &[]);
     assert_ne!(a, b);
     assert_ne!(a, c);
     assert_ne!(a, d);

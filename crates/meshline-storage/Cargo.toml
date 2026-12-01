@@ -12,7 +12,7 @@ async-trait.workspace = true
 # 远端分片只经 `Channel` 搬运，不依赖任何一种链路实现（C-LINK-2）。
 meshline-transport = { path = "../meshline-transport" }
 # 每次尝试等回执要一个超时；只用 time + sync 两个特性。
-tokio = { workspace = true, features = ["time", "sync"] }
+tokio = { workspace = true, features = ["time", "sync", "rt"] }
 meshline-core = { path = "../meshline-core" }
 meshline-incentive = { path = "../meshline-incentive" }
 # Reed-Solomon over GF(256). 选它而不是手写伽罗瓦域算术：矩阵、引擎与测试都是评审过的，
@@ -28,7 +28,7 @@ twox-hash = { version = "2.1", default-features = false, features = ["xxhash64"]
 [dev-dependencies]
 proptest = "1.12"
 # 集成测试要在真运行时里跑 async 搬运，并驱动一条真实的 `Channel`。
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time", "sync", "test-util"] }
 
 [lints]
 workspace = true

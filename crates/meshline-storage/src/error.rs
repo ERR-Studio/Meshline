@@ -75,6 +75,15 @@ pub enum StorageError {
     /// 改参计划或修复计划所依据的清单已经被取代。
     #[error("the plan is stale: the manifest it was built from has been superseded")]
     StalePlan,
+    /// 盘上写入或读取失败：fsync、rename、建目录或读回文件本身出错了。
+    ///
+    /// 这不是「对端拒绝了」，而是本端没能把字节安全地放下去。写入路径必须因此**失败**，不能
+    /// 把一次没有落盘的写入说成成功——那正是「假持久性」。
+    #[error("local shard storage failed: {reason}")]
+    Disk {
+        /// 哪一步失败（建目录、写、fsync、rename、读回）。
+        reason: &'static str,
+    },
     /// 软删除的链上留痕被拒绝。
     #[error("tombstone was rejected by the chain client")]
     Chain,

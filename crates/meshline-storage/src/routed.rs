@@ -12,7 +12,7 @@ use meshline_core::NodeId;
 use crate::{
     StorageError,
     shard::ShardDigest,
-    store::{ShardKey, ShardStore},
+    store::{Held, ShardKey, ShardStore},
 };
 
 /// 一台节点自己的分片仓库 + 一条通往外部的搬运路径。
@@ -61,6 +61,20 @@ impl ShardStore for RoutedStore {
             .get(node, key, expected, shard_bytes)
             .await
     }
+
+    /// 本端那一支的答案：别人的分片不在本端仓库里，问它没有意义。
+    fn survives_restart(&self) -> bool {
+        self.here.survives_restart()
+    }
+
+    fn held(&self, owner: &NodeId) -> Option<Held> {
+        self.here.held(owner)
+    }
+
+    /// 逐片问落到的那一支：本端的分片问本端仓库，别处的问对端签下的声明。
+    fn holds_durably(&self, node: &NodeId, key: &ShardKey) -> bool {
+        self.target(node).holds_durably(node, key)
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +102,20 @@ mod tests {
             store.get(&node(1), &key, digest, 7).await.expect("get"),
             Some(bytes)
         );
+    }
+
+    #[test]
+    fn durability_is_asked_of_the_store_the_shard_actually_landed_on() {
+        let here = Arc::new(InMemoryShardStore::new());
+        let afar = Arc::new(InMemoryShardStore::new());
+        let store = RoutedStore::new(node(1), here, afar);
+        let key = ShardKey::new(meshline_core::BlobId::from_bytes([4; 32]), 0, 0, 0);
+        assert!(!store.holds_durably(&node(1), &key), "memory is not a disk");
+        assert!(
+            !store.holds_durably(&node(2), &key),
+            "nor is a peer's table"
+        );
+        assert!(!store.survives_restart());
     }
 
     #[tokio::test]

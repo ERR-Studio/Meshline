@@ -75,10 +75,15 @@ async fn dispatch(node: &Arc<Node>, inbound: Inbound) -> Result<(), NodeError> {
             .await
         }
         NodeFrame::ShardRequest(bytes) => {
-            let Some(reply) = node.storage.serve(from, &bytes).await else {
-                return Ok(());
-            };
-            node.send_frame(from, NodeFrame::ShardReply(reply)).await
+            // 分片要碰盘，所以不在分拣循环上等它：交给有界服务池，回执由池里的任务发回去。
+            // 额度满了就丢掉这一条（对端会重发），不把几十兆正文排进一个看不见的队列。
+            if !node.storage.dispatch_shard(from, bytes) {
+                node.log(
+                    LogLevel::Debug,
+                    &format!("shed one shard request from {from}: the serving pool is full"),
+                );
+            }
+            Ok(())
         }
         NodeFrame::ShardReply(bytes) => {
             node.storage.accept_reply(from, &bytes);

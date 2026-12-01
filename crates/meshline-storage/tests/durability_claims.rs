@@ -88,7 +88,7 @@ async fn a_peer_whose_store_is_in_memory_never_claims_durability() {
 }
 
 #[tokio::test]
-async fn a_peer_whose_store_is_on_disk_claims_durability_after_the_commit() {
+async fn a_peer_on_disk_signs_its_own_answer_after_the_commit() {
     tokio::time::timeout(BUDGET, async {
         let scratch = Scratch::new("claims");
         let disk = Arc::new(FileShardStore::open(scratch.path()).expect("open"));
@@ -99,9 +99,11 @@ async fn a_peer_whose_store_is_on_disk_claims_durability_after_the_commit() {
             .put(&b, &key(1), &body)
             .await
             .expect("the peer stores the shard");
-        assert!(
+        // 回执说的是这一端仓库自己的答案：Unix 签得出「掉电之后还在」，Windows 签不出，所以答假。
+        assert_eq!(
             client.holds_durably(&b, &key(1)),
-            "the peer signed that the bytes are on its disk"
+            cfg!(unix),
+            "the peer signed what its own store can promise"
         );
         // 签名说的就是事实：用同一个目录再打开一次，字节还在。
         let reopened = FileShardStore::open(scratch.path()).expect("reopen");

@@ -128,9 +128,10 @@ async fn a_peer_that_was_over_budget_before_a_restart_is_still_refused() {
             .handle(&peer(), &put(&auth, 2, &small))
             .await
             .expect("the service answers");
+        // 收下了；`durable` 是这一端对自己仓库的声明，Windows 上它签不出断电保证。
         assert!(matches!(
             ShardFrame::decode(&reply).expect("decode"),
-            ShardFrame::Stored { durable: true, .. }
+            ShardFrame::Stored { durable, .. } if durable == cfg!(unix)
         ));
         assert_eq!(second.used_bytes(&peer()), 90);
     })

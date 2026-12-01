@@ -180,9 +180,9 @@ impl ShardStore for FileShardStore {
         // Unix 的发布路径以 `fsync 目录` 收尾，目录项确实落了盘，所以答真。
         //
         // Windows 上没有受支持的等价操作（`disk/layout.rs` 的 `sync_dir` 说明了原因），那边的目录
-        // 项可能还在缓存里。既然 `durable` 的含义是「掉电之后还在」，那边就答假：Windows 节点因此
-        // 在回执里签 `durable: false`，放置调度把它当成二等的存力目标——它确实是。这条决定的来由
-        // 见 `docs/PROJECT-CONSTRAINTS.md` B15。
+        // 项可能还在缓存里。既然 `durable` 的含义是「掉电之后还在」，那边就答假：Windows 节点因此在
+        // 回执里签 `durable: false`，读这份声明的人（配额、修复、将来的放置）看到的都是它真实的
+        // 能力，而不是它其实给不出的那个保证。来由见 `docs/PROJECT-CONSTRAINTS.md` B15。
         cfg!(unix)
     }
 

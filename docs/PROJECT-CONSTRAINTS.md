@@ -299,7 +299,9 @@
   本图中 43 个 `sc-*` crate 里有 **40 个只声明**
   `GPL-3.0-or-later WITH Classpath-exception-2.0`、清单中没有 Apache-2.0 备选（含 `sc-service` 0.64、
   `sc-network` 0.62、`sc-consensus-grandpa` 0.47），另外 3 个（`sc-utils`、`sc-allocator`、
-  `sc-tracing-proc-macro`）声明 `Apache-2.0`；`sp-*`、`frame-*`、`pallet-*` 声明 `Apache-2.0`。因此
+  `sc-tracing-proc-macro`）声明 `Apache-2.0`；**registry 上的** `sp-*`、`frame-*`、`pallet-*` crate
+  声明 `Apache-2.0`——本仓库自己的三个 pallet（`pallet-meshline-ledger`、`pallet-contribution`、
+  `pallet-foundation-treasury`）是 path 成员，清单里没有 `license` 字段，不计入这个依赖统计。因此
   `chain/deny.toml` 必须允许那个 GPL 表达式——那 40 个没有别的进入方式。以上是**依赖的**许可证事实，
   与自有代码的许可证无关。
   **本仓库目前没有为自己声明任何许可证**：根与 `chain/` 下都没有 `LICENSE` 文件，任何清单也没有

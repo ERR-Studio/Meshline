@@ -175,8 +175,10 @@ Two different questions live here, and neither one is settled by looking at a de
 
 **What the dependencies declare.** Verified in `cargo metadata` against this lockfile:
 
-- The runtime's and the pallets' dependencies — the `sp-*`, `frame-*` and `pallet-*` crates this
-  graph pulls — declare `Apache-2.0`.
+- The registry crates this graph pulls — `sp-*`, `frame-*` and `pallet-*` — declare `Apache-2.0`.
+  That is about the crates.io dependencies; this repository's own three pallets
+  (`pallet-meshline-ledger`, `pallet-contribution`, `pallet-foundation-treasury`) are path members
+  with no `license` field, and are covered by the paragraph below, not by this one.
 - Most of the node's client dependencies declare `GPL-3.0-or-later WITH Classpath-exception-2.0`
   and offer no Apache-2.0 alternative: of the 43 `sc-*` crates in this graph, **40 declare that
   expression only** — `sc-service` 0.64, `sc-network` 0.62 and `sc-consensus-grandpa` 0.47 among them
@@ -184,13 +186,19 @@ Two different questions live here, and neither one is settled by looking at a de
   The mix is why `chain/deny.toml` allows the expression rather than the `sc-*` prefix being one
   licence: those 40 cannot be admitted any other way.
 
-Both counts come from the lockfile, not from memory, and re-checking them is one command:
+The lockfile supplies the crate list; the licence strings come from each crate's registry metadata,
+which `cargo metadata` folds in. Re-checking both is one command:
 
 ```sh
 cargo metadata --format-version 1 \
-  | jq -r '.packages[] | select(.name|startswith("sc-"))
+  | jq -r '.packages[] | select(.source != null)
+           | select(.name|startswith("sc-") or startswith("sp-") or startswith("frame-")
+                    or startswith("pallet-"))
            | "\(.name) \(.version) \(.license)"' | sort
 ```
+
+Path members are filtered out by `select(.source != null)` — the same filter that keeps this
+repository's own unlicensed pallets out of the dependency counts.
 
 **What this repository declares about its own code: nothing.** There is no `LICENSE` file and no
 `license` field in any manifest, at the root or in `chain/`. So the terms of `chain/node`,

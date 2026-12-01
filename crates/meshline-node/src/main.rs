@@ -89,9 +89,11 @@ fn check_config(path: &std::path::Path) -> Result<(), String> {
     let config = NodeConfig::load(path).map_err(|error| error.to_string())?;
     // 创世材料也在这里验：`NodeConfig::load` 只读配置，不会打开 `[network].genesis`，所以一份缺签名
     // 或写错的构件在只验配置的流程里是「通过」的——那正是运营者最容易被骗过的一步。
-    let chain = meshline_node::node::genesis::artifact(config.network.genesis.as_deref())
-        .and_then(|artifact| artifact.chain())
-        .map_err(|error| error.to_string())?;
+    let chain = meshline_node::node::genesis::checked(
+        config.network.genesis.as_deref(),
+        meshline_node::node::now_ms() / 1000,
+    )
+    .map_err(|error| error.to_string())?;
     let roles = config
         .role_names()
         .iter()

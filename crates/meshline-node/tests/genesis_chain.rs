@@ -107,3 +107,46 @@ proptest! {
         prop_assert_eq!(Chain::genesis(publication, keyring).is_ok(), signers.len() >= 4);
     }
 }
+
+/// 一份所有条目都过了 180 天的构件：节点照样能启动（`C-DISC-3`），但 `check-config` 必须说不行。
+#[test]
+fn check_config_rejects_an_artifact_whose_entries_have_expired() {
+    let workspace = Workspace::new();
+    let created = ceremony::create(&request(workspace.path(), false)).expect("the ceremony");
+    let keys = keys_of(&read_secret(&created.secret).seeds);
+    let stale_at = 1_600_000_000_u64;
+    let entries = entries(0..3)
+        .into_iter()
+        .map(|entry| {
+            BootstrapEntry::new(entry.peer, entry.addresses, stale_at, keys[0].public())
+                .expect("an entry")
+        })
+        .collect::<Vec<_>>();
+    let publication = Publication::new(1, [0_u8; 32], entries, stale_at)
+        .expect("a version")
+        .seal(&keys.iter().collect::<Vec<_>>())
+        .expect("seven signatures");
+    let path = workspace.path().join("stale.toml");
+    let keys_hex = keys
+        .iter()
+        .map(|key| format!("\"{}\"", hex::encode(&key.public())))
+        .collect::<Vec<_>>()
+        .join(", ");
+    std::fs::write(
+        &path,
+        format!(
+            "artifact = \"stale\"\nnote = \"synthetic, for the expiry check\"\npublication = \"{}\"\ngenesis_keys = [{keys_hex}]\n",
+            hex::encode(&publication.encode().expect("encode"))
+        ),
+    )
+    .expect("write the artifact");
+
+    assert!(
+        meshline_node::node::genesis::checked(Some(&path), now_ms() / 1000).is_err(),
+        "an artifact with no live entry must fail the check, not print a zero count"
+    );
+    assert!(
+        meshline_node::node::genesis::checked(Some(&created.public), now_ms() / 1000).is_ok(),
+        "a fresh artifact passes"
+    );
+}

@@ -31,7 +31,7 @@ pub use cli::USAGE;
 pub use error::CeremonyError;
 pub use secret::SECRET_WARNING;
 
-use paths::{prepare_parents, same_destination};
+use paths::{prepare_parents, refuse_symlink, same_destination};
 
 use public::{ARTIFACT_LABEL, ARTIFACT_NOTE};
 
@@ -40,7 +40,10 @@ use public::{ARTIFACT_LABEL, ARTIFACT_NOTE};
 /// 这不是随便挑的数。`Chain::offer` 的预算按 `anchor` 的条目数算：`drift × 3 > anchor_len` 就要求
 /// 升级门槛。锚点只有一条时预算为零，任何增删都越界，而升级门槛又要求当前列表里三个不同运营者的
 /// 签名——一条条目的列表永远凑不出三个。于是列表会被钉死在 v1：`4-of-7` 明明够用，却一个条目都加
-/// 不进去。三条让预算变成「每次一条」，同时让运营者门槛在列表上真的可达。
+/// 不进去。
+///
+/// 三条给出**一条**增量：锚点不变时一次常规更新最多改动一条条目，第二次就要升级门槛（6-of-7 加三个
+/// 运营者签名），而那一步把锚点前移、再给出一条余量。三个不同运营者也就在第一天可达。
 pub const MIN_ENTRIES: usize = 3;
 
 /// 一个 bootstrap 节点：身份加它的多地址。
@@ -94,6 +97,8 @@ pub fn create(request: &Request) -> Result<Created, CeremonyError> {
         return Err(CeremonyError::TooFewEntries { min: MIN_ENTRIES });
     }
     prepare_parents(&request.public, &request.secret)?;
+    refuse_symlink(&request.public, "the public artifact")?;
+    refuse_symlink(&request.secret, "the secret file")?;
     if same_destination(&request.public, &request.secret) {
         return Err(CeremonyError::SameDestination {
             path: request.public.display().to_string(),

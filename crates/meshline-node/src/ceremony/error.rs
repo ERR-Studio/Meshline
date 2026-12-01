@@ -21,6 +21,14 @@ pub enum CeremonyError {
         /// 那个路径。
         path: String,
     },
+    /// 落点是一个符号链接：两种材料会落到同一个真身上。
+    #[error("{what} ({path}) is a symlink: write to the file it points at instead")]
+    Symlink {
+        /// 是哪一份材料。
+        what: &'static str,
+        /// 那个链接的路径。
+        path: String,
+    },
     /// 私钥文件已经存在：覆盖它就是销毁这个网络的根信任。
     #[error(
         "the secret file {path} already exists; refusing to overwrite the network's root of trust without --force"

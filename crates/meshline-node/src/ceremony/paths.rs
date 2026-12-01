@@ -14,6 +14,21 @@ pub(super) fn same_destination(public: &Path, secret: &Path) -> bool {
     key(public) == key(secret)
 }
 
+/// 拒绝符号链接的落点。
+///
+/// `fs::write` 与 `rename` 都会跟着链接走，所以「公开构件其实是一个指向私钥文件的链接」这种写法
+/// 能让两种材料在同一个真身上先后落地。拒绝链接比猜它指向哪里简单，也更难写错：仪式只有一次，
+/// 写到真身上没有任何损失。
+pub(super) fn refuse_symlink(path: &Path, what: &'static str) -> Result<(), CeremonyError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(CeremonyError::Symlink {
+            what,
+            path: path.display().to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// 建出两份输出的父目录，让 [`same_destination`] 能拿到规范路径。
 pub(super) fn prepare_parents(public: &Path, secret: &Path) -> Result<(), CeremonyError> {
     for path in [public, secret] {
@@ -33,6 +48,10 @@ pub(super) fn prepare_parents(public: &Path, secret: &Path) -> Result<(), Ceremo
 }
 
 fn key(path: &Path) -> PathBuf {
+    // 已经存在的路径按真身比：符号链接、硬链接的别名都在这里被抹平。
+    if let Ok(real) = fs::canonicalize(path) {
+        return real;
+    }
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

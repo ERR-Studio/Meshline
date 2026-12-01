@@ -1,0 +1,76 @@
+//! 两份输出路径：不能是同一个文件，也不能是一个指向另一份材料的链接。
+
+mod support;
+
+use meshline_node::ceremony;
+use meshline_node::hex;
+use support::Workspace;
+use support::genesis::{address, peer_at, request};
+
+/// 参数检查先于任何写盘：地址与身份对不上、或两份输出指向同一个文件时，一个字节都不写。
+#[test]
+fn bad_arguments_are_refused_before_anything_is_written() {
+    let workspace = Workspace::new();
+    let public = workspace.path().join("genesis.toml");
+    let secret = workspace.path().join("genesis.keys");
+    let foreign = format!(
+        "/ip4/127.0.0.1/tcp/1/p2p/{}",
+        meshline_internet::identity::peer_id_of(meshline_core::NodeId::from_bytes(peer_at(9)))
+            .expect("a key")
+    );
+    let mut args = vec![
+        "--public".to_owned(),
+        public.display().to_string(),
+        "--secret".to_owned(),
+        secret.display().to_string(),
+    ];
+    for index in 0..3 {
+        args.push("--entry".to_owned());
+        args.push(format!(
+            "{}@{}",
+            hex::encode(&peer_at(index)),
+            address(peer_at(index))
+        ));
+    }
+    let mut wrong = args.clone();
+    wrong[7] = format!("{}@{}", hex::encode(&peer_at(0)), foreign);
+    assert!(
+        ceremony::cli::request(&wrong).is_err(),
+        "the address names another node"
+    );
+
+    let mut same = args.clone();
+    same[3] = public.display().to_string();
+    assert!(
+        ceremony::cli::request(&same).is_err(),
+        "one path cannot be both outputs"
+    );
+
+    let mut short = args;
+    short.truncate(8);
+    assert!(
+        ceremony::cli::request(&short).is_err(),
+        "three entries are the floor"
+    );
+    assert!(!public.exists() && !secret.exists(), "nothing was written");
+}
+
+/// 公开构件的落点是一个指向私钥文件的符号链接时，拒绝而不是跟着链接走。
+#[cfg(unix)]
+#[test]
+fn a_symlinked_output_is_refused() {
+    let workspace = Workspace::new();
+    let first = ceremony::create(&request(workspace.path(), false)).expect("the first ceremony");
+    let before = std::fs::read(&first.secret).expect("the secret file");
+    let link = workspace.path().join("artifact-link.toml");
+    std::os::unix::fs::symlink(&first.secret, &link).expect("symlink");
+    let mut request = request(workspace.path(), true);
+    request.public = link;
+    let error = ceremony::create(&request).expect_err("refused");
+    assert!(matches!(error, ceremony::CeremonyError::Symlink { .. }));
+    assert_eq!(
+        std::fs::read(&first.secret).expect("untouched"),
+        before,
+        "the secret file still holds the ceremony's keys"
+    );
+}

@@ -57,7 +57,8 @@ announce_external  = true                 # 是否向 DHT 声明上述地址
 observed_addr_ttl  = "6h"
 [network.nat]                             # ADR-0004
 enabled            = true
-strategy           = "dcutr"              # dcutr | relay_only
+# 没有 "relay_only" 选项：C-NET-1 把顺序固定为"先直连，失败后才中继"，
+# 一个允许跳过直连的枚举值等于在配置层给这条约束开口子。
 direct_timeout_ms  = 8000                 # 直连超时（回退触发条件 A）
 max_punch_attempts = 6                    # 30 分钟窗口内的尝试上限
 probe_interval     = "10m"                # 已在中继上时的后台直连探测

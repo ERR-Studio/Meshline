@@ -25,11 +25,18 @@ ADR-0002 的 `storage_rate` 是否可接受。默认值必须在"能容忍几个
 Reed-Solomon over GF(2^8)，单组分片数 `k+m ≤ 255`。默认 **k=10, m=4**：空间放大 1.4 倍，任意
 4 个分片丢失仍可重建。
 
-分片大小不是独立参数，由文件大小推出：
+分片大小不是独立参数，由文件大小与条带数推出：
 
 ```
-shard_size = clamp(ceil(ciphertext_len / k), 64 KiB, 16 MiB)
+stripe_count = ceil(ciphertext_len / (k × 16 MiB))        // 至少为 1
+shard_size   = clamp(ceil(ciphertext_len / (k × stripe_count)), 64 KiB, 16 MiB)
 ```
+
+**条带（stripe）不只在最大档位出现。** 单组 RS 的数据容量上限是 `k × shard_size`，默认档
+（k=10、单片上限 16 MiB）只有 160 MiB，k=16 档更低。任何超过该容量的文件都必须按
+`k × shard_size` 切成若干条带，逐条编码，`stripe_count` 写进 manifest 供重建使用。写成无条件
+规则而不是"超过 8 GiB 才切"，是因为否则 160 MiB 到 8 GiB 之间的文件会被无解地拒绝或截断 —— 一个
+1 GiB 的文件在 k=16 档下若不分条带，只能装下 256 MiB。
 
 ### 2. 按文件大小的静态档位
 
@@ -56,8 +63,10 @@ shard_size = clamp(ceil(ciphertext_len / k), 64 KiB, 16 MiB)
 - `write_failure_rate`：最近 50 次分片写入中失败（节点拒收/超时）的比例。> 5% → 进入
   `degraded` 档。
 
-`degraded` 档的动作是 **m += 2**（上限 `m ≤ k/2`），例如默认档变成 k=10, m=6（放大 1.6×）。
-连续 30 天不再触发则回到 `normal`。
+`degraded` 档的动作是 **m += 2**，例如默认档变成 k=10, m=6（放大 1.6×），最小档变成 k=4, m=5
+（放大 2.25×）。上限取 `m ≤ 255 − k`（Reed-Solomon over GF(2^8) 的硬限制），而不是 `k/2`：后者会
+把 §2 的 hardened 档（10/6）和小档（4/3）都判为非法，并且会在故障率上升时反向压低冗余。连续
+30 天不再触发则回到 `normal`。
 
 这是每个写入方自己的参数，不需要任何协调；读方只依赖 manifest 里记录的参数。**参数是文件属性，
 不是全局设置**——这一点让下面第 5 节的迁移成为可能。
@@ -109,8 +118,9 @@ shard_size = clamp(ceil(ciphertext_len / k), 64 KiB, 16 MiB)
 
 ## 后果
 
-- `meshline-storage` 需要明确的 manifest 格式（含 `k`、`m`、`shard_size`、`generation`、
-  `shard_roots[]`、`placement[]`）与只读的编码/解码路径。编码路径必须用属性测试覆盖：任意
+- `meshline-storage` 需要明确的 manifest 格式（含 `k`、`m`、`shard_size`、`stripe_count`、
+  `generation`、`shard_roots[]`、`placement[]`）与只读的编码/解码路径。`stripe_count` 是解码必需
+  的，缺了它无法判断分片属于哪条条带。编码路径必须用属性测试覆盖：任意
   ≤ m 个分片缺失仍可重建；任意一个分片损坏必须被 Merkle 根检出（`B3`）。
 - 参数必须来自配置或 manifest，不得写死（`C-STO-5`、`C-INC-7`、`B8`）。
 - 链上要多一个 `ManifestSupersede` 记录类型，与 ADR-0009 的软删除标记共用同一个留痕通道。

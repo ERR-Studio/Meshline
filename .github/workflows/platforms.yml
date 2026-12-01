@@ -9,6 +9,8 @@ on:
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:
+  # 临时：这一次 PR 上跑一遍，确认这套步骤在两个平台上真的绿。合并前会删掉。
+  pull_request:
 
 permissions:
   contents: read

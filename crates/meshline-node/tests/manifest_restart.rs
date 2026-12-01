@@ -34,10 +34,10 @@ async fn an_object_is_still_readable_after_the_writer_restarts() {
         let _ = workspace.keystore("a");
         let _ = workspace.keystore("b");
 
-        let a = Node::start_with_plane(&config_a, None)
+        let a = Node::start_with_vault(&config_a, workspace.vault("a"), None)
             .await
             .expect("A starts");
-        let b = Node::start_with_plane(&config_b, None)
+        let b = Node::start_with_vault(&config_b, workspace.vault("b"), None)
             .await
             .expect("B starts");
         exchange(&a, &b).await;
@@ -61,7 +61,7 @@ async fn an_object_is_still_readable_after_the_writer_restarts() {
         a.shutdown().await.expect("A stops cleanly");
         drop(a);
 
-        let restarted = Node::start_with_plane(&config_a, None)
+        let restarted = Node::start_with_vault(&config_a, workspace.vault("a"), None)
             .await
             .expect("A restarts from the same data directory");
         exchange(&restarted, &b).await;

@@ -36,7 +36,7 @@ async fn a_subscriber_remembers_the_generation_across_a_restart() {
         // 第 0 代信封不会被当成「第一次收到」再装进来。重新拿到钥匙要靠重订或新的分发，那一步走
         // 网络，与这条测试无关（重启后的投递是已知的端到端限制）。
         pair.b.shutdown().await.expect("b stops");
-        let restarted = Node::start(&config_b)
+        let restarted = Node::start_with_vault(&config_b, pair.workspace.vault("b"), None)
             .await
             .expect("b restarts from the same data directory");
         let listed = restarted

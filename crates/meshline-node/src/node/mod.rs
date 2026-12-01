@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 节点的装配与生命周期（规格「8. 组件关系」、`docs/ARCHITECTURE.md`）。
 //!
-//! 装配顺序是固定的，而且每一步都真装配：身份、联系人、存储服务、账本接缝、消息服务、传输
-//! 通道、发现。任何一步不可用就启动失败——节点不在「少了一半服务但看起来正常」的状态下运行。
+//! 装配顺序固定且每一步都真装配：状态库与身份、联系人、存储服务、账本接缝、消息服务、传输通道、发现。
+//! 任何一步不可用就启动失败——节点不在「少了一半服务但看起来正常」的状态下运行。
 //!
-//! 每一层只认接缝：消息服务拿到的是 `LedgerPort` 与 `BlobPort`，通道拿到的是 `Channel`。
-//! 因此这里也是唯一知道具体实现的地方，其他 crate 都不需要认识节点。
+//! 每一层只认接缝：消息服务拿到 `LedgerPort` 与 `BlobPort`，通道拿到 `Channel`。
 
 mod logging;
 mod start;
@@ -41,7 +40,6 @@ pub mod genesis;
 pub(crate) mod group_store;
 pub mod groups;
 mod introspect;
-pub(crate) mod state_file;
 
 /// 等对端材料的预算。端到端测试与真实启动都用它，所以它必须够短、也够长。
 pub const PEER_BUDGET: Duration = Duration::from_secs(10);
@@ -60,6 +58,8 @@ pub(crate) struct HeldChannel {
 pub struct Node {
     pub(crate) config: NodeConfig,
     pub(crate) keystore: Arc<Keystore>,
+    /// 本端状态库：封盘/解盘每一份状态文件的那把设备密钥。
+    pub(crate) vault: crate::vault::Vault,
     pub(crate) offer: ContactOffer,
     pub(crate) local_node: NodeId,
     pub(crate) contacts: Arc<Mutex<ContactBook>>,
@@ -108,7 +108,7 @@ pub struct Node {
 }
 
 impl Node {
-    /// 配置。
+    /// 配置。当前启用的角色见 [`Node::roles`]。
     #[must_use]
     pub fn config(&self) -> &NodeConfig {
         &self.config

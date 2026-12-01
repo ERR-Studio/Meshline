@@ -33,7 +33,7 @@ async fn a_node_boots_from_the_public_artifact_alone() {
         );
         std::fs::write(&config, text).expect("rewrite the config");
 
-        let node = Node::start(&config)
+        let node = Node::start_with_vault(&config, workspace.vault("solo"), None)
             .await
             .expect("the node starts from the public artifact");
         assert_eq!(

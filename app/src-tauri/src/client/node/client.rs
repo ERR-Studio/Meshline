@@ -17,6 +17,10 @@ impl ClientApi for NodeClientApi {
         self.snapshot()
     }
 
+    fn unlock(&self, passphrase: &str) -> Result<(), ClientApiError> {
+        self.host.unlock(passphrase)
+    }
+
     fn conversations(&self) -> Result<Vec<ConversationView>, ClientApiError> {
         self.conversation_views()
     }

@@ -16,6 +16,20 @@ libp2p.workspace = true
 getrandom = "0.3"
 async-trait.workspace = true
 thiserror.workspace = true
+# 本端状态落盘加密：AEAD 与 meshline-crypto 同一套 XChaCha20-Poly1305（ADR-0006），口令 KDF 是
+# Argon2id，设备密钥优先放在 OS 密钥库。`B10` 的单独评审记录在 docs/dependencies.md。
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+keyring = { version = "3.6", features = [
+    "apple-native",
+    "windows-native",
+    "sync-secret-service",
+    "vendored",
+    "crypto-rust",
+] }
+# 口令提示：读终端并关回显。手写 termios 需要 unsafe，本 crate 禁止 unsafe。
+rpassword = "7"
+
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 meshline-core = { path = "../meshline-core" }
 meshline-crypto = { path = "../meshline-crypto" }

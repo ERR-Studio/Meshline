@@ -39,7 +39,11 @@ impl History {
             })
             .cloned()
             .collect();
-        log::rewrite(&self.root.join(format!("{key}.log")), &kept)?;
+        log::rewrite(
+            self.vault.key(),
+            &self.root.join(format!("{key}.log")),
+            &kept,
+        )?;
         log.records = kept;
         Ok(())
     }

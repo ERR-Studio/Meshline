@@ -37,6 +37,38 @@ impl NodeProfile {
             .and_then(|config| config.node.contacts_path())
     }
 
+    /// 节点自己的配置类型。外壳不另抄一份，解锁与启动都拿它去问节点。
+    ///
+    /// # Errors
+    ///
+    /// 一个配置文件都没找到时返回错误：那时没有配好的节点可起。
+    pub(crate) fn configuration(&self) -> Result<&NodeConfig, ClientApiError> {
+        self.config.as_ref().ok_or_else(|| {
+            ClientApiError::node_unavailable(
+                "startup",
+                "找不到角色配置文件：节点只能按配置文件启动（C-ROLE-1、C-ROLE-3）".to_owned(),
+            )
+        })
+    }
+
+    /// 本端状态目录：设备密钥解锁的那份 `data_dir`，也是状态文件封盘的地方。
+    ///
+    /// # Errors
+    ///
+    /// 配置里既没有 `data_dir` 也没有密钥文件路径时返回错误：那时节点本来也起不来。
+    pub(crate) fn vault_dir(&self) -> Result<PathBuf, ClientApiError> {
+        self.config
+            .as_ref()
+            .and_then(|config| config.node.vault_dir())
+            .ok_or_else(|| {
+                ClientApiError::node_unavailable(
+                    "startup",
+                    "配置里没有状态目录：节点按 `node.data_dir`（或密钥文件所在目录）存状态"
+                        .to_owned(),
+                )
+            })
+    }
+
     /// 起节点用的配置路径。
     pub(crate) fn config_path(&self) -> Result<&Path, ClientApiError> {
         self.path.as_deref().ok_or_else(|| {

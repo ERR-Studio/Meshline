@@ -9,8 +9,7 @@
 //! - 所有者用同一个频道名再建一次频道：标识由（所有者公钥，名字）派生，所以标识与它名下的历史都
 //!   还是同一条，只是钥匙换成了新的一代（记录里的纪元跟着抬高），订阅者需要重新拿一次分发信封。
 //!
-//! 记下来的理由和群状态一样：不记，历史日志就在盘上却没有任何路径走得到它——列表里看不见的会话，
-//! 等于不存在。
+//! 记下来的理由和群状态一样：不记，历史日志就在盘上却没有任何路径走得到它。
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +17,7 @@ use meshline_core::IdentityId;
 use meshline_crypto::ChannelId;
 
 use crate::error::NodeError;
-use crate::node::state_file;
+use crate::vault::Vault;
 use crate::wire::bytes::{Reader, put_bytes};
 
 /// 版本字节：以后换编码时旧文件可以被明确拒绝。
@@ -83,12 +82,17 @@ pub(crate) fn path_of(root: &Path, id: ChannelId) -> PathBuf {
     root.join(format!("{}.channel", crate::hex::encode(id.as_bytes())))
 }
 
-/// 把一个频道的记录写成一份文件。
+/// 把一个频道的记录写成一份文件（封盘 + 原子发布）。
 ///
 /// # Errors
 ///
 /// 目录建不起来或写不进去时返回错误。
-pub(crate) fn save(root: &Path, id: ChannelId, record: &ChannelRecord) -> Result<(), NodeError> {
+pub(crate) fn save(
+    vault: &Vault,
+    root: &Path,
+    id: ChannelId,
+    record: &ChannelRecord,
+) -> Result<(), NodeError> {
     let mut out = Vec::with_capacity(64);
     out.push(VERSION);
     out.push(record.role.tag());
@@ -98,17 +102,19 @@ pub(crate) fn save(root: &Path, id: ChannelId, record: &ChannelRecord) -> Result
         None => out.extend_from_slice(&0_u32.to_be_bytes()),
     }
     out.extend_from_slice(&record.epoch.to_be_bytes());
-    state_file::publish(&path_of(root, id), &out)
+    vault.publish(&path_of(root, id), &out)?;
+    Ok(())
 }
 
-/// 读回目录里全部频道记录。
-///
-/// 一个文件坏了就跳过它并留下记录：一个坏文件不该让节点起不来，也不该让其余频道一起消失。
+/// 读回目录里全部频道记录。一个坏文件只跳过它自己：不该让节点起不来，也不该让其余频道消失。
 ///
 /// # Errors
 ///
 /// 目录本身读不出来时返回错误。
-pub(crate) fn load(root: &Path) -> Result<Vec<(ChannelId, ChannelRecord)>, NodeError> {
+pub(crate) fn load(
+    vault: &Vault,
+    root: &Path,
+) -> Result<Vec<(ChannelId, ChannelRecord)>, NodeError> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -138,7 +144,7 @@ pub(crate) fn load(root: &Path) -> Result<Vec<(ChannelId, ChannelRecord)>, NodeE
         else {
             continue;
         };
-        match decode(&path) {
+        match decode(vault, &path) {
             Ok(record) => records.push((id, record)),
             Err(error) => eprintln!(
                 "meshline node: skipped an unreadable channel file {}: {error}",
@@ -149,8 +155,10 @@ pub(crate) fn load(root: &Path) -> Result<Vec<(ChannelId, ChannelRecord)>, NodeE
     Ok(records)
 }
 
-fn decode(path: &Path) -> Result<ChannelRecord, NodeError> {
-    let bytes = state_file::read(path)?.unwrap_or_default();
+fn decode(vault: &Vault, path: &Path) -> Result<ChannelRecord, NodeError> {
+    let bytes = vault.read(path)?.ok_or(NodeError::Malformed {
+        what: "a channel file disappeared between listing and reading it",
+    })?;
     let mut reader = Reader::new(&bytes);
     let version = reader.take(1)?[0];
     if version > VERSION {

@@ -20,7 +20,14 @@ fn history(name: &str) -> (History, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("meshline-history-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
-    (History::open(dir.clone()).expect("history opens"), dir)
+    let vault = crate::vault::Vault::with_key(
+        dir.clone(),
+        crate::vault::StateKey::generate().expect("a random key"),
+    );
+    (
+        History::open(vault, dir.clone()).expect("history opens"),
+        dir,
+    )
 }
 
 #[test]

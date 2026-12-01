@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 密钥文件的打开与创建。
 //!
-//! 打开时检查三件事：文件存在、权限不比 `0600` 宽、内容能被解析。创建用 `create_new`，因此
-//! 一次手滑的重复初始化不会覆盖现有身份。
+//! 打开时检查四件事：文件存在、权限不比 `0600` 宽、内容能被设备密钥解开、解出来是合法的密钥文件。
+//! 创建同样封盘：盘上从头到尾没有种子的明文。已存在的文件不会被覆盖——一次手滑的重复初始化不该
+//! 换掉一个人的身份。
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use meshline_crypto::{DeviceKeys, Identity, Seed};
@@ -13,17 +13,18 @@ use meshline_crypto::{DeviceKeys, Identity, Seed};
 use super::Keystore;
 use super::file::{
     KEYSTORE_VERSION, KeystoreError, KeystoreFile, permissions_mode, random_array, random_seed,
-    seed_bytes, set_secret_mode,
+    seed_bytes,
 };
 use crate::hex;
+use crate::vault::Vault;
 
 impl Keystore {
     /// 打开既有密钥文件。
     ///
     /// # Errors
     ///
-    /// 文件不存在、权限过宽、内容损坏或读写失败时返回错误。
-    pub fn open(path: &Path) -> Result<Self, KeystoreError> {
+    /// 文件不存在、权限过宽、解不开（钥匙不对或被改过）或内容损坏时返回错误。
+    pub fn open(vault: &Vault, path: &Path) -> Result<Self, KeystoreError> {
         let display = path.display().to_string();
         let metadata = match fs::metadata(path) {
             Ok(metadata) => metadata,
@@ -44,19 +45,27 @@ impl Keystore {
                 mode,
             });
         }
-        let text = fs::read_to_string(path).map_err(|source| KeystoreError::Io {
+        let bytes = vault.read(path)?.ok_or_else(|| KeystoreError::Missing {
             path: display.clone(),
-            source,
+        })?;
+        let text = String::from_utf8(bytes).map_err(|_| KeystoreError::Malformed {
+            path: display.clone(),
+            reason: "the decrypted keystore is not UTF-8".to_owned(),
         })?;
         Self::from_text(path.to_path_buf(), &text)
     }
 
-    /// 生成一份新密钥文件，权限从创建那一刻起就是 `0600`。
+    /// 生成一份新密钥文件，权限从创建那一刻起就是 `0600`，内容当场封盘。
     ///
     /// # Errors
     ///
     /// 随机源不可用、文件已存在或写入失败时返回错误。已存在的文件不会被覆盖。
-    pub fn create(path: &Path, label: &str, issued_at_ms: u64) -> Result<Self, KeystoreError> {
+    pub fn create(
+        vault: &Vault,
+        path: &Path,
+        label: &str,
+        issued_at_ms: u64,
+    ) -> Result<Self, KeystoreError> {
         let display = path.display().to_string();
         let identity_seed = random_seed()?;
         let device_seed = random_seed()?;
@@ -75,20 +84,8 @@ impl Keystore {
             path: display.clone(),
             reason: error.to_string(),
         })?;
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        set_secret_mode(&mut options);
-        let mut handle = options.open(path).map_err(|source| KeystoreError::Io {
-            path: display.clone(),
-            source,
-        })?;
-        handle
-            .write_all(text.as_bytes())
-            .and_then(|()| handle.sync_all())
-            .map_err(|source| KeystoreError::Io {
-                path: display.clone(),
-                source,
-            })?;
+        // `create_new` 由内核保证不覆盖：两个并发的初始化不能各写一份身份。
+        vault.publish_new(path, text.as_bytes())?;
         Self::from_text(path.to_path_buf(), &text)
     }
 

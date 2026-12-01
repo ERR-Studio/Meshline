@@ -18,6 +18,9 @@ pub enum NodeError {
     /// 密钥文件缺失或不安全。
     #[error(transparent)]
     Keystore(#[from] KeystoreError),
+    /// 本端状态解不开或封不上（钥匙不对、文件被改过、没有密钥库也没有口令）。
+    #[error(transparent)]
+    Vault(#[from] crate::vault::VaultError),
     /// 密码学操作失败。
     #[error(transparent)]
     Crypto(#[from] meshline_crypto::CryptoError),

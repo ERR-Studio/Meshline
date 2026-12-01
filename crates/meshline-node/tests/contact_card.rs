@@ -42,7 +42,9 @@ async fn a_quic_only_node_still_produces_a_dialable_contact_card() {
         .expect("write the config");
         let _ = workspace.keystore("quic-only");
 
-        let node = Node::start(&config).await.expect("the node starts");
+        let node = Node::start_with_vault(&config, workspace.vault("quic-only"), None)
+            .await
+            .expect("the node starts");
         let card = node.contact_card().await.expect("a contact card");
         assert!(
             card.contains("/quic-v1"),

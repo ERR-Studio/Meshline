@@ -1,0 +1,105 @@
+//! 临时目录：每个测试一对独立的配置与密钥文件。
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use meshline_node::config::RoleName;
+use meshline_node::keystore::Keystore;
+use meshline_node::node::now_ms;
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// 一个用完即删的临时目录，里面放两个节点的配置与密钥文件。
+pub struct Workspace {
+    dir: PathBuf,
+}
+
+impl Workspace {
+    /// 建一个空目录。
+    #[must_use]
+    pub fn new() -> Self {
+        let index = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("meshline-node-{}-{index}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create the test workspace");
+        Self { dir }
+    }
+
+    /// 目录本身。
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+
+    /// 写一份配置，返回它的路径。
+    #[must_use]
+    pub fn config(&self, name: &str, roles: &[RoleName], relay: bool, storage: bool) -> PathBuf {
+        let dir = self.dir.join(name);
+        std::fs::create_dir_all(&dir).expect("create the node directory");
+        let roles = roles
+            .iter()
+            .map(|role| format!("\"{}\"", role_text(*role)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // 端口交给内核挑（`/tcp/0`）：同一进程里多个测试、甚至并发的测试进程，都不会抢到同一个
+        // 端口。节点在 `contact_card` 里只公告**已解析**的端口，所以对端拿到的是可以拨的地址。
+        let port = 0;
+        let relay_section = format!("[relay]\nenabled = {relay}\n");
+        let storage_section = format!("[storage]\nenabled = {storage}\n");
+        let text = format!(
+            "schema_version = 1\n\
+             profile_name = \"{name}\"\n\
+             [node]\n\
+             roles = [{roles}]\n\
+             data_dir = \"{dir}\"\n\
+             keystore = \"file\"\n\
+             log_level = \"warn\"\n\
+             [network]\n\
+             public_addresses = [\"/ip4/127.0.0.1/tcp/{port}\"]\n\
+             [network.nat]\n\
+             direct_timeout_ms = 3000\n\
+             [transport]\n\
+             enabled = [\"internet\"]\n\
+             [transport.internet]\n\
+             tcp = {{ enabled = true, port = {port} }}\n\
+             quic = {{ enabled = false, port = 0 }}\n\
+             {relay_section}{storage_section}",
+            dir = dir.display(),
+        );
+        let path = dir.join("config.toml");
+        std::fs::write(&path, text).expect("write the config file");
+        path
+    }
+
+    /// 建一份密钥文件并返回它的路径。
+    #[must_use]
+    pub fn keystore(&self, name: &str) -> PathBuf {
+        let dir = self.dir.join(name);
+        std::fs::create_dir_all(&dir).expect("create the node directory");
+        let path = dir.join("identity.key");
+        Keystore::create(&path, name, now_ms()).expect("create the keystore");
+        path
+    }
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn role_text(role: RoleName) -> &'static str {
+    match role {
+        RoleName::Client => "client",
+        RoleName::Relay => "relay",
+        RoleName::Storage => "storage",
+        RoleName::Bootstrap => "bootstrap",
+    }
+}

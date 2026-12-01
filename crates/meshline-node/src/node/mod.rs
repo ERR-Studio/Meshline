@@ -31,7 +31,7 @@ use crate::wire::{InboxQueue, ObservedChannel};
 
 pub(crate) mod discovery;
 pub(crate) mod events;
-pub(crate) mod genesis;
+pub mod genesis;
 mod introspect;
 
 /// 等对端材料的预算。端到端测试与真实启动都用它，所以它必须够短、也够长。

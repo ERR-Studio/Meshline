@@ -81,6 +81,16 @@ pub enum NodeError {
         /// 预算。
         after: Duration,
     },
+    /// 创世构件里的条目全都过期了：节点仍能启动，但这份材料今天进不了网。
+    #[error(
+        "the genesis artifact has no live bootstrap entry: the newest one is {age_days} days old (issued {issued_at})"
+    )]
+    StaleGenesis {
+        /// 最后一版的签发时间（Unix 秒）。
+        issued_at: u64,
+        /// 最新条目离现在多少天。
+        age_days: u64,
+    },
     /// 字节格式不合法。
     #[error("malformed bytes: {what}")]
     Malformed {

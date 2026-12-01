@@ -137,19 +137,49 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 - **渲染细节**：`color-mix()` 从 iOS 16.4 才有，老设备会掉色；滚动惯性（`-webkit-overflow-scrolling`）。
 - **后台与唤醒**：App 切后台后 webview 可能被挂起，长连接状态需要由节点侧维护，界面重进时重新拉。
 
+## 平台矩阵
+
+三端用同一份代码构建，但「CI 里真的编译过」和「打算支持」是两件事，这张表说的是前者。
+
+| 目标 | 谁在验证 | 验证到哪一步 | 还缺什么 |
+| --- | --- | --- | --- |
+| Linux x86_64 | `ci.yml`（根工作区 fmt / clippy / test / deny / 文件大小）与 `client.yml` 的 `app` job | 全量编译与测试；`pnpm tauri build --bundles deb` 产出 `.deb`，体积写进 job summary | 无 |
+| Windows x86_64（msvc） | `platforms.yml`（每周一次 + 手动触发，不在 PR 上） | 根工作区 clippy `--all-targets` 与 `cargo test --workspace`；外壳 `cargo test`；`pnpm tauri build --no-bundle` 的 release 构建，链 WebView2 | 打包没做：`.msi` 要 WiX、`.exe` 要 NSIS，`bundle.targets` 仍是 `["deb"]`；新机器上的 WebView2 运行时引导 |
+| macOS（arm64） | 同上 | 同上，链 WKWebView | 打包没做：`.dmg` 要 Apple Developer 证书与 notarytool 公证；产物未签名，只能在开发机上运行 |
+| iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
+| Android | 无 | 从未编译 | 同上 |
+
+Windows 与 macOS 为什么不在 PR 上跑：每个平台一次 5–15 分钟（Windows 实测约 12 分钟、macOS 约 5 分钟），
+每个 PR 都付这份等待没有意义。它们放在 `platforms.yml` 里，每周一次、也可以手动触发
+（`gh workflow run platforms`），所以一台平台上的位腐最晚要等到下一次周跑才知道。这证明的是**能编译、能链接、
+测试能过**，不是窗口起得来：runner 上没有显示器，也没有人点按钮。运行时该看的东西仍在上面的 webview
+差异清单里，那一栏没有因为这两个 job 变绿而缩短。
+
+`chain/` 是独立工作区（见 `chain/VERSIONS.md`），CI 不编译它之外任何平台的东西：链只在 Linux 上编译过。
+
+### 移动端为什么不在 CI 里
+
+iOS 与 Android 的 Tauri 目标不是「加一个 rustup target」就能验证的，缺的是三样东西，而且都不在仓库里：
+
+1. **工程本身**。移动端要 `pnpm tauri ios init` / `android init` 在 `src-tauri/gen/` 下生成 Xcode 工程或 Gradle 工程；仓库里没有这个目录，没有工程就无从 `tauri build --target …`。生成出来的工程要不要提交、移动端与桌面端是不是同一个 `tauri.conf.json`，是待定问题，不是这次能顺手决定的事。
+2. **签名凭据**。iOS 要 Apple 开发者账号、描述文件与真机调试；Android 要 JDK 17、SDK、NDK 与 keystore。这些都不该进仓库，所以移动端的绿灯只能在有凭据的机器上亮。
+3. **布局与 webview 代码**。iOS 是 WKWebView、Android 是系统 WebView，安全区、软键盘、单视图这些差异要改代码（见上面 WKWebView 那一节），改之前编译过也不等于能用。
+
+能在 CI 里做的最便宜一步，是移动端工程生成之后只编 Rust 侧（`cargo build --target aarch64-apple-ios` / `aarch64-linux-android`），它诚实地只证明 Rust 代码可移植。这一步要等第 1 条落地，本 PR 不做。
+
 ## 已知欠账
 
-- 只有 Linux 打包。Windows / macOS / 移动的打包在下方列出所需工具链，未在本 PR 实现。
+- 只有 Linux 打包。Windows / macOS 的编译与测试进了 CI，打包仍是欠账（见上表最后一列与下节）。
 - `cargo deny` 由 `app` job 单独扫外壳 workspace（`--manifest-path app/src-tauri/Cargo.toml`），
   用同一份 `deny.toml`。MPL-2.0 的 5 个 crate 来自 Tauri 的 HTML/CSS 解析栈，按 crate 逐条放行，
   没有整体放开这一许可证。
 - 图标是按几何图形生成的占位图，没有做正式品牌设计。
 
-## 后续打包所需工具链
+## 打包所需工具链
 
-| 目标 | 需要什么 |
+| 目标 | 打包还缺什么 |
 | --- | --- |
-| Windows | MSVC 工具链（VS Build Tools + Windows SDK）、`rustup target add x86_64-pc-windows-msvc`、WebView2 运行时（Win11 自带，Win10 需引导安装）、打包用 WiX（`.msi`）或 NSIS（`.exe`）；Tauri 的 `bundle.targets` 改成 `["msi"]` 或 `["nsis"]`。 |
-| macOS | Xcode 15+ 与命令行工具、`rustup target add aarch64-apple-darwin x86_64-apple-darwin`、Apple Developer 证书与 notarytool 公证；`bundle.targets` 用 `dmg`。 |
-| iOS | Xcode 15+、`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`、`pnpm tauri ios init`、Apple 开发者账号与描述文件、真机调试；界面要按上面 WKWebView 的条目改布局。 |
-| Android | JDK 17+、Android SDK 与 NDK、`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`、`pnpm tauri android init`；webview 是系统 WebView（Chromium 系），与 WebView2 的行为相对接近。 |
+| Windows | WiX（`.msi`）或 NSIS（`.exe`）工具链、新机器上的 WebView2 运行时引导安装；`bundle.targets` 改成 `["msi"]` 或 `["nsis"]`。编译与测试已经在 CI 里。 |
+| macOS | Xcode 命令行工具、Apple Developer 证书与 notarytool 公证；`bundle.targets` 用 `dmg`。编译与测试已经在 CI 里。 |
+| iOS | 见上文「移动端为什么不在 CI 里」：工程、签名凭据、布局三样都缺。 |
+| Android | 同上。 |

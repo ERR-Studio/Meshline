@@ -174,12 +174,17 @@ fn write(root: &Path, id: GroupId, bytes: &[u8]) -> Result<(), NodeError> {
         })
         .and_then(|()| std::fs::rename(&temp, &path));
     match published {
-        Ok(()) => std::fs::File::open(root)
-            .and_then(|dir| dir.sync_all())
-            .map_err(|source| NodeError::Io {
-                what: "syncing the groups directory",
-                source,
-            }),
+        // 与历史、状态文件同一条路径：Unix 上是真的 fsync 目录，非 Unix 上是空操作（见 `fs_sync`）。
+        //
+        // 这条空操作在这里有一个具体的后果，写在 `docs/PROJECT-CONSTRAINTS.md` 的 B15：Windows 上断电
+        // 可能让群文件退回上一个纪元，重启的节点于是重新发一个成员已经见过的纪元，成员按规则丢弃它，
+        // 这个群在成员那边就悄悄不再接受新链。B15 还写了唯一可能的缓解（`MoveFileExW` 的
+        // `MOVEFILE_WRITE_THROUGH`）以及为什么它还没做：本仓库禁止 `unsafe`（B11），所以它是一份
+        // 待定的决定，而不是这一层能顺手补上的东西。
+        Ok(()) => crate::fs_sync::sync_dir(root).map_err(|source| NodeError::Io {
+            what: "syncing the groups directory",
+            source,
+        }),
         Err(source) => {
             let _ = std::fs::remove_file(&temp);
             Err(NodeError::Io {

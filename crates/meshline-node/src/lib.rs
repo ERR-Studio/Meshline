@@ -34,6 +34,7 @@ pub mod storage;
 pub mod transport;
 pub mod wire;
 
+mod fs_sync;
 mod serve;
 
 pub use config::NodeConfig;

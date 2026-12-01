@@ -23,7 +23,9 @@ use meshline_node::storage::StoragePlane;
 use meshline_node::{Node, Role};
 use meshline_storage::{NodeCapacity, StorageService};
 
-pub use workspace::Workspace;
+// 重导出给需要自己拼配置的测试用；只起一个节点的测试用不到它，所以按二进制分别可能未使用。
+#[allow(unused_imports)]
+pub use workspace::{Workspace, toml_path};
 
 /// 单次等待的硬预算。CI 里每个测试都要在这之内结束。
 pub const BUDGET: Duration = Duration::from_secs(20);

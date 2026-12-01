@@ -73,6 +73,9 @@ fn set_writable(path: &std::path::Path, writable: bool) {
 async fn a_failed_persist_leaves_the_ledger_as_it_was() {
     tokio::time::timeout(BUDGET, async {
         let scratch = Scratch::new("ledger-rollback");
+        // 只有 Unix 分支会用到它：Windows 上没有可以把目录变成不可写的干净办法，那一段整块被
+        // `#[cfg(unix)]` 挡住（见下方注释与 `set_writable`）。
+        #[cfg(unix)]
         let manifests = scratch.path().join("shards").join("manifests");
         let service = build(scratch.path());
         let manifest = service

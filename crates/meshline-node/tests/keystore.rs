@@ -11,6 +11,13 @@ use meshline_node::Node;
 use meshline_node::config::RoleName;
 use support::Workspace;
 
+/// 权限过宽的密钥文件在启动时被拒绝。
+///
+/// 只在 Unix 上成立：这条规则的前提是 POSIX 权限位，Windows 没有与之对应的概念，`permissions_mode`
+/// 在那边恒返回 0600（`keystore/file.rs`），也就是**不做校验**——一份 ACL 上人人可读的密钥文件在
+/// Windows 上会被接受。这是已记录的欠账，不是这条测试能覆盖的东西：Windows 的等价校验要读 ACL，
+/// 需要平台绑定，尚未接入。
+#[cfg(unix)]
 #[tokio::test]
 async fn a_world_readable_keystore_is_refused() {
     tokio::time::timeout(Duration::from_secs(60), async {
@@ -59,8 +66,13 @@ async fn a_missing_keystore_is_an_error_instead_of_a_new_identity() {
     .expect("bounded");
 }
 
+/// 新建的密钥文件是 0600。
+///
+/// 与下面那条重开身份的测试分开：这一条问的是权限位，那条问的是种子可重现。Windows 上没有权限位
+/// （见 `a_world_readable_keystore_is_refused` 的说明），所以只有这一条按平台分叉，可重现性两端都测。
+#[cfg(unix)]
 #[test]
-fn a_created_keystore_is_0600_and_reopens_to_the_same_identity() {
+fn a_created_keystore_is_0600() {
     let workspace = Workspace::new();
     let path = workspace.keystore("solo");
     use std::os::unix::fs::PermissionsExt;
@@ -70,6 +82,12 @@ fn a_created_keystore_is_0600_and_reopens_to_the_same_identity() {
         .mode()
         & 0o777;
     assert_eq!(mode, 0o600, "the keystore is created private");
+}
+
+#[test]
+fn a_created_keystore_reopens_to_the_same_identity() {
+    let workspace = Workspace::new();
+    let path = workspace.keystore("solo");
 
     let first = meshline_node::keystore::Keystore::open(&path).expect("opens");
     let second = meshline_node::keystore::Keystore::open(&path).expect("opens again");

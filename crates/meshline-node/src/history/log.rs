@@ -186,9 +186,7 @@ fn write_and_sync(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn sync_dir(dir: &Path) -> Result<(), NodeError> {
-    File::open(dir)
-        .and_then(|handle| handle.sync_all())
-        .map_err(|source| io_error("syncing a history directory", source))
+    crate::fs_sync::sync_dir(dir).map_err(|source| io_error("syncing a history directory", source))
 }
 
 fn io_error(what: &'static str, source: io::Error) -> NodeError {

@@ -16,6 +16,15 @@ use crate::client::types::{MessageState, MessageView};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// 把路径渲染成 TOML 基本字符串能装下的内容：Windows 的反斜杠在 `"…"` 里是转义符，
+/// `C:\Users\runner` 的 `\U` 不是合法转义，不转义整份配置就读不出来。
+fn toml_path(path: &std::path::Path) -> String {
+    path.display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
 /// 一个用完即删的临时目录。
 struct Dir(std::path::PathBuf);
 
@@ -34,7 +43,7 @@ impl Dir {
         let path = self.0.join("config.toml");
         let text = format!(
             "schema_version = 1\n[node]\nroles = [\"client\"]\ndata_dir = \"{}\"\n",
-            self.0.display()
+            toml_path(&self.0)
         );
         std::fs::write(&path, text).expect("write the config");
         path

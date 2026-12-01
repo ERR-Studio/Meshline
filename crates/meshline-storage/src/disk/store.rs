@@ -176,6 +176,12 @@ impl ShardStore for FileShardStore {
     }
 
     fn survives_restart(&self) -> bool {
+        // 进程重启这一档是真的：分片文件写完之后 `sync_all`，重开目录就能读回来。
+        //
+        // 欠着的一档是**断电**：Unix 的发布路径以 `fsync 目录` 收尾，目录项确实落了盘；Windows 上
+        // 没有受支持的等价操作（`disk/layout.rs` 的 `sync_dir` 说明了原因），那边的目录项可能还在
+        // 缓存里。这条是否要改成按平台答假、以及那意味着 Windows 节点会签出 `durable: false`，
+        // 是一个要定的问题，不在本 PR 里替谁拍。
         true
     }
 

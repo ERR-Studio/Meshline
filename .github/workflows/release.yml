@@ -1,0 +1,184 @@
+name: release
+
+# 打 `v*` 标签产出一个可下载的版本：三个平台的安装包、同一份节点二进制、LICENSE 与校验和，
+# 一起挂到这条标签的 GitHub Release 上。
+#
+# 产出的包**未签名**：没有 Apple Developer 证书，也没有 Windows 代码签名证书。这不是待修的配置，
+# 是现在的事实——发布说明（docs/release-notes/<tag>.md）必须把它写出来，而不是让用户自己发现。
+#
+# `workflow_dispatch` 只构建、不发布：分支上跑一次就能证明三个 runner 都出得来包，而不留下一条
+# 撤不回的 Release。发布只发生在标签上。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # runner 的盘只有几十 GB：release 调试信息没人用，却能把盘写满。
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+
+jobs:
+  bundle:
+    name: bundle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # 冷缓存下每个 runner 都是一次完整的依赖图编译（libp2p 全家 + Tauri）、三次打包。
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bundles: deb,appimage
+            cli: meshline-node
+            suffix: linux-x86_64
+          - os: windows-latest
+            bundles: msi,nsis
+            cli: meshline-node.exe
+            suffix: windows-x86_64
+          - os: macos-latest
+            bundles: dmg
+            cli: meshline-node
+            suffix: macos-aarch64
+    steps:
+      - uses: actions/checkout@v4
+
+      # 标签与产品版本必须是同一个数：一条 v0.1.0-alpha.1 的 Release 里放着 0.0.0 的包，
+      # 是那种事后才发现、而且没法悄悄改回来的错。
+      - name: the tag, the manifest version and the window title agree
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          config=app/src-tauri/tauri.conf.json
+          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' "$config" | head -1)
+          title=$(sed -n 's/.*"title": "\([^"]*\)".*/\1/p' "$config" | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::$config says v$version but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          case "$title" in
+            *"$version"*) ;;
+            *) echo "::error::the window title '$title' does not name $version"; exit 1 ;;
+          esac
+
+      - uses: dtolnay/rust-toolchain@1.99.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      # deb 要 dpkg-deb 与 WebKitGTK 的头文件；AppImage 的打包器是个 AppImage，在 runner 上
+      # 解包运行（APPIMAGE_EXTRACT_AND_RUN，见下面的构建步骤），因此也装上 FUSE 兼容层。
+      - name: Linux packaging libraries
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file patchelf libssl-dev \
+            libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
+            libfuse2t64
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # 所有角色跑的是这一份二进制（C-ROLE-1）。它不塞进安装包（外壳把节点编进自己的进程里），
+      # 而是作为独立下载：想跑中继/存储/引导节点的用户，用它 + 一份配置就够了。
+      - name: build the node binary
+        run: cargo build --release -p meshline-node
+
+      - name: build the shell and its bundles
+        working-directory: app
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+
+      - name: collect the artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' app/src-tauri/tauri.conf.json | head -1)
+          bundles=app/src-tauri/target/release/bundle
+          mkdir -p dist
+          # 打包器的产物名里已经带版本；照抄过来，别在这里重命名（重命名会让校验和与文件名对不上）。
+          for produced in "$bundles"/deb/*.deb "$bundles"/appimage/*.AppImage \
+                           "$bundles"/msi/*.msi "$bundles"/nsis/*-setup.exe "$bundles"/dmg/*.dmg; do
+            [ -f "$produced" ] || continue
+            cp "$produced" dist/
+          done
+          if [ -d "$bundles/macos/Meshline.app" ]; then
+            ditto -c -k --keepParent "$bundles/macos/Meshline.app" \
+              "dist/Meshline_${version}_${{ matrix.suffix }}.app.zip"
+          fi
+          cp "target/release/${{ matrix.cli }}" \
+             "dist/meshline-node_${version}_${{ matrix.suffix }}${{ matrix.os == 'windows-latest' && '.exe' || '' }}"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: publish the GitHub Release
+    needs: bundle
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # GPL-3.0-or-later：分发的每一份都必须带着许可证，release 页面同时给出对应源码的位置。
+      - name: add the license and the checksums
+        run: |
+          set -euo pipefail
+          cp LICENSE dist/LICENSE
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: the release notes for this tag exist
+        run: |
+          notes="docs/release-notes/$GITHUB_REF_NAME.md"
+          if [ ! -f "$notes" ]; then
+            echo "::error::$notes is missing: a release without notes does not say what it is"
+            exit 1
+          fi
+
+      # 先建后传的两步让重跑是安全的：已经发出去的资产被覆盖，而不是留下两份。
+      # 预发布版本（版本号里有 `-`）标成 prerelease，免得 GitHub 把它当成「最新版」。
+      - name: create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' app/src-tauri/tauri.conf.json | head -1)
+          notes="docs/release-notes/$GITHUB_REF_NAME.md"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "Meshline ${GITHUB_REF_NAME#v}" \
+              --notes-file "$notes" \
+              --verify-tag \
+              $([ "${version#*-}" != "$version" ] && echo --prerelease)
+          fi

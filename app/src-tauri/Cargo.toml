@@ -1,6 +1,6 @@
 [package]
 name = "meshline-app"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Meshline 桌面外壳：Tauri v2，加载 ui/ 的构建产物，并从配置文件读取角色。所有节点运行的仍是 meshline-node 这一份产物。"

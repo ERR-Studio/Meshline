@@ -11,7 +11,7 @@ use super::pump::UiEvent;
 use super::{NodeClientApi, config};
 use crate::client::api::ClientApi;
 use crate::client::errors::ClientApiErrorKind;
-use crate::client::startup::Provenance;
+use crate::client::startup::{Provenance, RoleOrigin};
 use crate::client::types::{MessageState, MessageView};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -54,6 +54,32 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn a_fresh_install_unlocks_its_vault_gets_an_identity_and_starts_a_node() {
+    // 安装之后的第一次启动：目录里只有一份配置。口令换来状态库，状态库换来身份，身份换来节点。
+    let dir = Dir::new();
+    let config = dir.config();
+    assert!(
+        !dir.0.join("identity.key").exists(),
+        "a fresh install has none"
+    );
+
+    let client = NodeClientApi::with_config(config);
+    client
+        .unlock("meshline-first-run-test-passphrase")
+        .expect("the first passphrase provisions the vault");
+    let startup = client.startup().expect("a provisioned node starts");
+    assert_eq!(startup.provenance, Provenance::Node);
+    assert!(startup.node.running);
+    assert_eq!(startup.role.origin, RoleOrigin::File);
+    assert_eq!(startup.role.roles, vec!["client".to_owned()]);
+    // 身份落在配置指的目录里，下一次启动不再走这条路。
+    assert!(
+        dir.0.join("identity.key").is_file(),
+        "the identity was created"
+    );
 }
 
 #[test]

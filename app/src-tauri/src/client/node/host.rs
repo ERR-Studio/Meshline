@@ -125,6 +125,11 @@ impl NodeHost {
                 return Err(failure);
             }
         };
+        // 首次启动：配置与状态库都在了，这一台还没有身份。造一把，再起节点。
+        if let Err(failure) = self.ensure_identity() {
+            self.remember(&failure);
+            return Err(failure);
+        }
         match Node::start_with_vault(&path, vault, None).await {
             Ok(node) => {
                 if let Ok(mut state) = self.start.lock() {

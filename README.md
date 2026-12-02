@@ -28,8 +28,9 @@ by configuration file.*
 
 ## 下载与试用
 
-Releases 里有三个平台的安装包：Linux 的 `.deb` 与 AppImage、Windows 的 `.msi` 与 NSIS `.exe`、
-macOS 的 `.dmg`（Apple 芯片）。每个 Release 还附同一版本的 `meshline-node`、`LICENSE` 与
+Releases 里有三个平台的安装包：Linux 的 `.deb` 与 AppImage、Windows 的 NSIS `.exe`、macOS 的
+`.dmg`（Apple 芯片；同一个 `.app` 也单独打包了一份）。Windows 这一版没有 `.msi`：WiX 要求预发布
+标识是纯数字，`0.1.0-alpha.1` 不是。每个 Release 还附同一版本的 `meshline-node`、`LICENSE` 与
 `SHA256SUMS.txt`。
 
 **包未签名**（没有 Apple 与 Windows 的签名证书）：macOS 第一次打开要右键 → 打开，Windows 会有一次

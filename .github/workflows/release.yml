@@ -45,8 +45,8 @@ jobs:
             bundles: nsis
             cli: meshline-node.exe
             suffix: windows-x86_64
-          # `app` 与 `dmg` 一起要：只写 `dmg` 时 Tauri 不把 `Meshline.app` 留在 bundle/macos/，
-          # 下面收集 `.app.zip` 那一步就永远不触发。
+          # `app` 与 `dmg` 一起要：`dmg` 给出安装用的磁盘映像，`app` 另外留一份可以直接
+          # 拷进「应用程序」的 `Meshline.app`，下面把它压成 `.app.zip` 一起发。
           - os: macos-latest
             bundles: app,dmg
             cli: meshline-node

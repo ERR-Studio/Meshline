@@ -16,7 +16,7 @@ use meshline_node::{Role, RoleConfig};
 use crate::client::errors::ClientApiError;
 use crate::client::startup::{RoleOrigin, RoleSnapshot};
 
-use crate::role_config::paths::{explicit_path, platform_paths};
+use crate::role_config::paths::{explicit_path, platform_data_dir, platform_paths};
 
 /// 一份解析好的配置，以及它来自哪里。
 #[derive(Debug)]
@@ -101,7 +101,15 @@ pub(crate) fn resolve() -> Result<NodeProfile, ClientApiError> {
         }
     }
     let path = platform_paths()?.into_iter().next();
-    Ok(default_profile(path))
+    // 一处都没有：写下 C-ROLE-3 的默认客户端配置。没有这一步，装好的客户端第一次启动只能显示
+    // 「找不到角色配置文件」，而配置的键名与路径不是用户在头五分钟里愿意手写的东西。
+    // 文件已经存在时 `ensure` 什么都不做，所以这条路径只负责「从零到能用」。
+    if let Some(path) = &path {
+        let data_dir = platform_data_dir().unwrap_or_else(|| path.with_file_name("data"));
+        crate::client::provision::ensure(path, &data_dir)?;
+        return read(path);
+    }
+    Ok(default_profile(None))
 }
 
 /// 读一份指定的配置。它必须存在，读不出来就是错。

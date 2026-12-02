@@ -21,10 +21,21 @@ by configuration file.*
   之前也能起来。生产密钥的分持与托管是 ADR-0012 记下的、还没拍板的问题。
 - **没有经过外部安全审计。** 密码学套件（Ed25519、混合 X25519/ML-KEM-768、XChaCha20-Poly1305、
   BLAKE3）与协议都是自研组合，审计是 P8 的门。
-- **本端状态不加密**（落盘加密是独立的一项，尚未合入）。
+- **本端状态由一句口令封盘**（ADR-0015）：设备密钥优先放 OS 密钥库，没有密钥库就由 Argon2id 从口令派生。防的是盘被拷走，不防正在运行的机器。
 - **跨节点的存储清单取回尚未实现**，附件端到端测试因此共用同一个存储面。
 
 测试网的用途是：验证协议行为、跑兼容性、给协议设计找反例。不要用它承载任何你在意的数据。
+
+## 下载与试用
+
+Releases 里有三个平台的安装包：Linux 的 `.deb` 与 AppImage、Windows 的 NSIS `.exe`、macOS 的
+`.dmg`（Apple 芯片；同一个 `.app` 也单独打包了一份）。Windows 这一版没有 `.msi`：WiX 要求预发布
+标识是纯数字，`0.1.0-alpha.1` 不是。每个 Release 还附同一版本的 `meshline-node`、`LICENSE` 与
+`SHA256SUMS.txt`。
+
+**包未签名**（没有 Apple 与 Windows 的签名证书）：macOS 第一次打开要右键 → 打开，Windows 会有一次
+SmartScreen 提示。装好之后第一次启动会自己写下配置与身份、问你一句口令；试用步骤（一台机器上跑两个
+客户端互发一条消息）见 [`docs/release-notes/v0.1.0-alpha.1.md`](docs/release-notes/v0.1.0-alpha.1.md)。
 
 ## 许可证
 

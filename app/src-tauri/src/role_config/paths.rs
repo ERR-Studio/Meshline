@@ -22,6 +22,23 @@ pub fn explicit_path() -> Option<PathBuf> {
     std::env::var_os(CONFIG_ENV).map(PathBuf::from)
 }
 
+/// 本端状态的平台默认位置：首次启动写下的那份默认配置把 `data_dir` 放在这里。
+///
+/// 与配置文件分开：配置是用户的，状态是应用自己的。不给这个变量时返回 `None`，由调用方决定怎么报错。
+#[must_use]
+pub fn platform_data_dir() -> Option<PathBuf> {
+    let env = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    if cfg!(windows) {
+        env("LOCALAPPDATA").map(|base| base.join("Meshline"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|home| home.join("Library/Application Support/Meshline"))
+    } else {
+        env("XDG_DATA_HOME")
+            .or_else(|| env("HOME").map(|home| home.join(".local/share")))
+            .map(|base| base.join("meshline"))
+    }
+}
+
 /// 平台默认位置，用户级在前（ADR-0013 §1：用户级覆盖系统级）。
 ///
 /// # Errors

@@ -53,7 +53,7 @@ pub(super) fn start_failure(error: &NodeError) -> ClientApiError {
     }
     let hint = match error {
         NodeError::Keystore(_) => {
-            "（密钥文件缺失或不安全；先用 `meshline init-keystore --config <file>` 建一份）"
+            "（密钥文件缺失或不安全。外壳在第一次解锁时会自己造一份；命令行等价物是 `meshline-node init-keystore --config <file>`）"
         }
         NodeError::Unsupported { .. } => "（这份配置要求的能力在这个二进制里还没接通）",
         _ => "",

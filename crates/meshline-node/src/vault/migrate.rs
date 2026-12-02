@@ -63,8 +63,13 @@ pub(crate) fn migrate(key: &StateKey, plan: &Plan) -> Result<usize, VaultError> 
 /// 这份 `data_dir` 里是否已经有封过盘的状态文件。
 ///
 /// 只在「没有 `vault.toml`」时问一次：有密文却没有元数据，说明元数据丢了，此时生成一把新钥匙
-/// 只会把已有文件永久锁死。
-pub(crate) fn has_sealed(dir: &Path) -> Result<bool, VaultError> {
+/// 只会把已有文件永久锁死。外壳也问这一句（[`crate::vault::has_sealed_state`]）来区分第一次启动
+/// 与元数据丢失——前者该让人设口令，后者不该。
+///
+/// # Errors
+///
+/// 目录或其下的状态目录读不出来时返回错误。
+pub fn has_sealed_state(dir: &Path) -> Result<bool, VaultError> {
     for entry in read_dir(dir)? {
         if format::is_sealed(&head(&entry)?) {
             return Ok(true);

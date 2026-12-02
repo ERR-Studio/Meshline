@@ -6,6 +6,7 @@
 //! 把「锁着」显示成「数据坏了」。
 
 use meshline_node::Node;
+use meshline_node::keystore::Keystore;
 use meshline_node::vault::Vault;
 
 use super::NodeHost;
@@ -30,7 +31,13 @@ impl NodeHost {
             return false;
         }
         match profile.vault_dir() {
-            Ok(dir) => !dir.join(METADATA).is_file(),
+            // 没有元数据**而且**没有密文：这才是第一次启动。元数据丢了、密文还在的目录不能进这一屏：
+            // 那句口令会去生成一把新钥匙，而已有的文件会因此永久打不开（`MetadataMissing`）。
+            // 读不出目录时按「不是第一次」处理：宁可报原来那条原因，也不引导人去设一句会锁死数据的口令。
+            Ok(dir) => {
+                !dir.join(METADATA).is_file()
+                    && !meshline_node::vault::has_sealed_state(&dir).unwrap_or(true)
+            }
             Err(_) => false,
         }
     }
@@ -59,6 +66,39 @@ impl NodeHost {
             // 之前那次失败很可能是「锁着」：解锁之后重试一次才是对的。
             state.failure = None;
         }
+        Ok(())
+    }
+
+    /// 首次启动还没有身份文件时，用它现在这把钥匙造一把。
+    ///
+    /// 只在**文件不存在**这条路上发生：已有身份永远不动、不覆盖。造身份必须排在解锁之后，因为身份
+    /// 文件本身是用状态库的设备密钥封起来的。`meshline-node init-keystore` 是同一件事的命令行版本。
+    ///
+    /// # Errors
+    ///
+    /// 配置里没有密钥路径、状态库解不开或身份写不进盘时返回错误。
+    pub(crate) fn ensure_identity(&self) -> Result<(), ClientApiError> {
+        let profile = self.profile()?;
+        let config = profile.configuration()?;
+        let Some(key_path) = config.node.key_path() else {
+            return Ok(());
+        };
+        if key_path.exists() {
+            return Ok(());
+        }
+        let vault = self.vault()?;
+        let label = config
+            .profile_name
+            .clone()
+            .unwrap_or_else(|| "desktop".to_owned());
+        Keystore::create(&vault, &key_path, &label, meshline_node::node::now_ms()).map_err(
+            |error| {
+                ClientApiError::internal(
+                    "unlock",
+                    format!("生成本端身份 {} 失败：{error}", key_path.display()),
+                )
+            },
+        )?;
         Ok(())
     }
 

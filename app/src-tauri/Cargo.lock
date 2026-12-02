@@ -3468,7 +3468,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-app"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "meshline-core",
  "meshline-crypto",
@@ -3484,14 +3484,14 @@ dependencies = [
 
 [[package]]
 name = "meshline-core"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "meshline-crypto"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "blake3",
  "chacha20poly1305 0.10.1",
@@ -3508,7 +3508,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-discovery"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -3521,7 +3521,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-incentive"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "meshline-core",
  "thiserror 2.0.21",
@@ -3529,7 +3529,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-internet"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -3543,7 +3543,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-local-link"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "async-trait",
  "meshline-core",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-message"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "meshline-core",
  "meshline-crypto",
@@ -3563,7 +3563,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-node"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "argon2",
  "async-trait",
@@ -3589,7 +3589,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-storage"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -3604,7 +3604,7 @@ dependencies = [
 
 [[package]]
 name = "meshline-transport"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "async-trait",
  "meshline-core",

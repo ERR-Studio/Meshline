@@ -24,7 +24,7 @@ pub(crate) fn provision_with_passphrase(
     if read(dir)?.is_some() {
         return Err(malformed(dir, "a vault already exists in this directory"));
     }
-    if crate::vault::migrate::has_sealed(dir)? {
+    if crate::vault::has_sealed_state(dir)? {
         return Err(VaultError::MetadataMissing {
             dir: dir.display().to_string(),
         });

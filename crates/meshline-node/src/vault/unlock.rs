@@ -69,7 +69,7 @@ fn unlock(
 
 fn provision(dir: &Path, keychain_only: bool, source: Source<'_>) -> Result<StateKey, VaultError> {
     // 有密文、没有元数据：元数据丢了。此时再生成一把钥匙只会把已有文件永久锁死，所以拒绝。
-    if crate::vault::migrate::has_sealed(dir)? {
+    if crate::vault::has_sealed_state(dir)? {
         return Err(VaultError::MetadataMissing {
             dir: dir.display().to_string(),
         });

@@ -98,11 +98,36 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 节点的这个事件流是可选接缝：没有订阅者时消息流程与之前完全一样，节点自己的
 `tests/events.rs` 把两种情况都钉住了。
 
+## 首次启动：配置与身份
+
+装好的客户端第一次启动时，目录里什么都没有。外壳因此自己写下 C-ROLE-3 的默认值
+（`src-tauri/src/client/provision.rs`）：一份 `client` 角色的配置，`data_dir` 在平台的应用数据
+目录下，监听只开回环、端口交给内核挑。已有的配置文件一律不动，`--config` / `MESHLINE_CONFIG`
+指过去了也不会被覆盖。
+
+配置的 `keystore` 是 `file`，所以第一次启动会问一句口令（界面会让人确认一遍），状态库由这句口令
+封盘；紧接着外壳用这把钥匙造一份设备身份（`host/vault.rs` 的 `ensure_identity`），身份文件已经
+存在时不动它。`meshline-node init-keystore` 是同一件事的命令行版本。
+
+默认只监听 `127.0.0.1` 是有意的：节点只把「已解析、非通配」的监听地址写进联系人卡片，默认的
+`0.0.0.0:4001` 会被判成拨不通。要让别的机器连进来，把 `[network].public_addresses` 换成自己的
+地址（同一台机器上的第二个实例还要换端口）。
+
 ## 打包和体积
 
-`pnpm tauri build --bundles deb` 产出 `src-tauri/target/release/bundle/deb/*.deb`。CI 的 `app` job
-会把可执行文件与 `.deb` 的字节数写进 job summary，随时看「几 MB」这个目标有没有跑偏。规格的目标
-是单数字 MB 级别；系统 webview 由系统提供，不随包分发，这是这个方案能小的原因。
+`pnpm build` 按 `tauri.conf.json` 的 `bundle.targets` 打包：Linux 默认 `deb` + `appimage`。
+其它平台用 `pnpm tauri build --bundles nsis`、`--bundles app,dmg` 覆盖（`targets` 里写着的
+`deb` / `appimage` 在非 Linux 上不适用）。可下载的版本由 `.github/workflows/release.yml` 在
+`v*` 标签上产出，三个平台一起。
+
+安装包里只有外壳：节点被编进外壳自己的进程（`C-ROLE-1`），装好就能起一个真节点。想跑中继 / 存储 /
+引导节点的用户下载同一个 Release 里的 `meshline-node`，它和外壳里编进去的是同一份产物。
+
+`bundle.resources` 与 `bundle.deb.files` 把仓库根目录的 `LICENSE` 放进包里
+（`.deb` 落在 `/usr/share/doc/meshline/copyright`）：分发的每一份都带着 GPL-3.0-or-later 的全文。
+
+CI 的 `app` job 会把可执行文件与 `.deb` 的字节数写进 job summary，随时看「几 MB」这个目标有没有
+跑偏。规格的目标是单数字 MB 级别；系统 webview 由系统提供，不随包分发，这是这个方案能小的原因。
 
 ## webview 差异风险清单（C-UI-2）
 
@@ -145,8 +170,8 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 | 目标 | 谁在验证 | 验证到哪一步 | 还缺什么 |
 | --- | --- | --- | --- |
 | Linux x86_64 | `ci.yml`（根工作区 fmt / clippy / test / deny / 文件大小）与 `client.yml` 的 `app` job | 全量编译与测试；`pnpm tauri build --bundles deb` 产出 `.deb`，体积写进 job summary | 无 |
-| Windows x86_64（msvc） | `platforms.yml`（每周一次 + 手动触发，不在 PR 上） | 根工作区 clippy `--all-targets` 与 `cargo test --workspace`；外壳 `cargo test`；`pnpm tauri build --no-bundle` 的 release 构建，链 WebView2 | 打包没做：`.msi` 要 WiX、`.exe` 要 NSIS，`bundle.targets` 仍是 `["deb"]`；新机器上的 WebView2 运行时引导 |
-| macOS（arm64） | 同上 | 同上，链 WKWebView | 打包没做：`.dmg` 要 Apple Developer 证书与 notarytool 公证；产物未签名，只能在开发机上运行 |
+| Windows x86_64（msvc） | `platforms.yml`（每周一次 + 手动触发，不在 PR 上）与 `release.yml`（标签） | 同上，外加 `release.yml` 在 `windows-latest` 上真的打出 NSIS `.exe` | 未签名（用户会看到一次 SmartScreen）；窗口在 CI 里没有起过 |
+| macOS（arm64） | 同上 | 同上，链 WKWebView，并打出 `.dmg` 与 `.app.zip` | 未签名、未公证：没有 Apple Developer 证书，用户要用右键 → 打开 |
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |
 
@@ -180,7 +205,8 @@ iOS 与 Android 的 Tauri 目标不是「加一个 rustup target」就能验证�
 
 | 目标 | 打包还缺什么 |
 | --- | --- |
-| Windows | WiX（`.msi`）或 NSIS（`.exe`）工具链、新机器上的 WebView2 运行时引导安装；`bundle.targets` 改成 `["msi"]` 或 `["nsis"]`。编译与测试已经在 CI 里。 |
-| macOS | Xcode 命令行工具、Apple Developer 证书与 notarytool 公证；`bundle.targets` 用 `dmg`。编译与测试已经在 CI 里。 |
+| Linux | 无：`release.yml` 在 `ubuntu-latest` 上产出 `.deb` 与 AppImage。 |
+| Windows | `release.yml` 在 `windows-latest` 上产出 NSIS `.exe`（WebView2 缺失时由安装包引导下载）。`.msi` 打不出来：WiX 要求预发布标识是纯数字，`0.1.0-alpha.1` 不是；把版本改成数字只是为了打包，会与标签不符。**未签名**：用户会看到一次 SmartScreen。 |
+| macOS | `release.yml` 在 `macos-latest` 上产出 `.dmg` 与 `.app.zip`。**未签名、未公证**：没有 Apple Developer 证书，用户要用右键 → 打开。 |
 | iOS | 见上文「移动端为什么不在 CI 里」：工程、签名凭据、布局三样都缺。 |
 | Android | 同上。 |

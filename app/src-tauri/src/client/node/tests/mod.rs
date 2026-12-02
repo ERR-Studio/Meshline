@@ -11,7 +11,9 @@ use super::pump::UiEvent;
 use super::{NodeClientApi, config};
 use crate::client::api::ClientApi;
 use crate::client::errors::ClientApiErrorKind;
-use crate::client::startup::Provenance;
+use crate::client::startup::{Provenance, RoleOrigin};
+
+mod first_run;
 use crate::client::types::{MessageState, MessageView};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -57,6 +59,44 @@ impl Drop for Dir {
 }
 
 #[test]
+fn a_fresh_install_unlocks_its_vault_gets_an_identity_and_starts_a_node() {
+    // 安装之后的第一次启动：目录里只有一份配置。口令换来状态库，状态库换来身份，身份换来节点。
+    let dir = Dir::new();
+    let config = dir.config();
+    assert!(
+        !dir.0.join("identity.key").exists(),
+        "a fresh install has none"
+    );
+
+    let client = NodeClientApi::with_config(config);
+    // 界面先读启动快照、再决定要不要问口令。这一刻必须报「锁着」并带上 vaultSetup：报成
+    // 「节点起不来」的话界面不进解锁屏，用户就没有机会设那句口令（这条路径正是第一版踩的坑）。
+    let before = client.startup().expect("the snapshot is still readable");
+    assert_eq!(before.provenance, Provenance::Unavailable);
+    assert_eq!(
+        before.node.failure_kind,
+        Some(ClientApiErrorKind::VaultLocked)
+    );
+    assert!(
+        before.node.vault_setup,
+        "the first passphrase sets the vault"
+    );
+    client
+        .unlock("meshline-first-run-test-passphrase")
+        .expect("the first passphrase provisions the vault");
+    let startup = client.startup().expect("a provisioned node starts");
+    assert_eq!(startup.provenance, Provenance::Node);
+    assert!(startup.node.running);
+    assert_eq!(startup.role.origin, RoleOrigin::File);
+    assert_eq!(startup.role.roles, vec!["client".to_owned()]);
+    // 身份落在配置指的目录里，下一次启动不再走这条路。
+    assert!(
+        dir.0.join("identity.key").is_file(),
+        "the identity was created"
+    );
+}
+
+#[test]
 fn a_broken_config_is_reported_as_a_config_failure() {
     let dir = Dir::new();
     let path = dir.0.join("config.toml");
@@ -64,28 +104,6 @@ fn a_broken_config_is_reported_as_a_config_failure() {
     let client = NodeClientApi::with_config(path);
     let error = client.startup().expect_err("a broken config must fail");
     assert_eq!(error.kind, ClientApiErrorKind::ConfigInvalid);
-}
-
-#[test]
-fn without_a_keystore_the_node_is_reported_as_down_and_never_as_empty() {
-    let dir = Dir::new();
-    let client = NodeClientApi::with_config(dir.config());
-
-    let startup = client
-        .startup()
-        .expect("the role snapshot is still readable");
-    assert_eq!(startup.provenance, Provenance::Unavailable);
-    assert!(!startup.node.running);
-    let failure = startup.node.failure.expect("the reason is carried");
-    assert!(failure.contains("init-keystore"), "{failure}");
-    assert_eq!(startup.stand_ins, vec!["IncentiveClientStandIn".to_owned()]);
-
-    // 关键：不是空列表，而是一条真原因。
-    let error = client
-        .conversations()
-        .expect_err("no node means no conversations");
-    assert_eq!(error.kind, ClientApiErrorKind::NodeUnavailable);
-    assert!(error.detail.contains("init-keystore"), "{}", error.detail);
 }
 
 #[test]

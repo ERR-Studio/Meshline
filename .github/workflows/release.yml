@@ -39,12 +39,16 @@ jobs:
             bundles: deb,appimage
             cli: meshline-node
             suffix: linux-x86_64
+          # 只有 NSIS：WiX 要求 MSI 的预发布标识是纯数字（`alpha.1` 不是），而把版本改成数字
+          # 只为了让 MSI 打得出来，会让「程序和功能」里显示的版本与标签不符。宁可少一个包。
           - os: windows-latest
-            bundles: msi,nsis
+            bundles: nsis
             cli: meshline-node.exe
             suffix: windows-x86_64
+          # `app` 与 `dmg` 一起要：只写 `dmg` 时 Tauri 不把 `Meshline.app` 留在 bundle/macos/，
+          # 下面收集 `.app.zip` 那一步就永远不触发。
           - os: macos-latest
-            bundles: dmg
+            bundles: app,dmg
             cli: meshline-node
             suffix: macos-aarch64
     steps:

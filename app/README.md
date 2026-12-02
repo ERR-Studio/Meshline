@@ -116,7 +116,7 @@ public_addresses = ["/ip4/203.0.113.7/tcp/4001"]
 ## 打包和体积
 
 `pnpm build` 按 `tauri.conf.json` 的 `bundle.targets` 打包：Linux 默认 `deb` + `appimage`。
-其它平台用 `pnpm tauri build --bundles msi,nsis`、`--bundles dmg` 覆盖（`targets` 里写着的
+其它平台用 `pnpm tauri build --bundles nsis`、`--bundles app,dmg` 覆盖（`targets` 里写着的
 `deb` / `appimage` 在非 Linux 上不适用）。可下载的版本由 `.github/workflows/release.yml` 在
 `v*` 标签上产出，三个平台一起。
 
@@ -170,7 +170,7 @@ CI 的 `app` job 会把可执行文件与 `.deb` 的字节数写进 job summary�
 | 目标 | 谁在验证 | 验证到哪一步 | 还缺什么 |
 | --- | --- | --- | --- |
 | Linux x86_64 | `ci.yml`（根工作区 fmt / clippy / test / deny / 文件大小）与 `client.yml` 的 `app` job | 全量编译与测试；`pnpm tauri build --bundles deb` 产出 `.deb`，体积写进 job summary | 无 |
-| Windows x86_64（msvc） | `platforms.yml`（每周一次 + 手动触发，不在 PR 上）与 `release.yml`（标签） | 同上，外加 `release.yml` 在 `windows-latest` 上真的打出 `.msi` 与 NSIS `.exe` | 未签名（用户会看到一次 SmartScreen）；窗口在 CI 里没有起过 |
+| Windows x86_64（msvc） | `platforms.yml`（每周一次 + 手动触发，不在 PR 上）与 `release.yml`（标签） | 同上，外加 `release.yml` 在 `windows-latest` 上真的打出 NSIS `.exe` | 未签名（用户会看到一次 SmartScreen）；窗口在 CI 里没有起过 |
 | macOS（arm64） | 同上 | 同上，链 WKWebView，并打出 `.dmg` 与 `.app.zip` | 未签名、未公证：没有 Apple Developer 证书，用户要用右键 → 打开 |
 | iOS | 无 | 从未编译 | 见下方「移动端为什么不在 CI 里」 |
 | Android | 无 | 从未编译 | 同上 |
@@ -206,7 +206,7 @@ iOS 与 Android 的 Tauri 目标不是「加一个 rustup target」就能验证�
 | 目标 | 打包还缺什么 |
 | --- | --- |
 | Linux | 无：`release.yml` 在 `ubuntu-latest` 上产出 `.deb` 与 AppImage。 |
-| Windows | `release.yml` 在 `windows-latest` 上产出 `.msi`（WiX，打包器自己下载）与 NSIS `.exe`，WebView2 缺失时由安装包引导下载。**未签名**：用户会看到一次 SmartScreen。 |
+| Windows | `release.yml` 在 `windows-latest` 上产出 NSIS `.exe`（WebView2 缺失时由安装包引导下载）。`.msi` 打不出来：WiX 要求预发布标识是纯数字，`0.1.0-alpha.1` 不是；把版本改成数字只是为了打包，会与标签不符。**未签名**：用户会看到一次 SmartScreen。 |
 | macOS | `release.yml` 在 `macos-latest` 上产出 `.dmg` 与 `.app.zip`。**未签名、未公证**：没有 Apple Developer 证书，用户要用右键 → 打开。 |
 | iOS | 见上文「移动端为什么不在 CI 里」：工程、签名凭据、布局三样都缺。 |
 | Android | 同上。 |

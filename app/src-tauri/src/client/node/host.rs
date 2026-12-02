@@ -116,6 +116,17 @@ impl NodeHost {
             return Err(failure);
         }
         let path = self.profile()?.config_path()?.to_path_buf();
+        // 首次启动：目录里还没有 `vault.toml`。节点自己的解锁路径会先撞上「缺身份」，把一条
+        // 「节点起不来」交给界面，而界面只在「锁着」时才进解锁屏——于是没有人有机会设那句口令。
+        // 这里先报「锁着」：界面因此进解锁屏（`vaultSetup` 让它输两遍），口令建库、造身份、起节点。
+        if self.vault_setup_required() {
+            let failure = ClientApiError::vault_locked(
+                "startup",
+                "本机还没有状态库：设一句口令，它会封盘本端状态并生成本端身份".to_owned(),
+            );
+            self.remember(&failure);
+            return Err(failure);
+        }
         // 先解锁本端状态库：锁着就没有节点，而「锁着」是一条要界面的口令、不是一条坏消息。
         // 解锁失败与启动失败一样记下来：之后每一次调用都返回同一条原因，而不是先返回空列表。
         let vault = match self.vault() {

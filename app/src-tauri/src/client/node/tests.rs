@@ -67,6 +67,18 @@ fn a_fresh_install_unlocks_its_vault_gets_an_identity_and_starts_a_node() {
     );
 
     let client = NodeClientApi::with_config(config);
+    // 界面先读启动快照、再决定要不要问口令。这一刻必须报「锁着」并带上 vaultSetup：报成
+    // 「节点起不来」的话界面不进解锁屏，用户就没有机会设那句口令（这条路径正是第一版踩的坑）。
+    let before = client.startup().expect("the snapshot is still readable");
+    assert_eq!(before.provenance, Provenance::Unavailable);
+    assert_eq!(
+        before.node.failure_kind,
+        Some(ClientApiErrorKind::VaultLocked)
+    );
+    assert!(
+        before.node.vault_setup,
+        "the first passphrase sets the vault"
+    );
     client
         .unlock("meshline-first-run-test-passphrase")
         .expect("the first passphrase provisions the vault");

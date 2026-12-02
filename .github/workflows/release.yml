@@ -98,6 +98,11 @@ jobs:
       - name: build the node binary
         run: cargo build --release -p meshline-node
 
+      - name: pnpm install (app)
+        # `beforeBuildCommand` 只装 UI 的依赖；`tauri` 这个 CLI 本身在 app/ 的 node_modules 里，
+        # 干净 runner 上不装它，下一条 `pnpm tauri` 就是 command not found。
+        run: pnpm --dir app install --frozen-lockfile
+
       - name: build the shell and its bundles
         working-directory: app
         env:

@@ -62,3 +62,28 @@ fn a_missing_identity_on_an_existing_vault_is_reported_as_node_unavailable() {
     let failure = startup.node.failure.expect("the reason is carried");
     assert!(failure.contains("init-keystore"), "{failure}");
 }
+
+#[test]
+fn a_directory_whose_metadata_was_lost_is_not_offered_as_a_first_run() {
+    // 元数据丢了、密文还在：这一屏如果让人设口令，那句口令会生成一把新钥匙，把已有的密文
+    // 永久锁死。外壳必须把这种目录报成起不来，而不是报成「还没建库」。
+    let dir = Dir::new();
+    let path = dir.config();
+    let vault =
+        meshline_node::vault::Vault::provision_with_passphrase(&dir.0, "test-only-passphrase")
+            .expect("provision the vault");
+    vault
+        .publish(&dir.0.join("sealed-state"), b"what the old key protected")
+        .expect("write sealed state");
+    std::fs::remove_file(dir.0.join("vault.toml")).expect("lose the metadata");
+
+    let client = NodeClientApi::with_config(path);
+    let startup = client
+        .startup()
+        .expect("the role snapshot is still readable");
+    assert!(!startup.node.running);
+    assert!(
+        !startup.node.vault_setup,
+        "a directory with sealed state is never offered the setup screen"
+    );
+}

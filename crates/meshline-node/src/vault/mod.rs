@@ -35,6 +35,8 @@ use std::path::{Path, PathBuf};
 pub use error::VaultError;
 pub use state_key::StateKey;
 
+pub use migrate::has_sealed_state;
+
 /// 一份已解锁的本端状态库。
 ///
 /// 它只持有内存里的一把设备密钥和 `data_dir`：状态文件的两个入口都在这里，调用方碰不到 nonce 与

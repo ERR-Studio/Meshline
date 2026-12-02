@@ -31,7 +31,13 @@ impl NodeHost {
             return false;
         }
         match profile.vault_dir() {
-            Ok(dir) => !dir.join(METADATA).is_file(),
+            // 没有元数据**而且**没有密文：这才是第一次启动。元数据丢了、密文还在的目录不能进这一屏：
+            // 那句口令会去生成一把新钥匙，而已有的文件会因此永久打不开（`MetadataMissing`）。
+            // 读不出目录时按「不是第一次」处理：宁可报原来那条原因，也不引导人去设一句会锁死数据的口令。
+            Ok(dir) => {
+                !dir.join(METADATA).is_file()
+                    && !meshline_node::vault::has_sealed_state(&dir).unwrap_or(true)
+            }
             Err(_) => false,
         }
     }
